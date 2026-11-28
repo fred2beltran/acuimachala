@@ -1,4 +1,5 @@
 "use server";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { supabaseServer } from "@/lib/supabase/server";
 
@@ -14,9 +15,11 @@ export async function signIn(formData: FormData) {
 
 export async function signUp(formData: FormData) {
   const supabase = await supabaseServer();
+  const origin = (await headers()).get("origin") ?? "";
   const { error } = await supabase.auth.signUp({
     email: String(formData.get("email")),
     password: String(formData.get("password")),
+    options: { emailRedirectTo: `${origin}/auth/callback` },
   });
   if (error) redirect("/login?error=" + encodeURIComponent(error.message));
   redirect("/login?ok=" + encodeURIComponent("Revisa tu correo para confirmar la cuenta"));
