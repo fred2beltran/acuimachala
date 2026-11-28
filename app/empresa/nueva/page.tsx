@@ -4,6 +4,9 @@ import { supabaseServer } from "@/lib/supabase/server";
 async function createCompany(formData: FormData) {
   "use server";
   const supabase = await supabaseServer();
+  // Si ya tiene una empresa, no crear otra.
+  const { data: existing } = await supabase.from("memberships").select("company_id").limit(1);
+  if (existing && existing.length > 0) redirect("/piscinas");
   const { error } = await supabase.rpc("create_company", { company_name: String(formData.get("name")) });
   if (error) redirect("/empresa/nueva?error=" + encodeURIComponent(error.message));
   redirect("/piscinas");

@@ -11,5 +11,5 @@ trap '"$PGBIN/pg_ctl" -D "$TMP/data" stop -m fast >/dev/null 2>&1 || true; rm -r
 P="psql -h $TMP -p $PORT -U postgres -v ON_ERROR_STOP=1 -q"
 $P -c "create database t" >/dev/null
 $P -d t -f "$DIR/auth_stub.sql"
-$P -d t -f "$DIR/../migrations/0001_nucleo.sql"
+for f in "$DIR"/../migrations/*.sql; do $P -d t -f "$f"; done
 $P -d t -f "$DIR/rls_test.sql"
