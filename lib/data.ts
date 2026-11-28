@@ -1,0 +1,55 @@
+import { redirect } from "next/navigation";
+import { supabaseServer } from "./supabase/server";
+import type { CycleData } from "./kpis";
+
+export type Membership = { company_id: string; role: "admin" | "campo"; companies: { name: string; plan: string; pond_limit: number } };
+
+/** Usuario y empresa activa. Sin empresa, lo manda a crearla. */
+export async function requireCompany() {
+  const supabase = await supabaseServer();
+  const { data: auth } = await supabase.auth.getUser();
+  if (!auth.user) redirect("/login");
+  const { data } = await supabase
+    .from("memberships")
+    .select("company_id, role, companies(name, plan, pond_limit)")
+    .eq("user_id", auth.user.id)
+    .order("created_at")
+    .limit(1)
+    .maybeSingle();
+  if (!data) redirect("/empresa/nueva");
+  return { supabase, user: auth.user, membership: data as unknown as Membership };
+}
+
+export async function loadCycleData(supabase: Awaited<ReturnType<typeof supabaseServer>>, cycleId: string) {
+  const [cycle, feedings, samplings, harvests, expenses, water] = await Promise.all([
+    supabase.from("cycles").select("*, ponds(name, hectares)").eq("id", cycleId).single(),
+    supabase.from("feedings").select("*").eq("cycle_id", cycleId).order("date", { ascending: false }),
+    supabase.from("samplings").select("*").eq("cycle_id", cycleId).order("date", { ascending: false }),
+    supabase.from("harvests").select("*").eq("cycle_id", cycleId).order("date", { ascending: false }),
+    supabase.from("expenses").select("*").eq("cycle_id", cycleId).order("date", { ascending: false }),
+    supabase.from("water_readings").select("*").eq("cycle_id", cycleId).order("taken_at", { ascending: false }).limit(30),
+  ]);
+  if (cycle.error || !cycle.data) return null;
+  const c = cycle.data;
+  const data: CycleData = {
+    cycle: c,
+    hectares: Number(c.ponds.hectares),
+    feedings: (feedings.data ?? []).map(num),
+    samplings: (samplings.data ?? []).map(num),
+    harvests: (harvests.data ?? []).map(num),
+    expenses: (expenses.data ?? []).map(num),
+  };
+  return { raw: { cycle: c, feedings: feedings.data ?? [], samplings: samplings.data ?? [], harvests: harvests.data ?? [], expenses: expenses.data ?? [], water: (water.data ?? []).map(num) }, data };
+}
+
+// Postgres devuelve numeric como texto; lo pasamos a número.
+const NUMERIC = ["kg", "cost", "avg_weight_g", "pounds", "price_per_lb", "amount", "oxygen_mg_l", "ph", "temp_c", "salinity_ppt", "water_exchange_pct"];
+function num<T extends Record<string, unknown>>(row: T): any {
+  const out: Record<string, unknown> = { ...row };
+  for (const k of NUMERIC) if (out[k] != null) out[k] = Number(out[k]);
+  return out;
+}
+
+export const today = () => new Date().toISOString().slice(0, 10);
+export const fmt = (n: number | null | undefined, digits = 0) =>
+  n == null || !Number.isFinite(n) ? "—" : n.toLocaleString("es-EC", { maximumFractionDigits: digits, minimumFractionDigits: digits });
