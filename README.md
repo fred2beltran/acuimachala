@@ -1,4 +1,4 @@
-# Sistema Camaronero (nombre provisional)
+# ZoraAqua
 
 Software web por suscripción para camaroneras: piscinas, siembras, registro diario
 (alimento, calidad de agua, muestreos), cosechas, gastos e indicadores
@@ -32,4 +32,4 @@ Pila: Next.js 15 (App Router) + Supabase (Postgres, Auth, seguridad por fila).
 - Guardado sin conexión en el celular y sincronización.
 - Cobro de suscripciones (Paddle/Lemon Squeezy o Kushki/Payphone) y panel del dueño del SaaS.
 - Gráficos de tendencia, rangos de alerta configurables por empresa, exportar a Excel/PDF.
-- Marca definitiva (`lib/brand.ts`, `public/manifest.webmanifest`).
+

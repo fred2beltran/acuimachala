@@ -1,2 +1,2 @@
-// Nombre provisional. Se reemplaza cuando Freddy elija la marca (ver plan v1).
-export const APP_NAME = "Sistema Camaronero";
+// Marca del producto.
+export const APP_NAME = "ZoraAqua";
