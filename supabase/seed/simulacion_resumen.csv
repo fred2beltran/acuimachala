@@ -1,0 +1,6 @@
+piscina,etapa,hectareas,siembra,dias,larvas,alimento_kg,costo_larva,costo_alimento,gasto_energia,gasto_combustible,gasto_mano_obra,gasto_insumos,gasto_otros,libras_cosechadas,ingresos
+PS-01,Recién sembrada,6.5,2026-11-21,9,780000,52,1716.0,79.83,0.0,171.29,186.61,91.4,617.5,0,0.0
+PS-02,Engorde temprano,8.0,2026-10-26,35,960000,1949,2112.0,2684.12,0.0,879.76,919.29,455.02,760.0,0,0.0
+PS-03,Engorde medio,7.2,2026-09-28,63,864000,6500,1900.8,7394.3,817.24,1368.79,1456.84,722.94,684.0,0,0.0
+PS-04,Precosecha,9.0,2026-08-24,98,1080000,17881,2376.0,19485.02,2322.5,2738.82,2851.29,1440.41,855.0,8741,10226.66
+PS-05,Cosechada,6.0,2026-07-21,117,720000,15505,1584.0,16773.77,1917.33,2166.38,2257.25,1112.79,570.0,25694,35152.62

@@ -12,7 +12,7 @@ export type Cycle = {
 };
 export type Feeding = { date: string; kg: number; cost: number };
 export type Sampling = { date: string; avg_weight_g: number; estimated_population: number | null };
-export type Harvest = { date: string; pounds: number; price_per_lb: number };
+export type Harvest = { date: string; pounds: number; price_per_lb: number; avg_weight_g?: number | null };
 export type Expense = { amount: number };
 export type WaterReading = {
   taken_at: string;
@@ -69,7 +69,18 @@ export function computeCycleKpis(d: CycleData, today: string): CycleKpis {
   // Población: la última estimación de muestreo; sin estimación, la siembra.
   const lastEstimate = [...samplings].reverse().find((s) => s.estimated_population != null);
   const population = lastEstimate?.estimated_population ?? cycle.larvae_stocked;
-  const survivalPct = cycle.larvae_stocked > 0 ? (population / cycle.larvae_stocked) * 100 : 0;
+
+  // Animales ya cosechados (raleos y cosecha final), cuando la cosecha trae peso medio.
+  const animals = (hs: Harvest[]) =>
+    sum(hs.filter((h) => Number(h.avg_weight_g) > 0), (h) => (h.pounds * GRAMS_PER_LB) / Number(h.avg_weight_g));
+  const weighed = d.harvests.length > 0 && d.harvests.every((h) => Number(h.avg_weight_g) > 0);
+  // Supervivencia: los que siguen en la piscina (último conteo) más los que salieron en raleos
+  // hechos hasta ese conteo; en un ciclo cerrado, todo lo cosechado.
+  const survivors =
+    cycle.closed_at && weighed
+      ? animals(d.harvests)
+      : population + (lastEstimate ? animals(d.harvests.filter((h) => h.date <= (lastEstimate as Sampling).date)) : 0);
+  const survivalPct = cycle.larvae_stocked > 0 ? (survivors / cycle.larvae_stocked) * 100 : 0;
 
   const avgWeightG = last ? Number(last.avg_weight_g) : null;
   const harvestedLb = sum(d.harvests, (h) => h.pounds);
@@ -81,7 +92,9 @@ export function computeCycleKpis(d: CycleData, today: string): CycleKpis {
 
   const feedKg = sum(d.feedings, (f) => f.kg);
   const initialKg = (cycle.larvae_stocked * Number(cycle.stocking_weight_g)) / 1000;
-  const finalKg = (cycle.closed_at ? harvestedLb : standingLb) * (GRAMS_PER_LB / 1000);
+  // Producido: en un ciclo abierto, lo que está en pie más lo que ya salió en raleos.
+  const producedLb = cycle.closed_at ? harvestedLb : standingLb + harvestedLb;
+  const finalKg = producedLb * (GRAMS_PER_LB / 1000);
   const gainedKg = finalKg - initialKg;
   const fcr = gainedKg > 0 && feedKg > 0 ? feedKg / gainedKg : null;
 
@@ -91,8 +104,7 @@ export function computeCycleKpis(d: CycleData, today: string): CycleKpis {
       : null;
 
   const totalCost = Number(cycle.larvae_cost) + sum(d.feedings, (f) => f.cost) + sum(d.expenses, (e) => e.amount);
-  const lbForCost = harvestedLb > 0 ? harvestedLb : standingLb;
-  const costPerLb = lbForCost > 0 ? totalCost / lbForCost : null;
+  const costPerLb = producedLb > 0 ? totalCost / producedLb : null;
   const costPerHaDay = d.hectares > 0 && daysOfCulture > 0 ? totalCost / d.hectares / daysOfCulture : null;
 
   return {

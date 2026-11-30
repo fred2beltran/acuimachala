@@ -75,6 +75,40 @@ describe("computeCycleKpis", () => {
   });
 });
 
+describe("raleos (cosechas parciales)", () => {
+  const conRaleo: CycleData = {
+    ...base,
+    feedings: [{ date: "2026-10-01", kg: 15_000, cost: 18_000 }],
+    // raleo de 300.000 animales de 18 g; el muestreo posterior cuenta solo los que quedan
+    harvests: [{ date: "2026-11-20", pounds: (300_000 * 18) / GRAMS_PER_LB, price_per_lb: 1.1, avg_weight_g: 18 }],
+    samplings: [{ date: "2026-11-27", avg_weight_g: 20, estimated_population: 360_000 }],
+  };
+
+  it("ciclo abierto: la supervivencia, el FCR y el costo por libra incluyen lo raleado", () => {
+    const k = computeCycleKpis(conRaleo, "2026-11-30");
+    expect(k.survivalPct).toBeCloseTo(66); // 360.000 en pie + 300.000 raleados
+    const standingLb = (360_000 * 20) / GRAMS_PER_LB;
+    const raleoLb = (300_000 * 18) / GRAMS_PER_LB;
+    expect(k.biomassLb).toBeCloseTo(standingLb);
+    expect(k.fcr).toBeCloseTo(15_000 / (7200 + 5400));
+    expect(k.costPerLb).toBeCloseTo((3500 + 18_000) / (standingLb + raleoLb));
+  });
+
+  it("un raleo anterior al último conteo no se cuenta dos veces", () => {
+    const d = { ...conRaleo, samplings: [{ date: "2026-11-10", avg_weight_g: 17, estimated_population: 660_000 }] };
+    expect(computeCycleKpis(d, "2026-11-30").survivalPct).toBeCloseTo(66);
+  });
+
+  it("ciclo cerrado: la supervivencia sale de los animales cosechados", () => {
+    const d: CycleData = {
+      ...conRaleo,
+      cycle: { ...base.cycle, closed_at: "2026-12-10" },
+      harvests: [...conRaleo.harvests, { date: "2026-12-10", pounds: (340_000 * 22) / GRAMS_PER_LB, price_per_lb: 1.3, avg_weight_g: 22 }],
+    };
+    expect(computeCycleKpis(d, "2026-12-31").survivalPct).toBeCloseTo(64);
+  });
+});
+
 describe("waterAlerts", () => {
   it("marca solo lo que sale de rango", () => {
     const a = waterAlerts({ taken_at: "", oxygen_mg_l: 2.4, ph: 7.9, temp_c: 33, salinity_ppt: 20 });
