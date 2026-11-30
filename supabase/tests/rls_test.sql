@@ -103,3 +103,45 @@ do $$ declare x record; begin
   if not exists (select 1 from memberships where user_id = '00000000-0000-0000-0000-00000000000d' and role = 'campo') then raise exception 'FALLO: invitado sin rol campo'; end if;
   raise notice 'OK: invitaciones';
 end $$;
+
+-- Suscripciones -----------------------------------------------------------------
+insert into auth.users values ('00000000-0000-0000-0000-0000000000ff', 'dueno@test');
+insert into platform_admins values ('00000000-0000-0000-0000-0000000000ff');
+set role authenticated;
+-- Un cliente no puede activarse un plan
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+\set ON_ERROR_STOP off
+select record_payment(:'company_a', 'pro', 0, '2099-01-01');
+\set ON_ERROR_STOP on
+select count(*) as a_ve_clientes from platform_companies() \gset
+-- El dueño registra un pago: A pasa a básico (15 piscinas) hasta 2099
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000ff', false);
+select record_payment(:'company_a', 'basico', 30, '2099-01-01', 'transferencia', 'REF-1') is not null as pago_ok \gset
+select count(*) as dueno_ve_clientes from platform_companies() \gset
+-- A ya puede crear la 4ª piscina; B ve solo sus pagos (ninguno)
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+insert into ponds(company_id, name, hectares) values (:'company_a', 'P4', 5);
+select count(*) as a_ve_pagos from payments \gset
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false);
+select count(*) as b_ve_pagos from payments \gset
+reset role;
+-- Si vence, vuelve al límite gratis (3) aunque ya tenga 4
+update companies set plan_expires_at = '2000-01-01' where id = :'company_a';
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+\set ON_ERROR_STOP off
+insert into ponds(company_id, name, hectares) values (:'company_a', 'P5', 5);
+\set ON_ERROR_STOP on
+reset role;
+create temp table s as select :'a_ve_clientes'::int a_cli, :'dueno_ve_clientes'::int d_cli,
+  :'a_ve_pagos'::int a_pag, :'b_ve_pagos'::int b_pag;
+do $$ declare x record; begin
+  select * into x from s;
+  if x.a_cli <> 0 then raise exception 'FALLO: un cliente ve el panel del dueño'; end if;
+  if x.d_cli <> 2 then raise exception 'FALLO: el dueño debería ver 2 clientes, ve %', x.d_cli; end if;
+  if x.a_pag <> 1 or x.b_pag <> 0 then raise exception 'FALLO: visibilidad de pagos (A %, B %)', x.a_pag, x.b_pag; end if;
+  if not exists (select 1 from ponds where name = 'P4') then raise exception 'FALLO: plan básico no subió el límite'; end if;
+  if exists (select 1 from ponds where name = 'P5') then raise exception 'FALLO: plan vencido siguió permitiendo piscinas'; end if;
+  if (select count(*) from payments) <> 1 then raise exception 'FALLO: un cliente registró un pago'; end if;
+  raise notice 'OK: suscripciones';
+end $$;
