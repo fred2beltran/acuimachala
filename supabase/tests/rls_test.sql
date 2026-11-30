@@ -145,3 +145,22 @@ do $$ declare x record; begin
   if (select count(*) from payments) <> 1 then raise exception 'FALLO: un cliente registró un pago'; end if;
   raise notice 'OK: suscripciones';
 end $$;
+
+-- Rangos de agua -------------------------------------------------------------------
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+update companies set oxygen_min = 4 where id = :'company_a';
+-- campo no puede cambiarlos; B no puede cambiar los de A; nadie puede subirse el plan
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false);
+update companies set oxygen_min = 1 where id = :'company_a';
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false);
+update companies set oxygen_min = 1 where id = :'company_a';
+\set ON_ERROR_STOP off
+update companies set ph_min = 9, ph_max = 8 where id = :'company_b';
+\set ON_ERROR_STOP on
+reset role;
+do $$ begin
+  if (select oxygen_min from companies where name = 'Camaronera A') <> 4 then raise exception 'FALLO: rangos de A'; end if;
+  if (select ph_min from companies where name = 'Camaronera B') <> 7.5 then raise exception 'FALLO: rango de pH inválido aceptado'; end if;
+  raise notice 'OK: rangos de agua';
+end $$;
