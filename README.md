@@ -40,7 +40,7 @@ un análisis del sector camaronero ecuatoriano: ver [docs/simulacion-sector-cama
 
 ## Pendiente para próximas iteraciones
 
-- Invitar usuarios desde la app (hoy se agregan en la tabla `memberships`).
+- ~~Invitar usuarios desde la app~~ (hecho: pantalla Equipo, migración 0003).
 - Guardado sin conexión en el celular y sincronización.
 - Cobro de suscripciones (Paddle/Lemon Squeezy o Kushki/Payphone) y panel del dueño del SaaS.
 - Gráficos de tendencia, rangos de alerta configurables por empresa, exportar a Excel/PDF.

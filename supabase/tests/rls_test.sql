@@ -66,3 +66,40 @@ do $$ begin
   if (select pond_limit from companies where name = 'Camaronera B') <> 3 then raise exception 'FALLO: B cambió su límite'; end if;
   raise notice 'OK: todas las pruebas de seguridad pasaron';
 end $$;
+
+-- Invitaciones ----------------------------------------------------------------
+insert into auth.users values ('00000000-0000-0000-0000-00000000000d', 'nuevo@test');
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+insert into invitations(company_id, email, role) values (:'company_a', 'nuevo@test', 'campo');
+-- campo no puede invitar
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false);
+\set ON_ERROR_STOP off
+insert into invitations(company_id, email, role) values (:'company_a', 'otro@test', 'admin');
+\set ON_ERROR_STOP on
+-- B no ve las invitaciones de A
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false);
+do $$ begin
+  if (select count(*) from invitations) <> 0 then raise exception 'FALLO: B ve invitaciones de A'; end if;
+end $$;
+select count(*) as b_ve_miembros_a from company_members(:'company_a') \gset
+-- El invitado entra y acepta
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000d', false);
+select accept_invitations() as aceptadas \gset
+-- Admin A no puede quitarse si es el único admin
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+\set ON_ERROR_STOP off
+delete from memberships where user_id = '00000000-0000-0000-0000-00000000000a';
+\set ON_ERROR_STOP on
+select count(*) as miembros_a from company_members(:'company_a') \gset
+reset role;
+create temp table r as select :'aceptadas'::int as aceptadas, :'b_ve_miembros_a'::int as b_ve, :'miembros_a'::int as miembros;
+do $$ declare x record; begin
+  select * into x from r;
+  if x.aceptadas <> 1 then raise exception 'FALLO: invitación no aceptada'; end if;
+  if x.b_ve <> 0 then raise exception 'FALLO: B ve miembros de A'; end if;
+  if x.miembros <> 3 then raise exception 'FALLO: se esperaban 3 miembros en A, hay %', x.miembros; end if;
+  if exists (select 1 from invitations where email = 'otro@test') then raise exception 'FALLO: campo pudo invitar'; end if;
+  if not exists (select 1 from memberships where user_id = '00000000-0000-0000-0000-00000000000d' and role = 'campo') then raise exception 'FALLO: invitado sin rol campo'; end if;
+  raise notice 'OK: invitaciones';
+end $$;

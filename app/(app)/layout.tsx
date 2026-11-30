@@ -11,6 +11,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <strong>{APP_NAME} · {membership.companies.name}</strong>
         <Link href="/">Dashboard</Link>
         <Link href="/piscinas">Piscinas</Link>
+        {membership.role === "admin" && <Link href="/equipo">Equipo</Link>}
         <form action={signOut}><button className="secondary">Salir</button></form>
       </header>
       <main>{children}</main>
