@@ -21,6 +21,18 @@ Pila: Next.js 15 (App Router) + Supabase (Postgres, Auth, seguridad por fila).
   que una empresa no ve ni escribe datos de otra, que el personal de campo no crea
   piscinas y que el plan gratis se limita a 3 piscinas. Necesita Postgres instalado.
 
+## Datos de simulación (demo)
+
+`supabase/seed/simulacion_5_piscinas.sql` crea la empresa **Camaronera Demo (simulación)** con 5 piscinas
+en distintas etapas (recién sembrada, engorde temprano, engorde medio, precosecha con raleo y cosechada),
+con alimentación diaria, calidad de agua, muestreos semanales, cosechas y gastos. Los parámetros salen de
+un análisis del sector camaronero ecuatoriano: ver [docs/simulacion-sector-camaronero.md](docs/simulacion-sector-camaronero.md).
+
+- Cargar: en Supabase *SQL Editor*, cambie el correo de la línea `_cfg` por el suyo y ejecute el archivo.
+  Volver a ejecutarlo borra y recrea solo la empresa demo.
+- Regenerar con otros supuestos: edite `supabase/seed/generar_simulacion.py` y corra `npm run seed:generar`.
+- `npm run test:seed`: comprueba en un Postgres local que la simulación carga sobre las migraciones.
+
 ## Roles
 
 - **admin**: todo (piscinas, siembras, cosechas, gastos, cierre de ciclo).

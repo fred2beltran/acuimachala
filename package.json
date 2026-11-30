@@ -8,7 +8,9 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:db": "bash supabase/tests/run.sh"
+    "test:db": "bash supabase/tests/run.sh",
+    "test:seed": "bash supabase/tests/seed_test.sh",
+    "seed:generar": "python3 supabase/seed/generar_simulacion.py"
   },
   "dependencies": {
     "@supabase/ssr": "0.7.0",
