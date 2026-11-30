@@ -9,13 +9,20 @@ export async function requireCompany() {
   const supabase = await supabaseServer();
   const { data: auth } = await supabase.auth.getUser();
   if (!auth.user) redirect("/login");
-  const { data, error } = await supabase
-    .from("memberships")
-    .select("company_id, role, companies(name, plan, pond_limit)")
-    .eq("user_id", auth.user.id)
-    .order("created_at")
-    .limit(1)
-    .maybeSingle();
+  const readMembership = () =>
+    supabase
+      .from("memberships")
+      .select("company_id, role, companies(name, plan, pond_limit)")
+      .eq("user_id", auth.user!.id)
+      .order("created_at")
+      .limit(1)
+      .maybeSingle();
+  let { data, error } = await readMembership();
+  // Sin empresa: quizá lo invitaron. Acepta invitaciones pendientes y vuelve a leer.
+  if (!error && !data) {
+    const { data: accepted } = await supabase.rpc("accept_invitations");
+    if (accepted && accepted > 0) ({ data, error } = await readMembership());
+  }
   // Un error de permisos no debe confundirse con "no tiene empresa":
   // eso mandaba al usuario de vuelta al alta y creaba empresas repetidas.
   if (error) throw new Error(`No se pudo leer tu empresa: ${error.message}`);
