@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { supabaseServer } from "./supabase/server";
 import type { CycleData } from "./kpis";
 
-export type Membership = { company_id: string; role: "admin" | "campo"; companies: { name: string; plan: string; pond_limit: number } };
+export type Membership = { company_id: string; role: "admin" | "campo"; companies: { name: string; plan: string; pond_limit: number; plan_expires_at: string | null } };
 
 /** Usuario y empresa activa. Sin empresa, lo manda a crearla. */
 export async function requireCompany() {
@@ -12,7 +12,7 @@ export async function requireCompany() {
   const readMembership = () =>
     supabase
       .from("memberships")
-      .select("company_id, role, companies(name, plan, pond_limit)")
+      .select("company_id, role, companies(name, plan, pond_limit, plan_expires_at)")
       .eq("user_id", auth.user!.id)
       .order("created_at")
       .limit(1)
@@ -63,3 +63,10 @@ function num<T extends Record<string, unknown>>(row: T): any {
 export const today = () => new Date().toISOString().slice(0, 10);
 export const fmt = (n: number | null | undefined, digits = 0) =>
   n == null || !Number.isFinite(n) ? "—" : n.toLocaleString("es-EC", { maximumFractionDigits: digits, minimumFractionDigits: digits });
+
+/** Estado del plan: vencido o días que faltan (null si no vence). */
+export function planStatus(c: { plan: string; plan_expires_at: string | null }, now = today()) {
+  if (c.plan === "gratis" || !c.plan_expires_at) return { expired: false, daysLeft: null as number | null };
+  const days = Math.round((Date.parse(c.plan_expires_at) - Date.parse(now)) / 86_400_000);
+  return { expired: days < 0, daysLeft: days };
+}
