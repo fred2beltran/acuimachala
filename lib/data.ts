@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { supabaseServer } from "./supabase/server";
 import type { CycleData } from "./kpis";
 
-export type Membership = { company_id: string; role: "admin" | "campo"; companies: { name: string; plan: string; pond_limit: number; plan_expires_at: string | null } };
+export type Membership = { company_id: string; role: "admin" | "campo"; companies: { name: string; plan: string; pond_limit: number; plan_expires_at: string | null; oxygen_min: number; ph_min: number; ph_max: number; temp_min: number; temp_max: number } };
 
 /** Usuario y empresa activa. Sin empresa, lo manda a crearla. */
 export async function requireCompany() {
@@ -12,7 +12,7 @@ export async function requireCompany() {
   const readMembership = () =>
     supabase
       .from("memberships")
-      .select("company_id, role, companies(name, plan, pond_limit, plan_expires_at)")
+      .select("company_id, role, companies(name, plan, pond_limit, plan_expires_at, oxygen_min, ph_min, ph_max, temp_min, temp_max)")
       .eq("user_id", auth.user!.id)
       .order("created_at")
       .limit(1)
@@ -37,7 +37,7 @@ export async function loadCycleData(supabase: Awaited<ReturnType<typeof supabase
     supabase.from("samplings").select("*").eq("cycle_id", cycleId).order("date", { ascending: false }),
     supabase.from("harvests").select("*").eq("cycle_id", cycleId).order("date", { ascending: false }),
     supabase.from("expenses").select("*").eq("cycle_id", cycleId).order("date", { ascending: false }),
-    supabase.from("water_readings").select("*").eq("cycle_id", cycleId).order("taken_at", { ascending: false }).limit(30),
+    supabase.from("water_readings").select("*").eq("cycle_id", cycleId).order("taken_at", { ascending: false }).limit(200),
   ]);
   if (cycle.error || !cycle.data) return null;
   const c = cycle.data;

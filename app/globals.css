@@ -27,3 +27,13 @@ th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line
 .error { color: var(--error); }
 .muted { color: var(--muted); }
 details summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.charts { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+figure.chart { margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+figure.chart figcaption { font-size: .9rem; margin-bottom: 6px; }
+figure.chart svg { width: 100%; height: auto; display: block; }
+.chart .grid-line { stroke: var(--line); stroke-width: 1; }
+.chart .axis { fill: var(--muted); font-size: 14px; }
+.chart .series { fill: none; stroke: var(--accent); stroke-width: 2; }
+.chart .dot { fill: var(--accent); }
+.chart .threshold { stroke: var(--warn); stroke-width: 1; stroke-dasharray: 4 3; }
+.chart .threshold-label { fill: var(--warn); font-size: 14px; }

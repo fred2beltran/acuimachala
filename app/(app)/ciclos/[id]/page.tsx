@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import { computeCycleKpis, waterAlerts } from "@/lib/kpis";
 import { fmt, loadCycleData, requireCompany, today } from "@/lib/data";
+import { dailyFeed, rangesOf, waterSeries, weightSeries } from "@/lib/series";
+import { LineChart } from "@/components/LineChart";
 import { addRecord, closeCycle } from "../../actions";
 
 const CATEGORIES: Record<string, string> = { energia: "Energía", insumos: "Insumos", mano_obra: "Mano de obra", combustible: "Combustible", otros: "Otros" };
@@ -16,7 +18,8 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
   const isAdmin = membership.role === "admin";
   const open = raw.cycle.closed_at == null;
   const act = (kind: Parameters<typeof addRecord>[0]) => addRecord.bind(null, kind, id);
-  const alerts = raw.water[0] ? waterAlerts(raw.water[0]) : [];
+  const ranges = rangesOf(membership.companies);
+  const alerts = raw.water[0] ? waterAlerts(raw.water[0], ranges) : [];
 
   return (
     <>
@@ -40,6 +43,14 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
         <div className="kpi"><span>Costo por ha·día</span><b>{fmt(k.costPerHaDay, 2)}</b></div>
         <div className="kpi"><span>Cosechado (lb)</span><b>{fmt(k.harvestedLb)}</b></div>
         <div className="kpi"><span>Margen (USD)</span><b>{fmt(k.margin)}</b></div>
+      </div>
+
+      <h2>Tendencias</h2>
+      <div className="charts">
+        <LineChart title="Peso promedio" unit="g" points={weightSeries(data.samplings)} />
+        <LineChart title="Alimento por día" unit="kg" points={dailyFeed(data.feedings)} digits={0} />
+        <LineChart title="Oxígeno disuelto" unit="mg/L" points={waterSeries(raw.water, "oxygen_mg_l")} thresholds={[{ value: ranges.oxygenMin, label: `mín. ${ranges.oxygenMin}` }]} />
+        <LineChart title="Temperatura" unit="°C" points={waterSeries(raw.water, "temp_c")} thresholds={[{ value: ranges.tempMin, label: `mín. ${ranges.tempMin}` }, { value: ranges.tempMax, label: `máx. ${ranges.tempMax}` }]} />
       </div>
 
       {open && (

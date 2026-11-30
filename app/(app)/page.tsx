@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { computeCycleKpis, waterAlerts } from "@/lib/kpis";
 import { fmt, loadCycleData, requireCompany, today } from "@/lib/data";
+import { rangesOf } from "@/lib/series";
 
 export default async function Dashboard() {
-  const { supabase } = await requireCompany();
+  const { supabase, membership } = await requireCompany();
+  const ranges = rangesOf(membership.companies);
   const { data: open } = await supabase.from("cycles").select("id, ponds(name)").is("closed_at", null).order("stocking_date");
   const cycles = await Promise.all(
     (open ?? []).map(async (c) => {
@@ -11,7 +13,7 @@ export default async function Dashboard() {
       if (!loaded) return null;
       const k = computeCycleKpis(loaded.data, today());
       const lastWater = loaded.raw.water[0];
-      return { id: c.id, pond: (c.ponds as unknown as { name: string }).name, k, alerts: lastWater ? waterAlerts(lastWater) : [], hectares: loaded.data.hectares };
+      return { id: c.id, pond: (c.ponds as unknown as { name: string }).name, k, alerts: lastWater ? waterAlerts(lastWater, ranges) : [], hectares: loaded.data.hectares };
     }),
   );
   const rows = cycles.filter((x): x is NonNullable<typeof x> => x != null);
