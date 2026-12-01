@@ -48,3 +48,20 @@ ul.pending li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; j
 button:disabled { opacity: .5; cursor: default; }
 header.top form.switch { display: flex; gap: 8px; align-items: center; margin-right: auto; }
 header.top form.switch select { width: auto; }
+.report-actions { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.report-table table { margin-bottom: 8px; }
+td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.export-links { display: flex; gap: 16px; flex-wrap: wrap; margin: 0 0 12px; }
+@media print {
+  header.top, .no-print, .alert { display: none !important; }
+  body { background: #fff; }
+  main { max-width: none; padding: 0; }
+  .kpi, .card, figure.chart { break-inside: avoid; border-color: #ccc; }
+  .charts { grid-template-columns: 1fr 1fr; }
+  .report-table { break-inside: auto; }
+  .report-table tr { break-inside: avoid; }
+  .report-table h2 { break-after: avoid; }
+  table { font-size: 9pt; }
+  a { color: inherit; text-decoration: none; }
+  @page { margin: 12mm; }
+}

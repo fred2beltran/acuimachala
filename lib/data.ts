@@ -44,14 +44,14 @@ export async function requireCompany() {
   return { supabase, user: auth.user, membership, memberships: all };
 }
 
-export async function loadCycleData(supabase: Awaited<ReturnType<typeof supabaseServer>>, cycleId: string) {
+export async function loadCycleData(supabase: Awaited<ReturnType<typeof supabaseServer>>, cycleId: string, opts: { allWater?: boolean } = {}) {
   const [cycle, feedings, samplings, harvests, expenses, water] = await Promise.all([
     supabase.from("cycles").select("*, ponds(name, hectares)").eq("id", cycleId).single(),
     supabase.from("feedings").select("*").eq("cycle_id", cycleId).order("date", { ascending: false }),
     supabase.from("samplings").select("*").eq("cycle_id", cycleId).order("date", { ascending: false }),
     supabase.from("harvests").select("*").eq("cycle_id", cycleId).order("date", { ascending: false }),
     supabase.from("expenses").select("*").eq("cycle_id", cycleId).order("date", { ascending: false }),
-    supabase.from("water_readings").select("*").eq("cycle_id", cycleId).order("taken_at", { ascending: false }).limit(200),
+    supabase.from("water_readings").select("*").eq("cycle_id", cycleId).order("taken_at", { ascending: false }).limit(opts.allWater ? 10000 : 200),
   ]);
   if (cycle.error || !cycle.data) return null;
   const c = cycle.data;
