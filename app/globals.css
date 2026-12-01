@@ -3,14 +3,17 @@
   /* Neutros (slate) */
   --slate-0: #ffffff; --slate-50: #f8fafc; --slate-100: #f1f5f9; --slate-200: #e2e8f0; --slate-300: #cbd5e1;
   --slate-500: #64748b; --slate-600: #475569; --slate-700: #334155; --slate-900: #0f172a;
-  /* Marca: Deep Teal */
-  --teal-50: #f0fdfa; --teal-700: #0f766e; --teal-800: #115e59; --teal-900: #134e4a;
+  /* Marca Pacífico: azul marino, océano y coral camarón (ver DESIGN_SYSTEM.md) */
+  --navy-900: #0B2A4A; --navy-800: #12365C; --ocean-50: #EEF4FA; --ocean-100: #DCE8F4; --ocean-700: #0F4C81; --ocean-800: #0B3C66;
+  --coral-500: #E8613C; --coral-700: #B8431F;
+  --brand-ink: var(--navy-900); --brand-accent: var(--coral-500); --brand-accent-text: var(--coral-700);
+  --font-display: var(--font-heading, var(--font-sans, system-ui)), system-ui, sans-serif;
   /* Roles semánticos */
-  --bg: var(--slate-50); --card: var(--slate-0); --surface-2: var(--slate-100);
+  --bg: #F6F8FB; --card: var(--slate-0); --surface-2: var(--slate-100);
   --text: var(--slate-900); --text-2: var(--slate-700); --muted: var(--slate-600); --subtle: var(--slate-500);
   --line: var(--slate-200); --line-strong: var(--slate-300);
   --field-border: var(--slate-500); /* 4,8:1 sobre blanco: visible al sol */
-  --accent: var(--teal-700); --accent-strong: var(--teal-800); --accent-soft: var(--teal-50); --accent-text: #ffffff;
+  --accent: var(--ocean-700); --accent-strong: var(--ocean-800); --accent-soft: var(--ocean-50); --accent-text: #ffffff;
   --ok: #047857; --ok-bg: #ecfdf5; --ok-dot: #059669;
   --warn: #92400e; --warn-bg: #fffbeb; --warn-dot: #d97706;
   --error: #b91c1c; --error-bg: #fef2f2; --crit-dot: #dc2626;
@@ -102,7 +105,7 @@ header.top .company select { width: auto; max-width: 180px; min-height: 36px; pa
 nav.nav-desktop { display: flex; gap: 2px; margin-left: auto; flex-wrap: wrap; }
 .nav-link { display: inline-flex; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 8px; color: var(--muted); text-decoration: none; font-size: .95rem; min-height: 40px; }
 .nav-link:hover { background: var(--bg); color: var(--text); }
-.nav-link[aria-current="page"] { color: var(--accent); background: var(--ok-bg); font-weight: 600; }
+.nav-link[aria-current="page"] { color: var(--accent); background: var(--accent-soft); font-weight: 600; }
 .nav-link .nav-icon svg { width: 18px; height: 18px; }
 .nav-icon { position: relative; display: inline-flex; }
 .badge { position: absolute; top: -6px; right: -10px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--error); color: #fff; font-size: .7rem; font-weight: 700; line-height: 18px; text-align: center; }
@@ -130,7 +133,7 @@ nav.nav-bottom { display: none; }
     background: var(--card); border-radius: 14px; border: 1px solid var(--line); padding: 8px; box-shadow: 0 8px 24px rgba(20, 33, 43, .18);
   }
   .sheet-link { display: flex; align-items: center; gap: 12px; padding: 12px; min-height: 48px; border-radius: 10px; color: var(--text); text-decoration: none; }
-  .sheet-link[aria-current="page"] { background: var(--ok-bg); color: var(--accent); font-weight: 600; }
+  .sheet-link[aria-current="page"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
   .sheet-footer { border-top: 1px solid var(--line); margin-top: 4px; padding: 8px 4px 0; }
   .sheet-footer button { width: 100%; }
 }
@@ -154,7 +157,7 @@ nav.nav-bottom { display: none; }
 /* ---------- Campo ---------- */
 form.campo .save-bar { position: sticky; bottom: calc(var(--bottom-nav-h) + 8px + env(safe-area-inset-bottom)); }
 @media (min-width: 768px) { form.campo .save-bar { bottom: 8px; } }
-form.campo .save-bar button { width: 100%; padding: 14px; font-size: 1.05rem; box-shadow: 0 4px 12px rgba(15, 118, 110, .25); }
+form.campo .save-bar button { width: 100%; padding: 14px; font-size: 1.05rem; box-shadow: 0 4px 12px rgba(15, 76, 129, .25); }
 form.campo .tabs button { min-height: 48px; }
 
 /* ---------- Fase 2: identidad y formularios ---------- */
@@ -182,13 +185,11 @@ details > form, details > .flash { margin-top: 8px; }
 
 /* Ingreso */
 .auth { min-height: 100vh; display: grid; grid-template-columns: 1fr; }
-.auth-brand { background: linear-gradient(160deg, #0f766e 0%, #115e59 55%, #134e4a 100%); color: #fff; padding: 28px 20px; }
+.auth-brand { background: var(--brand-ink); color: #fff; padding: 28px 20px; }
 .auth-logo { display: inline-flex; align-items: center; gap: 10px; font-size: 1.4rem; font-weight: 700; }
-.auth-brand .auth-logo rect { fill: #fff; }
-.auth-brand .auth-logo path { stroke: var(--accent); }
 .auth-tagline { font-size: 1.25rem; font-weight: 600; line-height: 1.35; margin: 16px 0 0; max-width: 30ch; }
 .auth-points { list-style: none; padding: 0; margin: 20px 0 0; display: none; gap: 14px; }
-.auth-points li { display: flex; gap: 12px; align-items: flex-start; color: #e6f4f1; }
+.auth-points li { display: flex; gap: 12px; align-items: flex-start; color: rgba(255,255,255,.86); }
 .auth-points svg { flex: 0 0 auto; margin-top: 2px; }
 .auth-form { display: flex; align-items: flex-start; justify-content: center; padding: 20px 16px 40px; max-width: none; margin: 0; }
 .auth-form .card { width: 100%; max-width: 420px; padding: 20px; }
@@ -251,10 +252,10 @@ figure.chart svg { touch-action: pan-y; cursor: crosshair; border-radius: var(--
 .lp-hero { display: grid; gap: 32px; padding: 40px 0 32px; align-items: center; }
 .lp-kicker { color: var(--accent); font-weight: 700; text-transform: uppercase; letter-spacing: .06em; font-size: .8rem; margin: 0 0 8px; }
 .lp-hero h1 { font-size: 2rem; line-height: 1.15; margin: 0 0 16px; letter-spacing: -.02em; }
-.lp-lead { font-size: 1.1rem; color: #3a4954; margin: 0 0 24px; max-width: 56ch; }
+.lp-lead { font-size: 1.1rem; color: var(--text-2); margin: 0 0 24px; max-width: 56ch; }
 .lp-cta { display: flex; gap: 12px; flex-wrap: wrap; }
 .lp-note { color: var(--muted); font-size: .9rem; margin: 12px 0 0; }
-.lp-phone { justify-self: center; width: 280px; padding: 12px; border-radius: 36px; background: #14212b; box-shadow: 0 20px 50px rgba(20,33,43,.25); }
+.lp-phone { justify-self: center; width: 280px; padding: 12px; border-radius: 36px; background: var(--brand-ink); box-shadow: 0 20px 50px rgba(11,42,74,.25); }
 .lp-screen { background: var(--bg); border-radius: 26px; padding: 18px 12px; display: grid; gap: 8px; }
 .lp-screen-title { font-weight: 700; margin: 0 4px 4px; }
 .lp-mini { background: var(--card); border: 1px solid var(--line); border-left: 5px solid var(--line); border-radius: 10px; padding: 8px 10px; display: grid; gap: 2px; font-size: .8rem; }
@@ -268,7 +269,7 @@ figure.chart svg { touch-action: pan-y; cursor: crosshair; border-radius: var(--
 .lp-features { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
 .lp-feature { border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; background: var(--card); }
 .lp-feature h3 { margin: 12px 0 6px; font-size: 1.05rem; }
-.lp-feature p { margin: 0; color: #3a4954; }
+.lp-feature p { margin: 0; color: var(--text-2); }
 .lp-icon { display: inline-flex; width: 44px; height: 44px; align-items: center; justify-content: center; border-radius: 12px; background: var(--accent-soft); color: var(--accent); }
 .lp-steps { display: grid; gap: 16px; padding: 0; margin: 0; list-style: none; counter-reset: s; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
 .lp-steps li { counter-increment: s; position: relative; padding: 52px 20px 20px; border-radius: var(--radius); background: var(--bg); }
@@ -284,10 +285,10 @@ figure.chart svg { touch-action: pan-y; cursor: crosshair; border-radius: var(--
 .lp-faq { display: grid; gap: 0; max-width: 760px; }
 .lp-faq details { border-bottom: 1px solid var(--line); padding: 4px 0; }
 .lp-faq summary { font-weight: 600; min-height: 52px; }
-.lp-faq p { margin: 0 0 14px; color: #3a4954; }
-.lp-final { margin: 24px 0 40px; padding: 40px 24px; border-radius: var(--radius-lg); background: linear-gradient(150deg, #0f766e, #134e4a); color: #fff; text-align: center; }
+.lp-faq p { margin: 0 0 14px; color: var(--text-2); }
+.lp-final { margin: 24px 0 40px; padding: 40px 24px; border-radius: var(--radius-lg); background: var(--brand-ink); color: #fff; text-align: center; }
 .lp-final h2 { margin: 0 0 8px; font-size: 1.6rem; }
-.lp-final p { margin: 0 0 20px; color: #d5ece8; }
+.lp-final p { margin: 0 0 20px; color: rgba(255,255,255,.82); }
 .lp-final .lp-cta { justify-content: center; }
 .lp-footer { display: flex; flex-wrap: wrap; gap: 12px 24px; justify-content: space-between; align-items: center; padding: 24px 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: .9rem; max-width: 1120px; margin: 0 auto; }
 .lp-footer span { display: inline-flex; align-items: center; gap: 6px; }
@@ -538,3 +539,22 @@ fieldset.range legend .unit { font-weight: 400; color: var(--muted); margin-left
   table.team td:first-child { grid-column: 1 / -1; }
   table.team .inline-row select { min-width: 0; flex: 1; }
 }
+
+/* ---------- Marca Pacífico ---------- */
+h1, h2, h3, .page-head h1, .lp-hero h1, .lp-section h2, .lp-final h2, .drawer-head h2, .auth-logo, .lp-brand, header.top .brand { font-family: var(--font-display); }
+h1 { font-weight: 700; letter-spacing: -.025em; }
+.lp-kicker { color: var(--brand-accent-text); }
+.lp-icon { background: var(--accent-soft); color: var(--accent); }
+/* Cabecera en azul Pacífico; el contenido sigue claro para leer al sol */
+header.top { background: var(--brand-ink); border-bottom-color: var(--brand-ink); color: #fff; }
+header.top .brand { color: #fff; letter-spacing: -.01em; }
+header.top .company { color: rgba(255,255,255,.72); }
+header.top .nav-link { color: rgba(255,255,255,.78); }
+header.top .nav-link:hover { background: rgba(255,255,255,.08); color: #fff; }
+header.top .nav-link[aria-current="page"] { background: rgba(255,255,255,.14); color: #fff; }
+header.top button.secondary { color: #fff; border-color: rgba(255,255,255,.55); background: transparent; }
+header.top button.secondary:hover:not(:disabled) { background: rgba(255,255,255,.1); }
+header.top :focus-visible { outline-color: #fff; }
+header.top .badge { box-shadow: 0 0 0 2px var(--brand-ink); }
+.tile-alerts.has-critical { border-color: #fecaca; }
+header.top .logo-mark rect, .auth-brand .logo-mark rect, .lp-final .logo-mark rect { fill: rgba(255, 255, 255, .1); }
