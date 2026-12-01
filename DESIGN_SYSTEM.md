@@ -17,6 +17,8 @@ python3 .claude/skills/ui-ux-pro-max/scripts/search.py "drawer side panel focus 
 python3 .claude/skills/ui-ux-pro-max/scripts/search.py "bento grid" --domain style
 ```
 
+**Marca (1 dic 2026): dirección Pacífico**, elegida por Freddy entre tres propuestas (https://claude.ai/artifact/BMe7WzD39Y9kqFnM1YrKi8): azul marino, océano y coral camarón; títulos en Plus Jakarta Sans; símbolo de camarón curvado (`IconLogo`, `public/icon.svg`). Reemplaza al teal inicial, que no se sentía del sector.
+
 La skill propuso el estilo **Minimalism & Swiss** y la densidad **8/10 (dashboard)**. Su paleta por defecto era azul con acento naranja; la cambiamos por su variante **GIS / Web Map Dashboard**, que usa teal y slate. Esa variante cumple el pedido de evitar azules saturados y encaja con el sector acuícola. Como tipografía se usa su perfil de una sola familia con **Inter**.
 
 ---
@@ -41,7 +43,7 @@ Todos están en `app/globals.css` (`:root`). Los nombres antiguos (`--bg`, `--ca
 
 | Rol | Token | Valor | Contraste | Uso |
 |---|---|---|---|---|
-| Fondo app | `--bg` | `#f8fafc` (slate-50) | — | Lienzo |
+| Fondo app | `--bg` | `#F6F8FB` (bruma) | — | Lienzo |
 | Superficie | `--card` | `#ffffff` | — | Paneles, tarjetas |
 | Superficie 2 | `--surface-2` | `#f1f5f9` | — | Hover, contadores |
 | Texto | `--text` | `#0f172a` (slate-900) | 17,9:1 | Títulos y cifras |
@@ -51,9 +53,11 @@ Todos están en `app/globals.css` (`:root`). Los nombres antiguos (`--bg`, `--ca
 | Borde | `--line` | `#e2e8f0` | — | Divisiones de 1 px |
 | Borde fuerte | `--line-strong` | `#cbd5e1` | — | Hover de bordes |
 | Borde de campo | `--field-border` | `#64748b` | 4,8:1 | Casillas: se ven al sol (mínimo 3:1) |
-| **Primario** | `--accent` | `#0f766e` (deep teal 700) | 5,5:1 | Botones, enlaces, línea de datos |
-| Primario hover | `--accent-strong` | `#115e59` | 7,6:1 | |
-| Primario suave | `--accent-soft` | `#f0fdfa` | — | Fila seleccionada |
+| **Marca** | `--brand-ink` | `#0B2A4A` (azul Pacífico) | 14,5:1 | Cabecera, logo, bandas de la página pública |
+| **Primario** | `--accent` | `#0F4C81` (océano) | 8,9:1 | Botones, enlaces, línea de datos |
+| Primario hover | `--accent-strong` | `#0B3C66` | 11,3:1 | |
+| Primario suave | `--accent-soft` | `#EEF4FA` | — | Fila seleccionada, menú activo |
+| Acento de marca | `--brand-accent` / `--brand-accent-text` | `#E8613C` / `#B8431F` | 3,4:1 / 5,4:1 | Solo el símbolo y realces de marca; **nunca** un estado |
 | Crítico | `--error` / `--error-bg` / `--crit-dot` | `#b91c1c` / `#fef2f2` / `#dc2626` | 5,9:1 | Oxígeno bajo, caída de supervivencia |
 | Advertencia | `--warn` / `--warn-bg` / `--warn-dot` | `#92400e` / `#fffbeb` / `#d97706` | 6,8:1 | Falta información, alimento anómalo |
 | Correcto | `--ok` / `--ok-bg` / `--ok-dot` | `#047857` / `#ecfdf5` / `#059669` | 5,2:1 | Al día |
@@ -61,11 +65,13 @@ Todos están en `app/globals.css` (`:root`). Los nombres antiguos (`--bg`, `--ca
 **Reglas**
 - El color de marca se usa solo en acciones y en la serie de datos. Los estados usan solo sus colores semánticos.
 - Un estado nunca se comunica solo con color: siempre lleva texto ("Atender ya", "Revisar", "Al día") y un punto.
-- Sin degradados en la app (solo en la página pública) y sin azules saturados.
+- Sin degradados. La cabecera de la app y las bandas de la página pública van en azul Pacífico; el contenido siempre sobre fondo claro.
+- El coral es de la marca: no se usa para alertas ni estados, que conservan sus colores semánticos.
 
 ### Tipografía
 
 - **Inter** (SIL OFL) cargada con `next/font` y servida desde el propio sitio. Variable `--font-sans`.
+- **Plus Jakarta Sans** (SIL OFL) para títulos y logotipo (`--font-heading`, usada vía `--font-display`). Las cifras siempre en Inter.
 - `font-variant-numeric: tabular-nums` es **obligatorio** en tablas, `.num`, `.tile-value`, `.metric dd` y casillas numéricas.
 - Las casillas usan 16 px para que iOS no haga zoom al escribir.
 

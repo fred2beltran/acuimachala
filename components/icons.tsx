@@ -29,10 +29,12 @@ export const IconPlan = ({ size = 22 }: P) => (
 export const IconAdmin = ({ size = 22 }: P) => (
   <svg {...base(size)}><path d="M12 3 4 6v6c0 4.4 3.4 8 8 9 4.6-1 8-4.6 8-9V6z" /><path d="M9 12l2 2 4-4" /></svg>
 );
+// Símbolo de la marca Pacífico: camarón curvado en coral (se lee también como la «C» de ciclo).
 export const IconLogo = ({ size = 26 }: P) => (
-  <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
-    <rect width="32" height="32" rx="8" fill="var(--accent)" />
-    <path d="M7 19c2.5-2.5 5-2.5 7.5 0s5 2.5 7.5 0 2.5-2.5 3 0" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" />
-    <path d="M9 12c1.7-1.7 3.3-1.7 5 0s3.3 1.7 5 0" fill="none" stroke="#fff" strokeOpacity=".7" strokeWidth="2" strokeLinecap="round" />
+  <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true" className="logo-mark">
+    <rect width="48" height="48" rx="11" fill="#0B2A4A" />
+    <path d="M33.5 15.5a11 11 0 1 0 1.2 13.6" fill="none" stroke="#E8613C" strokeWidth={size < 24 ? 6.5 : 5} strokeLinecap="round" />
+    {size >= 24 && <path d="M34.7 29.1l4.3 2.4M34.7 29.1l1.6 4.8" stroke="#E8613C" strokeWidth="3" strokeLinecap="round" />}
+    {size >= 24 && <circle cx="31.2" cy="17.6" r="1.7" fill="#fff" />}
   </svg>
 );
