@@ -37,3 +37,12 @@ figure.chart svg { width: 100%; height: auto; display: block; }
 .chart .dot { fill: var(--accent); }
 .chart .threshold { stroke: var(--warn); stroke-width: 1; stroke-dasharray: 4 3; }
 .chart .threshold-label { fill: var(--warn); font-size: 14px; }
+.ok { color: var(--accent); }
+form.campo { display: grid; gap: 12px; }
+form.campo input, form.campo select { padding: 12px; font-size: 1rem; }
+form.campo > button { padding: 14px; font-size: 1.05rem; }
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.tabs button { flex: 1 1 auto; }
+ul.pending { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 8px; }
+ul.pending li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+button:disabled { opacity: .5; cursor: default; }

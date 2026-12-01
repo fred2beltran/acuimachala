@@ -14,6 +14,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <strong>{APP_NAME} · {membership.companies.name}</strong>
         <Link href="/">Dashboard</Link>
         <Link href="/piscinas">Piscinas</Link>
+        <Link href="/campo" prefetch={false}>Campo</Link>
         {isAdmin && <Link href="/equipo">Equipo</Link>}
         {isAdmin && <Link href="/ajustes">Ajustes</Link>}
         {isAdmin && <Link href="/plan">Mi plan</Link>}
