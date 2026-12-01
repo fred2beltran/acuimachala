@@ -12,8 +12,19 @@ const n = (f: FormData, k: string) => {
   const v = str(f, k);
   return v == null ? null : Number(v.replace(",", "."));
 };
-function fail(path: string, message: string): never {
-  redirect(`${path}?error=${encodeURIComponent(message)}`);
+function fail(path: string, message: string, extra = ""): never {
+  redirect(`${path}?error=${encodeURIComponent(message)}${extra}`);
+}
+/** Mensajes de la base de datos en palabras simples. */
+function friendly(error: { code?: string; message: string }): string {
+  switch (error.code) {
+    case "42501": return "Tu usuario no tiene permiso para hacer esto. Pide ayuda al administrador.";
+    case "23505": return "Ese registro ya existe.";
+    case "23514": return "Algún valor está fuera de lo permitido. Revisa los números.";
+    case "23502": return "Falta llenar un dato obligatorio.";
+    case "22P02": case "22007": case "22008": return "Algún dato no tiene el formato correcto. Revisa números y fechas.";
+    default: return error.message;
+  }
 }
 
 export async function createPond(f: FormData) {
@@ -24,7 +35,7 @@ export async function createPond(f: FormData) {
     hectares: n(f, "hectares"),
     status: str(f, "status") ?? "preparacion",
   });
-  if (error) fail("/piscinas", error.message);
+  if (error) fail("/piscinas", error.code === "23505" ? "Ya existe una piscina con ese nombre" : friendly(error), "&form=piscina");
   revalidatePath("/piscinas");
   redirect(`/piscinas?ok=${encodeURIComponent(`Piscina ${str(f, "name")} creada`)}`);
 }
@@ -46,7 +57,7 @@ export async function startCycle(f: FormData) {
     })
     .select("id")
     .single();
-  if (error) fail("/piscinas", error.code === "23505" ? "Esa piscina ya tiene un ciclo abierto" : error.message);
+  if (error) fail("/piscinas", error.code === "23505" ? "Esa piscina ya tiene un ciclo abierto" : friendly(error), "&form=siembra");
   await supabase.from("ponds").update({ status: "activa" }).eq("id", pondId!);
   redirect(`/ciclos/${data.id}`);
 }
@@ -60,7 +71,8 @@ export async function addRecord(kind: Kind, cycleId: string, f: FormData) {
   // El registro va a la empresa dueña del ciclo, no a la empresa activa del menú:
   // quien pertenece a dos empresas (p. ej. la suya y la demo) puede abrir ciclos de ambas.
   const { data: cycle } = await supabase.from("cycles").select("company_id").eq("id", cycleId).maybeSingle();
-  if (!cycle) fail(path, "No se encontró el ciclo");
+  const where = `&tab=registrar&form=${kind}`;
+  if (!cycle) fail(path, "No se encontró el ciclo", where);
   const base = { company_id: cycle.company_id, cycle_id: cycleId };
   const rows: Record<Kind, Record<string, unknown>> = {
     feedings: { date: str(f, "date"), kg: n(f, "kg"), brand: str(f, "brand"), cost: n(f, "cost") ?? 0 },
@@ -83,10 +95,10 @@ export async function addRecord(kind: Kind, cycleId: string, f: FormData) {
     expenses: { date: str(f, "date"), category: str(f, "category"), amount: n(f, "amount"), note: str(f, "note") },
   };
   const { error } = await supabase.from(kind).insert({ ...base, ...rows[kind] });
-  if (error) fail(path, error.code === "42501" ? "Tu usuario no tiene permiso para este registro" : error.message);
+  if (error) fail(path, friendly(error), where);
   revalidatePath(path);
   revalidatePath("/");
-  redirect(`${path}?ok=${encodeURIComponent(`${SAVED[kind]} guardado`)}`);
+  redirect(`${path}?tab=registrar&form=${kind}&ok=${encodeURIComponent(`${SAVED[kind]} guardado`)}`);
 }
 
 export async function closeCycle(cycleId: string, f: FormData) {
@@ -97,7 +109,7 @@ export async function closeCycle(cycleId: string, f: FormData) {
     .eq("id", cycleId)
     .select("pond_id")
     .single();
-  if (error) fail(`/ciclos/${cycleId}`, error.message);
+  if (error) fail(`/ciclos/${cycleId}`, friendly(error), "&tab=registrar&form=cierre");
   await supabase.from("ponds").update({ status: "seca" }).eq("id", data.pond_id);
   revalidatePath(`/ciclos/${cycleId}`);
   revalidatePath("/");

@@ -1,3 +1,4 @@
+import { Flash } from "@/components/Flash";
 import Link from "next/link";
 import { computeCycleKpis, waterAlerts } from "@/lib/kpis";
 import { fmt, loadCycleData, requireCompany, today } from "@/lib/data";
@@ -6,7 +7,8 @@ import { LIGHT_LABEL, pondStatus, SAMPLING_MAX_DAYS, WATER_MAX_HOURS, type Light
 
 const ORDER: Record<Light, number> = { rojo: 0, amarillo: 1, verde: 2 };
 
-export default async function Dashboard() {
+export default async function Dashboard({ searchParams }: { searchParams: Promise<{ ok?: string }> }) {
+  const { ok } = await searchParams;
   const { supabase, membership } = await requireCompany();
   const ranges = rangesOf(membership.companies);
   const isAdmin = membership.role === "admin";
@@ -38,6 +40,7 @@ export default async function Dashboard() {
   return (
     <>
       <h1>Inicio</h1>
+      <Flash ok={ok} />
 
       {rows.length === 0 ? (
         <div className="card">

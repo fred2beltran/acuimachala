@@ -1,3 +1,7 @@
+import { APP_NAME } from "@/lib/brand";
+import { Flash } from "@/components/Flash";
+import { SubmitButton } from "@/components/SubmitButton";
+import { IconLogo } from "@/components/icons";
 import { redirect } from "next/navigation";
 import { supabaseServer } from "@/lib/supabase/server";
 
@@ -15,13 +19,14 @@ async function createCompany(formData: FormData) {
 export default async function NewCompanyPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const { error } = await searchParams;
   return (
-    <main style={{ maxWidth: 480 }}>
-      <h1>Registra tu camaronera</h1>
+    <main className="auth-single">
+      <div className="auth-logo"><IconLogo size={36} /><span>{APP_NAME}</span></div>
       <div className="card">
-        <form action={createCompany} style={{ display: "grid", gap: 12 }}>
-          <label>Nombre de la camaronera<input name="name" required /></label>
-          {error && <p className="error">{error}</p>}
-          <button>Crear</button>
+        <h1>Registra tu camaronera</h1>
+        <Flash error={error} />
+        <form action={createCompany} className="stack">
+          <label>Nombre de la camaronera<input name="name" required autoComplete="organization" /></label>
+          <SubmitButton pending="Creando…">Crear</SubmitButton>
           <p className="muted">Empiezas en el plan gratis, con hasta 3 piscinas.</p>
         </form>
       </div>

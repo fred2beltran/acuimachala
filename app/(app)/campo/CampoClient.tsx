@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { fmtDate, fmtDateTime } from "@/lib/format";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { buildRow, CYCLES_KEY, KIND_LABEL, load, QUEUE_KEY, save, syncQueue, type Kind, type Pending } from "@/lib/offline-queue";
 
@@ -119,7 +120,7 @@ export default function CampoClient({ companyId, cycles: serverCycles }: { compa
       <p className={online ? "muted" : "alert"}>
         {online ? "Con señal: lo que guardes se envía de inmediato." : "Sin señal: lo que guardes queda en el teléfono y se envía solo al volver la conexión."}
       </p>
-      {listDate && <p className="muted">Lista de piscinas guardada el {new Date(listDate).toLocaleString("es-EC")}</p>}
+      {listDate && <p className="muted">Lista de piscinas guardada el {fmtDateTime(listDate)}</p>}
       {msg && <p className={msg.error ? "error" : "ok"} role="status">{msg.text}</p>}
 
       <div className="card">
@@ -130,7 +131,7 @@ export default function CampoClient({ companyId, cycles: serverCycles }: { compa
             <label>Piscina
               <select value={cycleId} onChange={(e) => setCycleId(e.target.value)} required>
                 <option value="">Elegir…</option>
-                {cycles.map((c) => <option key={c.id} value={c.id}>{c.pond} (sembrada {c.stocking_date})</option>)}
+                {cycles.map((c) => <option key={c.id} value={c.id}>{c.pond} (sembrada el {fmtDate(c.stocking_date)})</option>)}
               </select>
             </label>
             <div className="tabs" role="tablist">
@@ -179,7 +180,7 @@ export default function CampoClient({ companyId, cycles: serverCycles }: { compa
             <ul className="pending">
               {queue.map((p) => (
                 <li key={p.id}>
-                  <span><b>{p.pond}</b> · {KIND_LABEL[p.kind]} · {new Date(p.saved_at).toLocaleString("es-EC")}</span>
+                  <span><b>{p.pond}</b> · {KIND_LABEL[p.kind]} · {fmtDateTime(p.saved_at)}</span>
                   {p.error && <span className="error">Rechazado: {p.error}</span>}
                   <button type="button" className="secondary" onClick={() => remove(p.id)}>Borrar</button>
                 </li>

@@ -1,3 +1,4 @@
+import { fmtDate } from "@/lib/format";
 import { redirect } from "next/navigation";
 import { fmt, planStatus, requireCompany } from "@/lib/data";
 
@@ -19,7 +20,7 @@ export default async function PlanPage() {
       <div className="card">
         <p>
           Plan actual: <b>{plans?.find((p) => p.code === c.plan)?.name ?? c.plan}</b>
-          {c.plan_expires_at && <> · pagado hasta {c.plan_expires_at}</>}
+          {c.plan_expires_at && <> · pagado hasta {fmtDate(c.plan_expires_at)}</>}
           {status.expired && <span className="error"> (vencido: rigen los límites del plan gratis)</span>}
         </p>
         <p className="muted">Piscinas usadas: {ponds ?? 0} de {status.expired ? 3 : c.pond_limit}.</p>
@@ -50,7 +51,7 @@ export default async function PlanPage() {
               <thead><tr><th>Fecha</th><th>Plan</th><th>Monto (USD)</th><th>Método</th><th>Referencia</th><th>Válido hasta</th></tr></thead>
               <tbody>
                 {(payments ?? []).map((p, i) => (
-                  <tr key={i}><td>{new Date(p.created_at).toLocaleDateString("es-EC")}</td><td>{p.plan}</td><td>{fmt(Number(p.amount), 2)}</td><td>{p.method}</td><td>{p.reference ?? ""}</td><td>{p.paid_until}</td></tr>
+                  <tr key={i}><td>{fmtDate(p.created_at)}</td><td>{p.plan}</td><td>{fmt(Number(p.amount), 2)}</td><td>{p.method}</td><td>{p.reference ?? ""}</td><td>{fmtDate(p.paid_until)}</td></tr>
                 ))}
               </tbody>
             </table>
