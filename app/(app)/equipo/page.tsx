@@ -1,3 +1,5 @@
+import { Flash } from "@/components/Flash";
+import { SubmitButton } from "@/components/SubmitButton";
 import { redirect } from "next/navigation";
 import { requireCompany } from "@/lib/data";
 import { cancelInvitation, changeRole, invite, removeMember } from "./actions";
@@ -17,8 +19,7 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
   return (
     <>
       <h1>Equipo</h1>
-      {error && <p className="error">{error}</p>}
-      {ok && <p>{ok}</p>}
+      <Flash ok={ok} error={error} />
 
       <div className="card table-wrap">
         <table>
@@ -33,12 +34,12 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
                       <option value="admin">Administrador</option>
                       <option value="campo">Campo</option>
                     </select>
-                    <button className="secondary">Guardar</button>
+                    <SubmitButton className="secondary">Guardar</SubmitButton>
                   </form>
                 </td>
                 <td>
                   {m.user_id !== user.id && (
-                    <form action={removeMember.bind(null, m.user_id)}><button className="secondary">Quitar</button></form>
+                    <form action={removeMember.bind(null, m.user_id)}><SubmitButton className="secondary" pending="Quitando…" confirm={`¿Quitar a ${m.email} de la empresa? Perderá el acceso.`}>Quitar</SubmitButton></form>
                   )}
                 </td>
               </tr>
@@ -52,7 +53,7 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
         <form action={invite} className="inline">
           <label>Correo<input name="email" type="email" required /></label>
           <label>Rol<select name="role" defaultValue="campo"><option value="campo">Campo (registra alimento, agua y muestreos)</option><option value="admin">Administrador (todo)</option></select></label>
-          <button>Invitar</button>
+          <SubmitButton pending="Enviando…">Invitar</SubmitButton>
         </form>
         <p className="muted">La persona entra a la app, crea su cuenta con ese mismo correo y queda dentro de tu camaronera.</p>
       </div>
@@ -69,7 +70,7 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
                     <td>{i.email}</td>
                     <td>{ROLES[i.role] ?? i.role}</td>
                     <td>{new Date(i.created_at).toLocaleDateString("es-EC")}</td>
-                    <td><form action={cancelInvitation.bind(null, i.id)}><button className="secondary">Cancelar</button></form></td>
+                    <td><form action={cancelInvitation.bind(null, i.id)}><SubmitButton className="secondary" pending="Cancelando…" confirm={`¿Cancelar la invitación a ${i.email}?`}>Cancelar</SubmitButton></form></td>
                   </tr>
                 ))}
               </tbody>

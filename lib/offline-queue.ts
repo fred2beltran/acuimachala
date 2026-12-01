@@ -102,9 +102,13 @@ export function load<T>(key: string, fallback: T): T {
     return fallback;
   }
 }
+/** Evento que avisa al menú que cambió la cantidad de registros pendientes. */
+export const QUEUE_EVENT = "zora-cola";
+
 export function save(key: string, value: unknown) {
   try {
     localStorage.setItem(key, JSON.stringify(value));
+    if (key === QUEUE_KEY && typeof window !== "undefined") window.dispatchEvent(new Event(QUEUE_EVENT));
     return true;
   } catch {
     return false;

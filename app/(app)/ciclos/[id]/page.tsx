@@ -1,3 +1,5 @@
+import { Flash } from "@/components/Flash";
+import { SubmitButton } from "@/components/SubmitButton";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { computeCycleKpis, waterAlerts } from "@/lib/kpis";
@@ -8,9 +10,9 @@ import { addRecord, closeCycle } from "../../actions";
 
 const CATEGORIES: Record<string, string> = { energia: "Energía", insumos: "Insumos", mano_obra: "Mano de obra", combustible: "Combustible", otros: "Otros" };
 
-export default async function CyclePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string }> }) {
+export default async function CyclePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; ok?: string }> }) {
   const { id } = await params;
-  const { error } = await searchParams;
+  const { error, ok } = await searchParams;
   const { supabase, membership: active, memberships } = await requireCompany();
   const loaded = await loadCycleData(supabase, id);
   if (!loaded) notFound();
@@ -34,7 +36,7 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
         <a href={`/ciclos/${id}/excel`}>Descargar Excel</a>
         <Link href={`/ciclos/${id}/reporte`}>Reporte para imprimir o PDF</Link>
       </p>
-      {error && <p className="error">{error}</p>}
+      <Flash ok={ok} error={error} />
       {alerts.map((a) => <p key={a.field} className="alert">{a.message}</p>)}
 
       <div className="grid">
@@ -71,7 +73,7 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
                 <label>Kg<input name="kg" type="number" step="0.01" min="0" required /></label>
                 <label>Marca<input name="brand" /></label>
                 <label>Costo (USD)<input name="cost" type="number" step="0.01" min="0" /></label>
-                <button>Guardar</button>
+                <SubmitButton>Guardar</SubmitButton>
               </form>
             </details>
             <details>
@@ -83,7 +85,7 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
                 <label>Temperatura (°C)<input name="temp_c" type="number" step="0.1" /></label>
                 <label>Salinidad (ppt)<input name="salinity_ppt" type="number" step="0.1" /></label>
                 <label>Recambio (%)<input name="water_exchange_pct" type="number" step="0.1" /></label>
-                <button>Guardar</button>
+                <SubmitButton>Guardar</SubmitButton>
               </form>
             </details>
             <details>
@@ -94,7 +96,7 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
                 <label>Población estimada<input name="estimated_population" type="number" min="0" /></label>
                 <label>Mortalidad observada<input name="mortality_count" type="number" min="0" /></label>
                 <label>Observaciones<input name="notes" /></label>
-                <button>Guardar</button>
+                <SubmitButton>Guardar</SubmitButton>
               </form>
             </details>
           </div>
@@ -111,7 +113,7 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
                     <label>Talla / peso (g)<input name="avg_weight_g" type="number" step="0.01" /></label>
                     <label>Precio por lb (USD)<input name="price_per_lb" type="number" step="0.01" min="0" /></label>
                     <label>Comprador<input name="buyer" /></label>
-                    <button>Guardar</button>
+                    <SubmitButton>Guardar</SubmitButton>
                   </form>
                 </details>
                 <details>
@@ -121,14 +123,14 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
                     <label>Categoría<select name="category">{Object.entries(CATEGORIES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
                     <label>Monto (USD)<input name="amount" type="number" step="0.01" min="0" required /></label>
                     <label>Nota<input name="note" /></label>
-                    <button>Guardar</button>
+                    <SubmitButton>Guardar</SubmitButton>
                   </form>
                 </details>
                 <details>
                   <summary>Cerrar ciclo</summary>
                   <form action={closeCycle.bind(null, id)} className="inline">
                     <label>Fecha de cierre<input name="closed_at" type="date" defaultValue={today()} required /></label>
-                    <button>Cerrar ciclo</button>
+                    <SubmitButton pending="Cerrando…" confirm={`¿Cerrar el ciclo de ${raw.cycle.ponds.name}? Ya no se podrán agregar registros.`}>Cerrar ciclo</SubmitButton>
                   </form>
                 </details>
               </div>
