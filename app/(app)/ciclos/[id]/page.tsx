@@ -4,6 +4,11 @@ import { notFound } from "next/navigation";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { LineChart } from "@/components/LineChart";
+import { Delta, Metric } from "@/components/Metric";
+import { Sparkline } from "@/components/Sparkline";
+import { IconField } from "@/components/icons";
+import { feedByDay, feedSignals, pctChange, survivalSignals } from "@/lib/dashboard";
+import { pondStatus } from "@/lib/pond-status";
 import { computeCycleKpis, waterAlerts } from "@/lib/kpis";
 import { fmt, loadCycleData, requireCompany, today } from "@/lib/data";
 import { fmtDate, fmtDateTime } from "@/lib/format";
@@ -46,17 +51,47 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
   const formMsg = (name: string) => (form === name ? <Flash ok={ok} error={error} /> : null);
   const isOpen = (name: string, byDefault = false) => form === name || (!form && byDefault);
 
+  const day = today();
+  const lastWater = raw.water[0] ?? null;
+  const weight = weightSeries(data.samplings);
+  const feed14 = feedByDay(data.feedings, day, 14);
+  const feed7 = feed14.slice(7).reduce((acc, d) => acc + d.y, 0);
+  const feedDelta = pctChange(feed7, feed14.slice(0, 7).reduce((acc, d) => acc + d.y, 0));
+  // Mismo semáforo que el Inicio; solo tiene sentido con el ciclo abierto.
+  const status = open
+    ? pondStatus({
+        alerts,
+        lastWaterAt: lastWater?.taken_at ?? null,
+        lastSamplingDate: raw.samplings[0]?.date ?? null,
+        stockingDate: raw.cycle.stocking_date,
+        now: new Date(),
+        signals: [...survivalSignals(data.samplings, Number(raw.cycle.larvae_stocked)), ...feedSignals(data.feedings, raw.cycle.stocking_date, day)],
+      })
+    : null;
+  const oxygenBad = lastWater?.oxygen_mg_l != null && lastWater.oxygen_mg_l < ranges.oxygenMin;
+  const phBad = lastWater?.ph != null && (lastWater.ph < ranges.phMin || lastWater.ph > ranges.phMax);
+  const tempBad = lastWater?.temp_c != null && (lastWater.temp_c < ranges.tempMin || lastWater.temp_c > ranges.tempMax);
+
   return (
     <>
       <p className="crumbs"><Link href="/piscinas">Piscinas</Link> / {raw.cycle.ponds.name}</p>
-      <h1>
-        Piscina {raw.cycle.ponds.name}
-        <span className={`status ${open ? "verde" : "neutral"}`} style={{ marginLeft: 10, verticalAlign: "middle" }}>{open ? "En cultivo" : "Cerrado"}</span>
-      </h1>
-      <p className="muted" style={{ marginTop: -10 }}>
-        Sembrada el {fmtDate(raw.cycle.stocking_date)}
-        {!open && <> · cerrada el {fmtDate(raw.cycle.closed_at)}</>} · {k.daysOfCulture} días de cultivo · {fmt(data.hectares, 2)} ha
-      </p>
+      <header className="page-head">
+        <div>
+          <h1 className="title-with-status">
+            Piscina {raw.cycle.ponds.name}
+            <span className={`status ${status ? status.light : "neutral"}`}>{status ? status.label : "Cerrado"}</span>
+          </h1>
+          <p className="page-sub">
+            Sembrada el {fmtDate(raw.cycle.stocking_date)}
+            {!open && <> · cerrada el {fmtDate(raw.cycle.closed_at)}</>} · {k.daysOfCulture} días · {fmt(data.hectares, 2)} ha
+          </p>
+        </div>
+        <div className="page-actions">
+          <a href={`/ciclos/${id}/excel`} className="btn btn-ghost btn-sm">Excel</a>
+          <Link href={`/ciclos/${id}/reporte`} className="btn btn-ghost btn-sm">Reporte</Link>
+          {open && <Link href={`/campo?ciclo=${id}`} prefetch={false} className="btn btn-sm"><IconField size={18} /><span>Registrar<span className="hide-sm"> en campo</span></span></Link>}
+        </div>
+      </header>
 
       <nav className="page-tabs" aria-label="Secciones del ciclo">
         {tabs.map((t) => (
@@ -65,31 +100,102 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
       </nav>
 
       {!form && <Flash ok={ok} error={error} />}
-      {tab !== "registrar" && alerts.map((a) => <p key={a.field} className="alert">{a.message}</p>)}
+      {tab !== "registrar" && status && status.light !== "verde" && (
+        <section className={`notice ${status.light}`} aria-label="Estado de la piscina">
+          <span className={`dot ${status.light}`} aria-hidden="true" />
+          <div>
+            <b>{status.label}</b>
+            <ul>{status.reasons.map((x) => <li key={x}>{x}</li>)}</ul>
+          </div>
+        </section>
+      )}
 
       {tab === "resumen" && (
         <>
-          <h2>Producción</h2>
-          <div className="grid">
-            <div className="kpi"><span>Peso promedio</span><b>{fmt(k.avgWeightG, 1)}<small>g</small></b></div>
-            <div className="kpi"><span>Crecimiento semanal</span><b>{fmt(k.weeklyGrowthG, 2)}<small>g/sem</small></b></div>
-            <div className="kpi"><span>Supervivencia</span><b>{fmt(k.survivalPct, 1)}<small>%</small></b></div>
-            <div className="kpi"><span>Biomasa</span><b>{fmt(k.biomassLb)}<small>lb</small></b></div>
-            <div className="kpi"><span>Alimento acumulado</span><b>{fmt(k.feedKg)}<small>kg</small></b></div>
-            <div className="kpi"><span>FCR (conversión)</span><b>{fmt(k.fcr, 2)}</b></div>
-            <div className="kpi"><span>Cosechado</span><b>{fmt(k.harvestedLb)}<small>lb</small></b></div>
+          <section className="bento bento-4" aria-label="Indicadores del ciclo">
+            <article className="tile">
+              <p className="tile-label">Biomasa</p>
+              <p className="tile-value">{fmt(k.biomassLb)}<span className="unit">lb</span></p>
+              <p className="tile-foot">Supervivencia {fmt(k.survivalPct, 1)} %</p>
+            </article>
+            <article className="tile">
+              <div className="tile-row">
+                <div>
+                  <p className="tile-label">Peso promedio</p>
+                  <p className="tile-value">{fmt(k.avgWeightG, 1)}<span className="unit">g</span></p>
+                </div>
+                <Sparkline values={weight.map((p) => p.y)} width={72} height={32} className="spark-lg hide-sm" />
+              </div>
+              <p className="tile-foot">{k.weeklyGrowthG == null ? "Falta un segundo muestreo" : `${fmt(k.weeklyGrowthG, 2)} g por semana`}</p>
+            </article>
+            <article className="tile">
+              <p className="tile-label">FCR</p>
+              <p className="tile-value">{fmt(k.fcr, 2)}</p>
+              <p className="tile-foot">kg de alimento por kg producido</p>
+            </article>
+            <article className="tile">
+              <p className="tile-label">Costo por libra</p>
+              <p className="tile-value"><span className="unit unit-pre">USD</span>{fmt(k.costPerLb, 2)}</p>
+              <p className="tile-foot">Costo acumulado USD {fmt(k.totalCost)}</p>
+            </article>
+          </section>
+
+          <div className="split">
+            <section className="panel" aria-labelledby="produccion">
+              <header className="panel-head"><h2 id="produccion">Producción</h2></header>
+              <div className="panel-body">
+                <dl className="metric-grid">
+                  <Metric label="Supervivencia" value={`${fmt(k.survivalPct, 1)} %`} />
+                  <Metric label="Población" value={fmt(k.population)} />
+                  <Metric label="Crecimiento" value={k.weeklyGrowthG == null ? "—" : `${fmt(k.weeklyGrowthG, 2)} g/sem`} />
+                  <Metric label="Alimento total" value={`${fmt(k.feedKg)} kg`} />
+                  <Metric label="Alimento 7 días" value={`${fmt(feed7)} kg`} />
+                  <Metric label="Cosechado" value={`${fmt(k.harvestedLb)} lb`} />
+                </dl>
+                <div className="trend">
+                  <span className="trend-label">
+                    Alimento por día, 14 días{feedDelta != null && <> · <Delta value={feedDelta} /> frente a la semana anterior</>}
+                  </span>
+                  <Sparkline values={feed14.map((d) => d.y)} width={480} height={48} area className="spark-lg" />
+                </div>
+              </div>
+            </section>
+
+            <section className="panel" aria-labelledby="agua">
+              <header className="panel-head">
+                <h2 id="agua">Agua</h2>
+                {lastWater && <span className="panel-meta">{fmtDateTime(lastWater.taken_at)}</span>}
+              </header>
+              <div className="panel-body">
+                {lastWater ? (
+                  <>
+                    <dl className="metric-grid metric-grid-3">
+                      <Metric label="Oxígeno" value={lastWater.oxygen_mg_l != null ? `${fmt(lastWater.oxygen_mg_l, 1)} mg/L` : "—"} bad={oxygenBad} sub={`mín. ${ranges.oxygenMin}`} />
+                      <Metric label="pH" value={fmt(lastWater.ph, 1)} bad={phBad} sub={`${ranges.phMin} a ${ranges.phMax}`} />
+                      <Metric label="Temperatura" value={lastWater.temp_c != null ? `${fmt(lastWater.temp_c, 1)} °C` : "—"} bad={tempBad} sub={`${ranges.tempMin} a ${ranges.tempMax} °C`} />
+                    </dl>
+                    <div className="trend">
+                      <span className="trend-label">Oxígeno, últimas lecturas (línea: mínimo {ranges.oxygenMin})</span>
+                      <Sparkline values={waterSeries(raw.water.slice(0, 30), "oxygen_mg_l").map((p) => p.y)} width={480} height={48} reference={ranges.oxygenMin} className="spark-lg" />
+                    </div>
+                  </>
+                ) : <p className="muted small">Sin lecturas de agua todavía.{open && <> Regístralas en <Link href={`/campo?ciclo=${id}`} prefetch={false}>Campo</Link>.</>}</p>}
+              </div>
+            </section>
           </div>
-          <h2>Dinero</h2>
-          <div className="grid">
-            <div className="kpi"><span>Costo total</span><b><small>USD</small> {fmt(k.totalCost)}</b></div>
-            <div className="kpi"><span>Costo por libra</span><b><small>USD</small> {fmt(k.costPerLb, 2)}</b></div>
-            <div className="kpi"><span>Costo por ha y día</span><b><small>USD</small> {fmt(k.costPerHaDay, 2)}</b></div>
-            <div className="kpi"><span>Margen</span><b><small>USD</small> {fmt(k.margin)}</b></div>
-          </div>
-          <p className="export-links">
-            <a href={`/ciclos/${id}/excel`}>Descargar Excel</a>
-            <Link href={`/ciclos/${id}/reporte`}>Reporte para imprimir o PDF</Link>
-          </p>
+
+          <section className="panel" aria-labelledby="dinero">
+            <header className="panel-head"><h2 id="dinero">Dinero</h2></header>
+            <div className="panel-body">
+              <dl className="metric-grid metric-grid-4">
+                <Metric label="Costo total" value={`USD ${fmt(k.totalCost)}`} />
+                <Metric label="Costo por ha y día" value={`USD ${fmt(k.costPerHaDay, 2)}`} />
+                <Metric label="Ventas" value={`USD ${fmt(k.revenue)}`} />
+                <Metric label="Margen" value={`USD ${fmt(k.margin)}`} bad={k.revenue > 0 && k.margin < 0} />
+              </dl>
+            </div>
+            <p className="panel-foot">Ver todos los registros en <Link href={href("historial")} replace scroll={false}>Historial</Link> o descargar el <a href={`/ciclos/${id}/excel`}>Excel del ciclo</a>.</p>
+          </section>
         </>
       )}
 
@@ -104,8 +210,10 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
 
       {tab === "registrar" && open && (
         <>
-          <p className="muted">En el muelle o sin señal, usa <Link href="/campo">Campo</Link>: guarda en el teléfono y envía al volver la conexión.</p>
-          <div className="card">
+          <section className="panel" aria-labelledby="diario">
+            <header className="panel-head"><h2 id="diario">Registro diario</h2></header>
+            <p className="panel-note">En el muelle o sin señal, usa <Link href={`/campo?ciclo=${id}`} prefetch={false}>Campo</Link>: guarda en el teléfono y envía al volver la conexión.</p>
+            <div className="panel-body">
             <details open={isOpen("feedings", true)}>
               <summary>Alimentación</summary>
               {formMsg("feedings")}
@@ -142,12 +250,13 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
                 <SubmitButton>Guardar</SubmitButton>
               </form>
             </details>
-          </div>
+            </div>
+          </section>
 
           {isAdmin && (
-            <>
-              <h2>Cosechas, gastos y cierre</h2>
-              <div className="card">
+            <section className="panel" aria-labelledby="admin-reg">
+              <header className="panel-head"><h2 id="admin-reg">Cosechas, gastos y cierre</h2><span className="panel-meta">Solo administradores</span></header>
+              <div className="panel-body">
                 <details open={isOpen("harvests")}>
                   <summary>Cosecha</summary>
                   {formMsg("harvests")}
@@ -180,45 +289,58 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
                   </form>
                 </details>
               </div>
-            </>
+            </section>
           )}
         </>
       )}
 
       {tab === "historial" && (
-        <div className="card table-wrap">
-          <h3>Alimentación</h3>
-          <History empty={raw.feedings.length === 0}>
-            <table><thead><tr><th>Fecha</th><th className="num">Kg</th><th>Marca</th><th className="num">USD</th></tr></thead>
-              <tbody>{raw.feedings.slice(0, 30).map((r: any) => <tr key={r.id}><td>{fmtDate(r.date)}</td><td className="num">{fmt(Number(r.kg), 1)}</td><td>{r.brand ?? ""}</td><td className="num">{fmt(Number(r.cost), 2)}</td></tr>)}</tbody></table>
+        <>
+          <History title="Alimentación" count={raw.feedings.length} limit={30}>
+            <thead><tr><th scope="col">Fecha</th><th scope="col" className="num">Kg</th><th scope="col">Marca</th><th scope="col" className="num">USD</th></tr></thead>
+            <tbody>{raw.feedings.slice(0, 30).map((r: any) => <tr key={r.id}><td>{fmtDate(r.date)}</td><td className="num">{fmt(Number(r.kg), 1)}</td><td>{r.brand ?? ""}</td><td className="num">{fmt(Number(r.cost), 2)}</td></tr>)}</tbody>
           </History>
-          <h3>Calidad de agua</h3>
-          <History empty={raw.water.length === 0}>
-            <table><thead><tr><th>Fecha y hora</th><th className="num">OD (mg/L)</th><th className="num">pH</th><th className="num">°C</th><th className="num">Salinidad (ppt)</th></tr></thead>
-              <tbody>{raw.water.slice(0, 30).map((r: any) => <tr key={r.id}><td>{fmtDateTime(r.taken_at)}</td><td className="num">{r.oxygen_mg_l ?? ""}</td><td className="num">{r.ph ?? ""}</td><td className="num">{r.temp_c ?? ""}</td><td className="num">{r.salinity_ppt ?? ""}</td></tr>)}</tbody></table>
+          <History title="Calidad de agua" count={raw.water.length} limit={30}>
+            <thead><tr><th scope="col">Fecha y hora</th><th scope="col" className="num">OD (mg/L)</th><th scope="col" className="num">pH</th><th scope="col" className="num">°C</th><th scope="col" className="num">Salinidad (ppt)</th></tr></thead>
+            <tbody>{raw.water.slice(0, 30).map((r: any) => (
+              <tr key={r.id}>
+                <td>{fmtDateTime(r.taken_at)}</td>
+                <td className={`num${r.oxygen_mg_l != null && r.oxygen_mg_l < ranges.oxygenMin ? " cell-bad" : ""}`}>{r.oxygen_mg_l != null ? fmt(Number(r.oxygen_mg_l), 1) : ""}</td>
+                <td className={`num${r.ph != null && (r.ph < ranges.phMin || r.ph > ranges.phMax) ? " cell-bad" : ""}`}>{r.ph != null ? fmt(Number(r.ph), 2) : ""}</td>
+                <td className={`num${r.temp_c != null && (r.temp_c < ranges.tempMin || r.temp_c > ranges.tempMax) ? " cell-bad" : ""}`}>{r.temp_c != null ? fmt(Number(r.temp_c), 1) : ""}</td>
+                <td className="num">{r.salinity_ppt != null ? fmt(Number(r.salinity_ppt), 1) : ""}</td>
+              </tr>
+            ))}</tbody>
           </History>
-          <h3>Muestreos</h3>
-          <History empty={raw.samplings.length === 0}>
-            <table><thead><tr><th>Fecha</th><th className="num">Peso (g)</th><th className="num">Población</th><th className="num">Mortalidad</th><th>Notas</th></tr></thead>
-              <tbody>{raw.samplings.map((r: any) => <tr key={r.id}><td>{fmtDate(r.date)}</td><td className="num">{fmt(Number(r.avg_weight_g), 2)}</td><td className="num">{fmt(r.estimated_population)}</td><td className="num">{fmt(r.mortality_count)}</td><td>{r.notes ?? ""}</td></tr>)}</tbody></table>
+          <History title="Muestreos" count={raw.samplings.length}>
+            <thead><tr><th scope="col">Fecha</th><th scope="col" className="num">Peso (g)</th><th scope="col" className="num">Población</th><th scope="col" className="num">Mortalidad</th><th scope="col">Notas</th></tr></thead>
+            <tbody>{raw.samplings.map((r: any) => <tr key={r.id}><td>{fmtDate(r.date)}</td><td className="num">{fmt(Number(r.avg_weight_g), 2)}</td><td className="num">{fmt(r.estimated_population)}</td><td className="num">{fmt(r.mortality_count)}</td><td className="cell-wrap">{r.notes ?? ""}</td></tr>)}</tbody>
           </History>
-          <h3>Cosechas</h3>
-          <History empty={raw.harvests.length === 0}>
-            <table><thead><tr><th>Fecha</th><th className="num">Libras</th><th className="num">USD/lb</th><th>Comprador</th></tr></thead>
-              <tbody>{raw.harvests.map((r: any) => <tr key={r.id}><td>{fmtDate(r.date)}</td><td className="num">{fmt(Number(r.pounds))}</td><td className="num">{fmt(Number(r.price_per_lb), 2)}</td><td>{r.buyer ?? ""}</td></tr>)}</tbody></table>
+          <History title="Cosechas" count={raw.harvests.length}>
+            <thead><tr><th scope="col">Fecha</th><th scope="col" className="num">Libras</th><th scope="col" className="num">USD/lb</th><th scope="col">Comprador</th></tr></thead>
+            <tbody>{raw.harvests.map((r: any) => <tr key={r.id}><td>{fmtDate(r.date)}</td><td className="num">{fmt(Number(r.pounds))}</td><td className="num">{fmt(Number(r.price_per_lb), 2)}</td><td>{r.buyer ?? ""}</td></tr>)}</tbody>
           </History>
-          <h3>Gastos</h3>
-          <History empty={raw.expenses.length === 0}>
-            <table><thead><tr><th>Fecha</th><th>Categoría</th><th className="num">USD</th><th>Nota</th></tr></thead>
-              <tbody>{raw.expenses.map((r: any) => <tr key={r.id}><td>{fmtDate(r.date)}</td><td>{CATEGORIES[r.category] ?? r.category}</td><td className="num">{fmt(Number(r.amount), 2)}</td><td>{r.note ?? ""}</td></tr>)}</tbody></table>
+          <History title="Gastos" count={raw.expenses.length}>
+            <thead><tr><th scope="col">Fecha</th><th scope="col">Categoría</th><th scope="col" className="num">USD</th><th scope="col">Nota</th></tr></thead>
+            <tbody>{raw.expenses.map((r: any) => <tr key={r.id}><td>{fmtDate(r.date)}</td><td>{CATEGORIES[r.category] ?? r.category}</td><td className="num">{fmt(Number(r.amount), 2)}</td><td className="cell-wrap">{r.note ?? ""}</td></tr>)}</tbody>
           </History>
-          <p className="muted small">Se muestran los últimos 30 registros de alimentación y agua. El Excel trae todo.</p>
-        </div>
+          <p className="muted small">El <a href={`/ciclos/${id}/excel`}>Excel del ciclo</a> trae todos los registros.</p>
+        </>
       )}
     </>
   );
 }
 
-function History({ empty, children }: { empty: boolean; children: React.ReactNode }) {
-  return empty ? <p className="muted small">Sin registros todavía.</p> : <>{children}</>;
+function History({ title, count, limit, children }: { title: string; count: number; limit?: number; children: React.ReactNode }) {
+  return (
+    <section className="panel">
+      <header className="panel-head">
+        <h2>{title}</h2><span className="count">{count}</span>
+        {limit != null && count > limit && <span className="panel-meta">Últimos {limit}</span>}
+      </header>
+      {count === 0
+        ? <p className="panel-note">Sin registros todavía.</p>
+        : <div className="table-wrap"><table className="data">{children}</table></div>}
+    </section>
+  );
 }

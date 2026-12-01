@@ -107,7 +107,11 @@ La densidad es de dashboard: separación de 12 px entre tiles y celdas de 10 a 1
 | Estado | `.status.rojo / .amarillo / .verde / .neutral`, `.dot.*` | Siempre con texto |
 | Panel lateral | `components/Drawer.tsx`, `.drawer*` | Se abre por la dirección (`?piscina=`). Esc o el fondo lo cierran, mantiene el foco dentro y lo devuelve al cerrar. En el celular es una hoja de abajo |
 | Cuadrícula de métricas | `.metric-grid`, `.metric`, `.is-bad` | Valor fuera de rango en rojo y con texto para lector de pantalla |
-| Botones | `.btn`, `.btn-ghost`, `.btn-sm`, `.icon-btn`, `button.secondary` | Primario teal; uno por zona |
+| Métrica / variación | `components/Metric.tsx` (`Metric`, `Delta`) | Compartidos por el Inicio y el Ciclo. `sub` muestra el rango aceptado |
+| Aviso de estado | `.notice.rojo / .amarillo` | Estado y motivos de una piscina, arriba del ciclo |
+| Tabla de registros | `table.data`, `td.cell-bad` | Misma densidad que `.ponds`, sin fila clicable; lo fuera de rango en rojo |
+| Formulario en panel | `.form-stack`, `.form-row` | Campos apilados dentro del panel lateral, en pares cuando caben |
+| Botones, `.btn-ghost`, `.btn-sm`, `.icon-btn`, `button.secondary` | Primario teal; uno por zona |
 
 ## 4. Patrones
 
@@ -128,8 +132,11 @@ La densidad es de dashboard: separación de 12 px entre tiles y celdas de 10 a 1
 - [ ] `prefers-reduced-motion` respetado.
 - [ ] Sin emojis como íconos (íconos SVG de `components/icons.tsx`).
 
-## 6. Siguientes pantallas a migrar
+## 6. Pantallas migradas
 
-1. **Piscinas:** misma tabla `.ponds` con acciones por fila.
-2. **Ciclo:** tiles de bento en Resumen y `metric-grid` en lugar de `.kpi`.
-3. **Campo:** se mantiene la estructura y se adoptan los tokens nuevos (ya los hereda).
+1. **Inicio:** bento, Requiere atención, Control de piscinas y panel lateral.
+2. **Piscinas:** tabla `.ponds` con filtros (`?ver=cultivo|libres`), días de cultivo y una acción por fila (Registrar o Sembrar). "Nueva piscina" y "Nueva siembra" abren el panel lateral (`?nuevo=piscina|siembra`, `&piscina=` deja la piscina elegida). Si el formulario falla, el panel se vuelve a abrir con el aviso.
+3. **Ciclo:** cabecera con el semáforo y acciones (Excel, Reporte, Registrar en campo), aviso con los motivos, bento de 4 tiles (biomasa, peso con curva, FCR, costo por libra) y paneles Producción, Agua (con rangos) y Dinero. Registrar y Historial usan paneles; en Historial lo fuera de rango sale en rojo.
+4. **Campo:** mantiene su estructura y hereda los tokens.
+
+Pendiente: Equipo, Ajustes y Mi plan siguen con `.card` (ya con los tokens nuevos).

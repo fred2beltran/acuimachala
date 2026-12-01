@@ -59,7 +59,7 @@ export async function startCycle(f: FormData) {
     .single();
   if (error) fail("/piscinas", error.code === "23505" ? "Esa piscina ya tiene un ciclo abierto" : friendly(error), "&form=siembra");
   await supabase.from("ponds").update({ status: "activa" }).eq("id", pondId!);
-  redirect(`/ciclos/${data.id}`);
+  redirect(`/ciclos/${data.id}?ok=${encodeURIComponent("Siembra registrada")}`);
 }
 
 type Kind = "feedings" | "water_readings" | "samplings" | "harvests" | "expenses";

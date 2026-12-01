@@ -1,73 +1,205 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Drawer } from "@/components/Drawer";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
-import Link from "next/link";
+import { IconField } from "@/components/icons";
 import { fmt, requireCompany, today } from "@/lib/data";
 import { fmtDate } from "@/lib/format";
+import { daysBetween } from "@/lib/kpis";
 import { createPond, startCycle } from "../actions";
 
-const STATUS: Record<string, string> = { activa: "Activa", preparacion: "En preparación", seca: "Seca" };
+export const metadata: Metadata = { title: "Piscinas" };
 
-export default async function PondsPage({ searchParams }: { searchParams: Promise<{ error?: string; ok?: string; form?: string }> }) {
-  const { error, ok, form } = await searchParams;
+const STATUS: Record<string, string> = { activa: "Activa", preparacion: "En preparación", seca: "Seca" };
+const FILTERS = [
+  { id: "todas", label: "Todas" },
+  { id: "cultivo", label: "En cultivo" },
+  { id: "libres", label: "Sin ciclo" },
+] as const;
+type Filter = (typeof FILTERS)[number]["id"];
+
+type Search = { error?: string; ok?: string; form?: string; ver?: string; nuevo?: string; piscina?: string };
+
+export default async function PondsPage({ searchParams }: { searchParams: Promise<Search> }) {
+  const { error, ok, form, ver, nuevo, piscina } = await searchParams;
   const { supabase, membership } = await requireCompany();
   const isAdmin = membership.role === "admin";
-  const { data: ponds } = await supabase.from("ponds").select("id, name, hectares, status, cycles(id, stocking_date, closed_at)").order("name");
+  const { data } = await supabase.from("ponds").select("id, name, hectares, status, cycles(id, stocking_date, closed_at)").order("name");
+
+  const day = today();
+  const rows = (data ?? [])
+    .map((p) => {
+      const cycles = [...(p.cycles ?? [])].sort((a, b) => b.stocking_date.localeCompare(a.stocking_date));
+      const open = cycles.find((c) => c.closed_at == null) ?? null;
+      const closed = cycles.filter((c) => c.closed_at != null);
+      const days = open ? Math.max(0, daysBetween(open.stocking_date, day)) : null;
+      return { id: p.id, name: p.name, hectares: Number(p.hectares), status: p.status, open, last: closed[0] ?? null, closedCount: closed.length, days };
+    })
+    // Orden natural: P2 antes de P10.
+    .sort((a, b) => a.name.localeCompare(b.name, "es", { numeric: true }));
+
+  const inCulture = rows.filter((r) => r.open);
+  const free = rows.filter((r) => !r.open);
+  const totalHa = rows.reduce((a, r) => a + r.hectares, 0);
+  const cultureHa = inCulture.reduce((a, r) => a + r.hectares, 0);
+  const filter: Filter = FILTERS.some((f) => f.id === ver) ? (ver as Filter) : "todas";
+  const visible = filter === "cultivo" ? inCulture : filter === "libres" ? free : rows;
+  const countOf = (f: Filter) => (f === "cultivo" ? inCulture.length : f === "libres" ? free.length : rows.length);
+
+  const limit = membership.companies.pond_limit;
+  const atLimit = rows.length >= limit;
+  // El panel se abre por la dirección, y vuelve a abrirse si el formulario devolvió un error.
+  const panel = isAdmin ? (form === "piscina" || nuevo === "piscina" ? "piscina" : form === "siembra" || nuevo === "siembra" ? "siembra" : null) : null;
+  const qs = (p: Record<string, string | undefined>) => {
+    const u = new URLSearchParams();
+    Object.entries(p).forEach(([k, v]) => v && u.set(k, v));
+    const s = u.toString();
+    return s ? `/piscinas?${s}` : "/piscinas";
+  };
+  const verParam = filter === "todas" ? undefined : filter;
 
   return (
     <>
-      <h1>Piscinas</h1>
+      <header className="page-head">
+        <div>
+          <h1>Piscinas</h1>
+          <p className="page-sub">
+            {rows.length} {rows.length === 1 ? "piscina" : "piscinas"} · {fmt(totalHa, 1)} ha · {inCulture.length} en cultivo ({fmt(cultureHa, 1)} ha)
+          </p>
+        </div>
+        {isAdmin && (
+          <div className="page-actions">
+            {free.length > 0 && <Link href={qs({ ver: verParam, nuevo: "siembra" })} scroll={false} className="btn btn-ghost btn-sm">Nueva siembra</Link>}
+            <Link href={qs({ ver: verParam, nuevo: "piscina" })} scroll={false} className="btn btn-sm">Nueva piscina</Link>
+          </div>
+        )}
+      </header>
       {!form && <Flash ok={ok} error={error} />}
-      {(ponds ?? []).length === 0 ? (
-        <div className="card"><p style={{ margin: 0 }}>Todavía no hay piscinas. {isAdmin ? "Agrega la primera aquí abajo con su nombre y área." : "Pide al administrador que las cree."}</p></div>
+
+      {rows.length === 0 ? (
+        <section className="panel empty">
+          <h2>Todavía no hay piscinas</h2>
+          <p className="muted">
+            {isAdmin
+              ? <>Crea la primera con su nombre y área en hectáreas. Después registra su siembra para empezar a llevar el ciclo.</>
+              : "Pide al administrador que cree las piscinas de la finca."}
+          </p>
+          {isAdmin && <Link href={qs({ nuevo: "piscina" })} scroll={false} className="btn">Crear la primera piscina</Link>}
+        </section>
       ) : (
-      <div className="card table-wrap">
-        <table>
-          <thead><tr><th>Piscina</th><th className="num">Hectáreas</th><th>Estado</th><th>Ciclo</th></tr></thead>
-          <tbody>
-            {(ponds ?? []).map((p) => {
-              const open = p.cycles?.find((c) => c.closed_at == null);
-              return (
-                <tr key={p.id}>
-                  <td>{p.name}</td>
-                  <td className="num">{fmt(Number(p.hectares), 2)} ha</td>
-                  <td>{STATUS[p.status] ?? p.status}</td>
-                  <td>{open ? <Link href={`/ciclos/${open.id}`}>En cultivo desde {fmtDate(open.stocking_date)}</Link> : <span className="muted">Sin ciclo abierto</span>}</td>
+        <section className="panel" aria-labelledby="lista">
+          <header className="panel-head">
+            <h2 id="lista">Todas las piscinas</h2>
+            <nav className="chips" aria-label="Filtrar piscinas">
+              {FILTERS.map((f) => (
+                <Link key={f.id} href={qs({ ver: f.id === "todas" ? undefined : f.id })} aria-current={filter === f.id ? "true" : undefined} scroll={false} replace>
+                  {f.label}<span className="chip-n">{countOf(f.id)}</span>
+                </Link>
+              ))}
+            </nav>
+          </header>
+          <div className="table-wrap">
+            <table className="ponds">
+              <thead>
+                <tr>
+                  <th scope="col">Piscina</th>
+                  <th scope="col">Ciclo</th>
+                  <th scope="col" className="num">Días</th>
+                  <th scope="col" className="hide-sm">Sembrada</th>
+                  <th scope="col" className="hide-sm">Estanque</th>
+                  <th scope="col" className="num hide-sm">Ciclos cerrados</th>
+                  <th scope="col"><span className="sr-only">Acciones</span></th>
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+              </thead>
+              <tbody>
+                {visible.map((r) => {
+                  const target = r.open ?? r.last;
+                  return (
+                    <tr key={r.id}>
+                      <th scope="row">
+                        {target
+                          ? <Link href={`/ciclos/${target.id}`} className="row-link">{r.name}</Link>
+                          : <span className="row-name">{r.name}</span>}
+                        <span className="cell-sub">{fmt(r.hectares, 2)} ha</span>
+                      </th>
+                      <td>
+                        {r.open
+                          ? <span className="status verde">En cultivo</span>
+                          : <span className="status neutral">Sin ciclo</span>}
+                      </td>
+                      <td className="num">{r.days ?? "—"}</td>
+                      <td className="hide-sm">{r.open ? fmtDate(r.open.stocking_date) : r.last ? <span className="muted">Último cierre {fmtDate(r.last.closed_at)}</span> : <span className="muted">—</span>}</td>
+                      <td className="hide-sm">{STATUS[r.status] ?? r.status}</td>
+                      <td className="num hide-sm">{r.closedCount}</td>
+                      <td className="row-actions">
+                        {r.open ? (
+                          <Link href={`/campo?ciclo=${r.open.id}`} prefetch={false} className="btn btn-ghost btn-sm" aria-label={`Registrar en ${r.name}`}>
+                            <IconField size={16} /><span className="hide-sm">Registrar</span>
+                          </Link>
+                        ) : isAdmin ? (
+                          <Link href={qs({ ver: verParam, nuevo: "siembra", piscina: r.id })} scroll={false} className="btn btn-ghost btn-sm" aria-label={`Sembrar ${r.name}`}>Sembrar</Link>
+                        ) : null}
+                      </td>
+                    </tr>
+                  );
+                })}
+                {visible.length === 0 && <tr><td colSpan={7} className="muted">Ninguna piscina en este grupo.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+          <p className="panel-foot">
+            Plan {membership.companies.plan}: usas {rows.length} de {limit} piscinas.
+            {atLimit && isAdmin && <> Para agregar más, <Link href="/plan">cambia de plan</Link>.</>}
+            {" "}Toca una piscina para abrir su ciclo.
+          </p>
+        </section>
       )}
-      <p className="muted small">Plan {membership.companies.plan}: usas {ponds?.length ?? 0} de {membership.companies.pond_limit} piscinas.</p>
 
-      {isAdmin && (
-        <>
-          <h2>Nueva piscina</h2>
-          <div className="card">
-            {form === "piscina" && <Flash ok={ok} error={error} />}
-            <form action={createPond} className="inline">
-              <label>Nombre<input name="name" required placeholder="P1" /></label>
-              <label>Hectáreas<input name="hectares" type="number" step="0.01" min="0.01" required /></label>
-              <label>Estado<select name="status" defaultValue="preparacion"><option value="preparacion">En preparación</option><option value="activa">Activa</option><option value="seca">Seca</option></select></label>
-              <SubmitButton>Agregar</SubmitButton>
-            </form>
-          </div>
+      {panel === "piscina" && (
+        <Drawer title="Nueva piscina" closeHref={qs({ ver: verParam })}>
+          {form === "piscina" && <Flash ok={ok} error={error} />}
+          {atLimit && <p className="alert">Llegaste al límite de tu plan ({limit} piscinas). <Link href="/plan">Ver planes</Link></p>}
+          <form action={createPond} className="form-stack">
+            <label>Nombre<input name="name" required placeholder="P1" autoComplete="off" /></label>
+            <label>Hectáreas<input name="hectares" type="number" inputMode="decimal" step="0.01" min="0.01" required /></label>
+            <label>Estado del estanque
+              <select name="status" defaultValue="preparacion">
+                <option value="preparacion">En preparación</option>
+                <option value="activa">Activa</option>
+                <option value="seca">Seca</option>
+              </select>
+            </label>
+            <SubmitButton>Agregar piscina</SubmitButton>
+          </form>
+        </Drawer>
+      )}
 
-          <h2>Nueva siembra</h2>
-          <div className="card">
-            {form === "siembra" && <Flash ok={ok} error={error} />}
-            <form action={startCycle} className="inline">
-              <label>Piscina<select name="pond_id" required>{(ponds ?? []).filter((p) => !p.cycles?.some((c) => c.closed_at == null)).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-              <label>Fecha de siembra<input name="stocking_date" type="date" defaultValue={today()} required /></label>
-              <label>Larvas sembradas<input name="larvae_stocked" type="number" min="1" required /></label>
-              <label>Peso de siembra (g)<input name="stocking_weight_g" type="number" step="0.001" min="0" defaultValue="0" /></label>
-              <label>Costo de larva (USD)<input name="larvae_cost" type="number" step="0.01" min="0" /></label>
-              <label>Laboratorio<input name="hatchery" /></label>
-              <SubmitButton>Sembrar</SubmitButton>
+      {panel === "siembra" && (
+        <Drawer title="Nueva siembra" closeHref={qs({ ver: verParam })}>
+          {form === "siembra" && <Flash ok={ok} error={error} />}
+          {free.length === 0 ? (
+            <p className="muted">Todas las piscinas tienen un ciclo abierto. Cierra un ciclo o crea una piscina nueva para sembrar.</p>
+          ) : (
+            <form action={startCycle} className="form-stack">
+              <label>Piscina
+                <select name="pond_id" required defaultValue={free.some((r) => r.id === piscina) ? piscina : free[0].id}>
+                  {free.map((r) => <option key={r.id} value={r.id}>{r.name} · {fmt(r.hectares, 2)} ha</option>)}
+                </select>
+              </label>
+              <label>Fecha de siembra<input name="stocking_date" type="date" defaultValue={day} required /></label>
+              <div className="form-row">
+                <label>Larvas sembradas<input name="larvae_stocked" type="number" inputMode="numeric" min="1" required /></label>
+                <label>Peso de siembra (g)<input name="stocking_weight_g" type="number" inputMode="decimal" step="0.001" min="0" defaultValue="0" /></label>
+              </div>
+              <div className="form-row">
+                <label>Costo de larva (USD)<input name="larvae_cost" type="number" inputMode="decimal" step="0.01" min="0" /></label>
+                <label>Laboratorio<input name="hatchery" /></label>
+              </div>
+              <SubmitButton pending="Sembrando…">Registrar siembra</SubmitButton>
             </form>
-          </div>
-        </>
+          )}
+        </Drawer>
       )}
     </>
   );
