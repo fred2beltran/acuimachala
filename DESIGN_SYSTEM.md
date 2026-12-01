@@ -53,6 +53,7 @@ Estas reglas mantienen el orden en logo, tipografía, colores y diseño. Todo ca
 - Toda pantalla usa los componentes de la sección 3 (`page-head`, `panel`, `bento`, `table.data`, `Drawer`, `Flash`…) antes de crear uno nuevo. Un componente nuevo se documenta aquí.
 - Espaciado solo con `--space-*`; esquinas con `--radius-*`; bordes de 1 px; sin sombras salvo en capas flotantes.
 - Antes de publicar, la pantalla pasa la lista de control de la sección 5 en PC (1440 px) y celular (390 px).
+- El tema oscuro usa los mismos roles semánticos: superficies, texto, bordes y estados se redefinen por `data-theme="dark"`; no se agregan colores hexadecimales en componentes. La preferencia se guarda localmente y respeta `prefers-color-scheme` hasta que el usuario elija.
 
 ---
 

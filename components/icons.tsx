@@ -29,6 +29,12 @@ export const IconPlan = ({ size = 22 }: P) => (
 export const IconAdmin = ({ size = 22 }: P) => (
   <svg {...base(size)}><path d="M12 3 4 6v6c0 4.4 3.4 8 8 9 4.6-1 8-4.6 8-9V6z" /><path d="M9 12l2 2 4-4" /></svg>
 );
+export const IconSun = ({ size = 20 }: P) => (
+  <svg {...base(size)}><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>
+);
+export const IconMoon = ({ size = 20 }: P) => (
+  <svg {...base(size)}><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5 8.5 8.5 0 1 0 20.5 14.2z" /></svg>
+);
 // Símbolo de la marca Pacífico: camarón curvado en coral (se lee también como la «C» de ciclo).
 export const IconLogo = ({ size = 26 }: P) => (
   <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true" className="logo-mark">

@@ -22,7 +22,14 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, them
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="es" className={`${inter.variable} ${jakarta.variable}`}>
+    <html lang="es" className={`${inter.variable} ${jakarta.variable}`} suppressHydrationWarning>
+      <head>
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `(function(){try{var t=localStorage.getItem("zoraaqua-theme");if(t==="dark"||(t!== "light"&&matchMedia("(prefers-color-scheme: dark)").matches))document.documentElement.dataset.theme="dark";else document.documentElement.dataset.theme="light"}catch(e){document.documentElement.dataset.theme="light"}})();`,
+          }}
+        />
+      </head>
       <body>
         {children}
         <RegisterSW />

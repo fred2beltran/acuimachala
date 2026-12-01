@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { load, QUEUE_EVENT, QUEUE_KEY } from "@/lib/offline-queue";
 import { BrandLogo } from "./BrandLogo";
 import { IconAdmin, IconField, IconHome, IconMore, IconPlan, IconPonds, IconSettings, IconTeam } from "./icons";
+import { ThemeToggle } from "./ThemeToggle";
 
 type Props = {
   appName: string;
@@ -72,6 +73,7 @@ export function AppNav({ appName, company, isAdmin, isOwner, signOut }: Props) {
         <nav className="nav-desktop" aria-label="Menú principal">
           {[...main, ...extra].map((it) => link(it, "nav-link"))}
         </nav>
+        <ThemeToggle />
         <div className="nav-desktop">{signOut}</div>
       </header>
 
