@@ -24,6 +24,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     );
   return (
     <>
+      <a href="#contenido" className="skip-link">Saltar al contenido</a>
       <AppNav
         appName={APP_NAME}
         company={company}
@@ -31,7 +32,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         isOwner={!!isOwner}
         signOut={<form action={signOut}><button className="secondary small">Salir</button></form>}
       />
-      <main>
+      <main id="contenido" tabIndex={-1}>
         {isAdmin && status.expired && (
           <p className="alert">Tu plan venció el {fmtDate(membership.companies.plan_expires_at)}. Mientras tanto rigen los límites del plan gratis. <Link href="/plan">Renovar</Link></p>
         )}

@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { PUBLIC_PATHS } from "./lib/site";
 
 export async function middleware(request: NextRequest) {
   if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
@@ -20,10 +21,19 @@ export async function middleware(request: NextRequest) {
     },
   });
   const { data } = await supabase.auth.getUser();
-  if (!data.user && !(request.nextUrl.pathname.startsWith("/login") || request.nextUrl.pathname.startsWith("/auth"))) {
-    const url = request.nextUrl.clone();
-    url.pathname = "/login";
-    return NextResponse.redirect(url);
+  const path = request.nextUrl.pathname;
+  if (!data.user) {
+    // Visitante sin sesión en la raíz: ve la página pública de presentación (misma dirección).
+    if (path === "/") {
+      const url = request.nextUrl.clone();
+      url.pathname = "/bienvenida";
+      return NextResponse.rewrite(url);
+    }
+    if (!PUBLIC_PATHS.some((p) => path === p || path.startsWith(p + "/"))) {
+      const url = request.nextUrl.clone();
+      url.pathname = "/login";
+      return NextResponse.redirect(url);
+    }
   }
   return response;
 }
