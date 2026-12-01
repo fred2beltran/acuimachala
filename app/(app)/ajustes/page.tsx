@@ -1,9 +1,12 @@
+import type { Metadata } from "next";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireCompany } from "@/lib/data";
 import { rangesOf } from "@/lib/series";
+
+export const metadata: Metadata = { title: "Ajustes" };
 
 async function save(f: FormData) {
   "use server";
@@ -36,25 +39,43 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const r = rangesOf(c);
   return (
     <>
-      <h1>Ajustes</h1>
+      <header className="page-head">
+        <div>
+          <h1>Ajustes</h1>
+          <p className="page-sub">Datos de la camaronera y rangos que disparan las alertas</p>
+        </div>
+      </header>
       <Flash ok={ok ? "Cambios guardados" : undefined} error={error} />
-      <div className="card">
-        <form action={save} style={{ display: "grid", gap: 16 }}>
-          <label style={{ maxWidth: 420 }}>Nombre de la camaronera<input name="name" defaultValue={c.name} required /></label>
-          <div>
-            <h2 style={{ marginTop: 0 }}>Rangos de alerta de calidad de agua</h2>
-            <p className="muted">Cuando una lectura sale de estos rangos, aparece una alerta en el dashboard y en la piscina. Ajústalos con tu biólogo.</p>
-            <div className="inline" style={{ display: "grid", gap: 8, gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))" }}>
-              <label>Oxígeno mínimo (mg/L)<input name="oxygen_min" type="number" step="0.1" min="0" defaultValue={r.oxygenMin} required /></label>
-              <label>pH mínimo<input name="ph_min" type="number" step="0.1" min="0" max="14" defaultValue={r.phMin} required /></label>
-              <label>pH máximo<input name="ph_max" type="number" step="0.1" min="0" max="14" defaultValue={r.phMax} required /></label>
-              <label>Temperatura mínima (°C)<input name="temp_min" type="number" step="0.1" defaultValue={r.tempMin} required /></label>
-              <label>Temperatura máxima (°C)<input name="temp_max" type="number" step="0.1" defaultValue={r.tempMax} required /></label>
-            </div>
+      <form action={save} className="settings">
+        <section className="panel" aria-labelledby="empresa">
+          <header className="panel-head"><h2 id="empresa">Camaronera</h2></header>
+          <div className="panel-body">
+            <label className="field-narrow">Nombre<input name="name" defaultValue={c.name} required /></label>
           </div>
-          <div><SubmitButton>Guardar</SubmitButton></div>
-        </form>
-      </div>
+        </section>
+
+        <section className="panel" aria-labelledby="rangos">
+          <header className="panel-head"><h2 id="rangos">Rangos de alerta del agua</h2></header>
+          <p className="panel-note">Una lectura fuera de estos rangos marca la piscina como <b>Atender ya</b> en el Inicio y en su ciclo. Ajústalos con tu biólogo.</p>
+          <div className="panel-body range-list">
+            <div className="range-row"><fieldset className="range">
+              <legend>Oxígeno disuelto <span className="unit">mg/L</span></legend>
+              <label>Mínimo<input name="oxygen_min" type="number" inputMode="decimal" step="0.1" min="0" defaultValue={r.oxygenMin} required /></label>
+            </fieldset></div>
+            <div className="range-row"><fieldset className="range">
+              <legend>pH</legend>
+              <label>Mínimo<input name="ph_min" type="number" inputMode="decimal" step="0.1" min="0" max="14" defaultValue={r.phMin} required /></label>
+              <label>Máximo<input name="ph_max" type="number" inputMode="decimal" step="0.1" min="0" max="14" defaultValue={r.phMax} required /></label>
+            </fieldset></div>
+            <div className="range-row"><fieldset className="range">
+              <legend>Temperatura <span className="unit">°C</span></legend>
+              <label>Mínima<input name="temp_min" type="number" inputMode="decimal" step="0.1" defaultValue={r.tempMin} required /></label>
+              <label>Máxima<input name="temp_max" type="number" inputMode="decimal" step="0.1" defaultValue={r.tempMax} required /></label>
+            </fieldset></div>
+          </div>
+          <div className="panel-actions"><SubmitButton>Guardar cambios</SubmitButton></div>
+        </section>
+      </form>
     </>
   );
 }

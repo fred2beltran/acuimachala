@@ -137,6 +137,7 @@ La densidad es de dashboard: separación de 12 px entre tiles y celdas de 10 a 1
 1. **Inicio:** bento, Requiere atención, Control de piscinas y panel lateral.
 2. **Piscinas:** tabla `.ponds` con filtros (`?ver=cultivo|libres`), días de cultivo y una acción por fila (Registrar o Sembrar). "Nueva piscina" y "Nueva siembra" abren el panel lateral (`?nuevo=piscina|siembra`, `&piscina=` deja la piscina elegida). Si el formulario falla, el panel se vuelve a abrir con el aviso.
 3. **Ciclo:** cabecera con el semáforo y acciones (Excel, Reporte, Registrar en campo), aviso con los motivos, bento de 4 tiles (biomasa, peso con curva, FCR, costo por libra) y paneles Producción, Agua (con rangos) y Dinero. Registrar y Historial usan paneles; en Historial lo fuera de rango sale en rojo.
-4. **Campo:** mantiene su estructura y hereda los tokens.
-
-Pendiente: Equipo, Ajustes y Mi plan siguen con `.card` (ya con los tokens nuevos).
+4. **Equipo:** personas con acceso en tabla (en el celular, cada persona es una tarjeta con su rol), invitar en un panel al lado y las invitaciones pendientes aparte. Quitar y Cancelar usan el botón de peligro sin relleno (`button.danger-ghost`).
+5. **Ajustes:** paneles Camaronera y Rangos de alerta del agua, con cada parámetro agrupado (mínimo y máximo juntos) y el botón Guardar al pie del panel.
+6. **Mi plan:** tiles de plan actual, vigencia (aviso si vence en 15 días o menos) y piscinas usadas con barra (`.meter`, ámbar desde el 80 %), tarjetas de planes con el actual resaltado, Cómo pagar y Pagos.
+7. **Campo:** mantiene su estructura y hereda los tokens.

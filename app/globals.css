@@ -494,3 +494,47 @@ td.cell-bad { color: var(--error); font-weight: 600; background: var(--error-bg)
   .panel-head .chips { margin-left: 0; }
 }
 form.inline > label { min-width: 0; }
+
+/* ---------- Equipo, Ajustes y Mi plan ---------- */
+.split-wide { align-items: start; }
+@media (min-width: 900px) { .split.split-wide { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } }
+.cell-main { display: block; font-weight: 500; color: var(--text); }
+.inline-row { display: flex; gap: var(--space-2); align-items: center; }
+.inline-row select { width: auto; min-width: 150px; min-height: 40px; padding: 6px 10px; }
+button.btn-compact { min-height: 40px; padding: 6px 12px; font-size: var(--text-sm); }
+button.danger-ghost { background: transparent; color: var(--error); border: 1px solid transparent; }
+button.danger-ghost:hover:not(:disabled) { background: var(--error-bg); border-color: #fecaca; }
+.panel-actions { display: flex; justify-content: flex-end; padding: var(--space-3) var(--space-4); border-top: 1px solid var(--line); background: var(--slate-50); }
+.field-narrow { max-width: 420px; }
+.range-list { display: grid; gap: var(--space-4); }
+fieldset.range { margin: 0; padding: 0; border: 0; display: grid; gap: var(--space-3); grid-template-columns: repeat(2, minmax(0, 160px)); align-items: end; }
+fieldset.range legend { padding: 0; margin-bottom: var(--space-2); font-weight: 600; font-size: var(--text-sm); color: var(--text); }
+fieldset.range legend .unit { font-weight: 400; color: var(--muted); margin-left: 4px; }
+.range-row + .range-row { border-top: 1px solid var(--line); padding-top: var(--space-4); }
+@media (min-width: 900px) {
+  .bento.bento-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .bento.bento-3 > .tile:nth-child(n) { grid-column: span 1; }
+}
+@media (max-width: 899px) { .bento.bento-3 > .tile:last-child { grid-column: span 2; } }
+.tile-value-sm { font-size: 1.25rem; line-height: 1.6; }
+.meter { height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; margin-top: var(--space-2); }
+.meter span { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
+.meter.is-near span { background: var(--warn-dot); }
+.plan-grid { display: grid; gap: var(--space-3); padding: var(--space-4); grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.plan-card { border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-4); display: grid; gap: var(--space-1); align-content: start; }
+.plan-card.is-current { border-color: var(--accent); background: var(--accent-soft); }
+.plan-card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.plan-card h3 { margin: 0; font-size: var(--text-md); }
+.plan-price { margin: var(--space-1) 0 0; font-size: var(--text-xl); font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.plan-price .unit { font-size: var(--text-sm); font-weight: 500; color: var(--muted); margin-left: 2px; }
+.plan-limit { margin: 0; font-size: var(--text-sm); color: var(--text-2); }
+.pre-line { white-space: pre-line; margin-top: 0; }
+.split > * { min-width: 0; }
+@media (max-width: 599px) {
+  table.team thead { display: none; }
+  table.team tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); align-items: center; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); }
+  table.team tbody tr:last-child { border-bottom: 0; }
+  table.team td { padding: 0; border: 0; white-space: normal; }
+  table.team td:first-child { grid-column: 1 / -1; }
+  table.team .inline-row select { min-width: 0; flex: 1; }
+}
