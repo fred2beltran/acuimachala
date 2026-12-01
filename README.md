@@ -38,10 +38,18 @@ un análisis del sector camaronero ecuatoriano: ver [docs/simulacion-sector-cama
 - **admin**: todo (piscinas, siembras, cosechas, gastos, cierre de ciclo).
 - **campo**: registra alimentación, calidad de agua y muestreos.
 
+## Registro sin señal (pantalla Campo)
+
+- Abrir ZoraAqua una vez con señal y entrar a **Campo**: el teléfono guarda esa pantalla (service worker `public/sw.js`) y la lista de piscinas con ciclo abierto.
+- Sin señal, la app abre en Campo. Alimentación, calidad de agua y muestreos quedan en el teléfono (`lib/offline-queue.ts`) y se envían solos cuando vuelve la conexión, o con "Enviar ahora".
+- Cada registro lleva su propio id: si un envío se corta a medias y se repite, no se duplica.
+- Si la base rechaza un registro (por ejemplo, el ciclo se cerró), queda en la lista con el motivo para revisarlo o borrarlo.
+- No requiere migración nueva. Se puede instalar como app desde el navegador del celular ("Agregar a pantalla de inicio").
+
 ## Pendiente para próximas iteraciones
 
 - ~~Invitar usuarios desde la app~~ (hecho: pantalla Equipo, migración 0003).
-- Guardado sin conexión en el celular y sincronización.
+- ~~Guardado sin conexión en el celular~~ (hecho: pantalla Campo).
 - Cobro de suscripciones: hecho con transferencia manual (migración 0004, pantallas Mi plan y Administración). Pasarela automática pendiente.
 - Exportar a Excel/PDF. (Gráficos de tendencia y rangos de alerta por empresa: hechos, migración 0005.)
 
