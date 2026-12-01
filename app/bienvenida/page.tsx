@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import Image from "next/image";
 import Link from "next/link";
+import logo from "@/assets/zoraaqua-logo.png";
 import { APP_NAME } from "@/lib/brand";
 import { CONTACT_EMAIL, CONTACT_WHATSAPP, SITE_URL } from "@/lib/site";
 import { supabaseServer } from "@/lib/supabase/server";
@@ -58,7 +60,7 @@ export default async function LandingPage() {
     <div className="lp">
       <a href="#contenido" className="skip-link">Saltar al contenido</a>
       <header className="lp-top">
-        <Link href="/" className="lp-brand"><IconLogo size={30} /><span>{APP_NAME}</span></Link>
+        <Link href="/" className="lp-brand" title="Ir al inicio"><Image src={logo} alt={`${APP_NAME}: control total, dentro y fuera de la piscina`} className="lp-logo" priority unoptimized sizes="180px" /></Link>
         <nav aria-label="Secciones">
           <a href="#funciones">Funciones</a>
           <a href="#precios">Precios</a>

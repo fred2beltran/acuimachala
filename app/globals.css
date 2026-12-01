@@ -566,3 +566,13 @@ header.top .brand-logo { display: block; width: 200px; max-width: 100%; height: 
 @media (max-width: 767px) { header.top .brand-logo { width: 112px; } header.top .brand { padding: 4px 0; } }
 /* Con el logo grande la cabecera mide ~175 px: deja de ser fija para no tapar contenido al desplazarse. */
 header.top { position: static; }
+
+/* Logo propio en la página pública y en el ingreso (fondo azul marino, como la cabecera de la app). */
+.lp-top { background: var(--brand-ink); border-bottom-color: transparent; backdrop-filter: none; padding-block: 6px; }
+.lp-brand { padding: 4px 0; border-radius: var(--radius-sm); }
+.lp-logo { display: block; width: 170px; max-width: 100%; height: auto; }
+.lp-top nav a, .lp-login { color: rgba(255,255,255,.86); }
+.lp-top nav a:hover, .lp-login:hover { color: #fff; }
+.auth-logo-img { display: inline-block; border-radius: var(--radius-sm); }
+.auth-logo-img img { display: block; width: 240px; max-width: 100%; height: auto; }
+@media (max-width: 767px) { .lp-logo { width: 110px; } .auth-logo-img img { width: 170px; } }
