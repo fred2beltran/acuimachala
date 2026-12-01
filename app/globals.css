@@ -558,3 +558,11 @@ header.top :focus-visible { outline-color: #fff; }
 header.top .badge { box-shadow: 0 0 0 2px var(--brand-ink); }
 .tile-alerts.has-critical { border-color: #fecaca; }
 header.top .logo-mark rect, .auth-brand .logo-mark rect, .lp-final .logo-mark rect { fill: rgba(255, 255, 255, .1); }
+
+/* ---------- Logo propio en la cabecera ---------- */
+header.top .brand { flex: 0 0 auto; padding: 6px 0; border-radius: var(--radius-sm); }
+header.top .brand-logo { display: block; width: 200px; max-width: 100%; height: auto; }
+@media (max-width: 1100px) { header.top .brand-logo { width: 150px; } }
+@media (max-width: 767px) { header.top .brand-logo { width: 112px; } header.top .brand { padding: 4px 0; } }
+/* Con el logo grande la cabecera mide ~175 px: deja de ser fija para no tapar contenido al desplazarse. */
+header.top { position: static; }
