@@ -9,15 +9,22 @@ export async function requireCompany() {
   const supabase = await supabaseServer();
   const { data: auth } = await supabase.auth.getUser();
   if (!auth.user) redirect("/login");
+  // Si la migración 0005 (rangos de agua) aún no se ejecutó, esas columnas no existen:
+  // se lee sin ellas y se usan los rangos por defecto en vez de bloquear la app.
+  let cols = "name, plan, pond_limit, plan_expires_at, oxygen_min, ph_min, ph_max, temp_min, temp_max";
   const readMembership = () =>
     supabase
       .from("memberships")
-      .select("company_id, role, companies(name, plan, pond_limit, plan_expires_at, oxygen_min, ph_min, ph_max, temp_min, temp_max)")
+      .select(`company_id, role, companies(${cols})`)
       .eq("user_id", auth.user!.id)
       .order("created_at")
       .limit(1)
       .maybeSingle();
   let { data, error } = await readMembership();
+  if (error?.code === "42703") {
+    cols = "name, plan, pond_limit, plan_expires_at";
+    ({ data, error } = await readMembership());
+  }
   // Sin empresa: quizá lo invitaron. Acepta invitaciones pendientes y vuelve a leer.
   if (!error && !data) {
     const { data: accepted } = await supabase.rpc("accept_invitations");
