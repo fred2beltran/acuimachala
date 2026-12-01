@@ -2,16 +2,27 @@ import Link from "next/link";
 import { APP_NAME } from "@/lib/brand";
 import { planStatus, requireCompany } from "@/lib/data";
 import { signOut } from "../login/actions";
+import { switchCompany } from "./actions";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const { supabase, membership } = await requireCompany();
+  const { supabase, membership, memberships } = await requireCompany();
   const { data: isOwner } = await supabase.rpc("is_platform_admin");
   const status = planStatus(membership.companies);
   const isAdmin = membership.role === "admin";
   return (
     <>
       <header className="top">
-        <strong>{APP_NAME} · {membership.companies.name}</strong>
+        {memberships.length > 1 ? (
+          <form action={switchCompany} className="switch">
+            <strong>{APP_NAME} ·</strong>
+            <select name="company_id" defaultValue={membership.company_id} aria-label="Empresa">
+              {memberships.map((m) => <option key={m.company_id} value={m.company_id}>{m.companies.name}</option>)}
+            </select>
+            <button className="secondary">Cambiar</button>
+          </form>
+        ) : (
+          <strong>{APP_NAME} · {membership.companies.name}</strong>
+        )}
         <Link href="/">Dashboard</Link>
         <Link href="/piscinas">Piscinas</Link>
         <Link href="/campo" prefetch={false}>Campo</Link>

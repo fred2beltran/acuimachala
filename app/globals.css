@@ -46,3 +46,5 @@ form.campo > button { padding: 14px; font-size: 1.05rem; }
 ul.pending { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 8px; }
 ul.pending li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
 button:disabled { opacity: .5; cursor: default; }
+header.top form.switch { display: flex; gap: 8px; align-items: center; margin-right: auto; }
+header.top form.switch select { width: auto; }

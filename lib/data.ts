@@ -1,10 +1,16 @@
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { supabaseServer } from "./supabase/server";
 import type { CycleData } from "./kpis";
 
 export type Membership = { company_id: string; role: "admin" | "campo"; companies: { name: string; plan: string; pond_limit: number; plan_expires_at: string | null; oxygen_min: number; ph_min: number; ph_max: number; temp_min: number; temp_max: number } };
 
-/** Usuario y empresa activa. Sin empresa, lo manda a crearla. */
+export const COMPANY_COOKIE = "zora_empresa";
+
+/**
+ * Usuario y empresa activa. Si pertenece a varias empresas (por ejemplo la suya y la demo),
+ * la activa es la elegida en el menú (cookie); si no eligió, la primera. Sin empresa, lo manda a crearla.
+ */
 export async function requireCompany() {
   const supabase = await supabaseServer();
   const { data: auth } = await supabase.auth.getUser();
@@ -12,29 +18,30 @@ export async function requireCompany() {
   // Si la migración 0005 (rangos de agua) aún no se ejecutó, esas columnas no existen:
   // se lee sin ellas y se usan los rangos por defecto en vez de bloquear la app.
   let cols = "name, plan, pond_limit, plan_expires_at, oxygen_min, ph_min, ph_max, temp_min, temp_max";
-  const readMembership = () =>
+  const readMemberships = () =>
     supabase
       .from("memberships")
       .select(`company_id, role, companies(${cols})`)
       .eq("user_id", auth.user!.id)
-      .order("created_at")
-      .limit(1)
-      .maybeSingle();
-  let { data, error } = await readMembership();
+      .order("created_at");
+  let { data, error } = await readMemberships();
   if (error?.code === "42703") {
     cols = "name, plan, pond_limit, plan_expires_at";
-    ({ data, error } = await readMembership());
+    ({ data, error } = await readMemberships());
   }
   // Sin empresa: quizá lo invitaron. Acepta invitaciones pendientes y vuelve a leer.
-  if (!error && !data) {
+  if (!error && (!data || data.length === 0)) {
     const { data: accepted } = await supabase.rpc("accept_invitations");
-    if (accepted && accepted > 0) ({ data, error } = await readMembership());
+    if (accepted && accepted > 0) ({ data, error } = await readMemberships());
   }
   // Un error de permisos no debe confundirse con "no tiene empresa":
   // eso mandaba al usuario de vuelta al alta y creaba empresas repetidas.
   if (error) throw new Error(`No se pudo leer tu empresa: ${error.message}`);
-  if (!data) redirect("/empresa/nueva");
-  return { supabase, user: auth.user, membership: data as unknown as Membership };
+  if (!data || data.length === 0) redirect("/empresa/nueva");
+  const all = data as unknown as Membership[];
+  const chosen = (await cookies()).get(COMPANY_COOKIE)?.value;
+  const membership = all.find((m) => m.company_id === chosen) ?? all[0];
+  return { supabase, user: auth.user, membership, memberships: all };
 }
 
 export async function loadCycleData(supabase: Awaited<ReturnType<typeof supabaseServer>>, cycleId: string) {

@@ -10,10 +10,12 @@ const CATEGORIES: Record<string, string> = { energia: "Energía", insumos: "Insu
 export default async function CyclePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string }> }) {
   const { id } = await params;
   const { error } = await searchParams;
-  const { supabase, membership } = await requireCompany();
+  const { supabase, membership: active, memberships } = await requireCompany();
   const loaded = await loadCycleData(supabase, id);
   if (!loaded) notFound();
   const { raw, data } = loaded;
+  // Rol y rangos de la empresa dueña de este ciclo (puede no ser la activa del menú).
+  const membership = memberships.find((m) => m.company_id === raw.cycle.company_id) ?? active;
   const k = computeCycleKpis(data, today());
   const isAdmin = membership.role === "admin";
   const open = raw.cycle.closed_at == null;

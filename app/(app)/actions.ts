@@ -1,7 +1,8 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireCompany } from "@/lib/data";
+import { cookies } from "next/headers";
+import { COMPANY_COOKIE, requireCompany } from "@/lib/data";
 
 const str = (f: FormData, k: string) => {
   const v = f.get(k);
@@ -30,10 +31,11 @@ export async function createPond(f: FormData) {
 export async function startCycle(f: FormData) {
   const { supabase, membership } = await requireCompany();
   const pondId = str(f, "pond_id");
+  const { data: pond } = await supabase.from("ponds").select("company_id").eq("id", pondId ?? "").maybeSingle();
   const { data, error } = await supabase
     .from("cycles")
     .insert({
-      company_id: membership.company_id,
+      company_id: pond?.company_id ?? membership.company_id,
       pond_id: pondId,
       stocking_date: str(f, "stocking_date"),
       larvae_stocked: n(f, "larvae_stocked"),
@@ -51,8 +53,13 @@ export async function startCycle(f: FormData) {
 type Kind = "feedings" | "water_readings" | "samplings" | "harvests" | "expenses";
 
 export async function addRecord(kind: Kind, cycleId: string, f: FormData) {
-  const { supabase, membership } = await requireCompany();
-  const base = { company_id: membership.company_id, cycle_id: cycleId };
+  const { supabase } = await requireCompany();
+  const path = `/ciclos/${cycleId}`;
+  // El registro va a la empresa dueña del ciclo, no a la empresa activa del menú:
+  // quien pertenece a dos empresas (p. ej. la suya y la demo) puede abrir ciclos de ambas.
+  const { data: cycle } = await supabase.from("cycles").select("company_id").eq("id", cycleId).maybeSingle();
+  if (!cycle) fail(path, "No se encontró el ciclo");
+  const base = { company_id: cycle.company_id, cycle_id: cycleId };
   const rows: Record<Kind, Record<string, unknown>> = {
     feedings: { date: str(f, "date"), kg: n(f, "kg"), brand: str(f, "brand"), cost: n(f, "cost") ?? 0 },
     water_readings: {
@@ -74,7 +81,6 @@ export async function addRecord(kind: Kind, cycleId: string, f: FormData) {
     expenses: { date: str(f, "date"), category: str(f, "category"), amount: n(f, "amount"), note: str(f, "note") },
   };
   const { error } = await supabase.from(kind).insert({ ...base, ...rows[kind] });
-  const path = `/ciclos/${cycleId}`;
   if (error) fail(path, error.code === "42501" ? "Tu usuario no tiene permiso para este registro" : error.message);
   revalidatePath(path);
 }
@@ -90,4 +96,14 @@ export async function closeCycle(cycleId: string, f: FormData) {
   if (error) fail(`/ciclos/${cycleId}`, error.message);
   await supabase.from("ponds").update({ status: "seca" }).eq("id", data.pond_id);
   revalidatePath(`/ciclos/${cycleId}`);
+}
+
+/** Cambia la empresa activa (para quien pertenece a varias). */
+export async function switchCompany(f: FormData) {
+  const { memberships } = await requireCompany();
+  const id = str(f, "company_id");
+  if (id && memberships.some((m) => m.company_id === id)) {
+    (await cookies()).set(COMPANY_COOKIE, id, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax", httpOnly: true });
+  }
+  redirect("/");
 }
