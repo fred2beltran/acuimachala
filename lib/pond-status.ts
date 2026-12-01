@@ -3,6 +3,7 @@ import { daysBetween, type WaterAlert } from "./kpis";
 
 export type Light = "rojo" | "amarillo" | "verde";
 export type PondStatus = { light: Light; label: string; reasons: string[] };
+export type Signal = { level: "rojo" | "amarillo"; reason: string };
 
 /** Horas sin lectura de agua a partir de las cuales se pide atención. */
 export const WATER_MAX_HOURS = 36;
@@ -12,7 +13,7 @@ export const SAMPLING_MAX_DAYS = 10;
 export const LIGHT_LABEL: Record<Light, string> = { rojo: "Atender ya", amarillo: "Revisar", verde: "Al día" };
 
 /**
- * Rojo: la última lectura de agua está fuera de rango.
+ * Rojo: la última lectura de agua está fuera de rango, o la supervivencia cayó de golpe.
  * Amarillo: falta información reciente (agua o muestreo).
  * Verde: todo en rango y al día.
  */
@@ -22,11 +23,14 @@ export function pondStatus(input: {
   lastSamplingDate: string | null; // YYYY-MM-DD
   stockingDate: string; // YYYY-MM-DD
   now: Date;
+  /** Señales de producción (alimento, supervivencia): ver lib/dashboard.ts. */
+  signals?: Signal[];
 }): PondStatus {
-  const { alerts, lastWaterAt, lastSamplingDate, stockingDate, now } = input;
-  if (alerts.length > 0) return { light: "rojo", label: LIGHT_LABEL.rojo, reasons: alerts.map((a) => a.message) };
+  const { alerts, lastWaterAt, lastSamplingDate, stockingDate, now, signals = [] } = input;
+  const critical = [...alerts.map((a) => a.message), ...signals.filter((s) => s.level === "rojo").map((s) => s.reason)];
+  if (critical.length > 0) return { light: "rojo", label: LIGHT_LABEL.rojo, reasons: critical };
 
-  const reasons: string[] = [];
+  const reasons: string[] = signals.map((s) => s.reason);
   const today = now.toISOString().slice(0, 10);
   if (!lastWaterAt) reasons.push("Sin lecturas de agua");
   else {

@@ -50,7 +50,11 @@ export default function CampoClient({ companyId, cycles: serverCycles }: { compa
     navigator.serviceWorker?.controller?.postMessage("guardar-campo");
     const last = load<Last | null>(LAST_KEY, null);
     const list = navigator.onLine || !cached || cached.companyId !== companyId ? serverCycles : cached.cycles;
-    if (last && last.companyId === companyId) {
+    // Desde el Inicio se puede llegar con ?ciclo=<id> para registrar en esa piscina.
+    // Se lee en el navegador para que la copia guardada sin señal no dependa del enlace.
+    const wanted = new URLSearchParams(window.location.search).get("ciclo");
+    if (wanted && list.some((c) => c.id === wanted)) setCycleId(wanted);
+    else if (last && last.companyId === companyId) {
       if (list.some((c) => c.id === last.cycleId)) setCycleId(last.cycleId);
       setKind(last.kind);
     } else if (list.length === 1) setCycleId(list[0].id);

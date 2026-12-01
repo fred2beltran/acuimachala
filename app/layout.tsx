@@ -1,13 +1,13 @@
 import "./globals.css";
 import type { Metadata, Viewport } from "next";
-import { Fira_Sans } from "next/font/google";
+import { Inter } from "next/font/google";
 import { APP_NAME } from "@/lib/brand";
 import { RegisterSW } from "@/components/RegisterSW";
 import { SITE_URL } from "@/lib/site";
 
-// Fira Sans (licencia SIL OFL): clara en pantallas chicas y con cifras parejas para tablas.
+// Inter (licencia SIL OFL): muy legible en pantallas chicas y con cifras tabulares para métricas.
 // Next la descarga al compilar y la sirve desde el mismo sitio (sin depender de Google al abrir la app).
-const fira = Fira_Sans({ subsets: ["latin"], weight: ["400", "500", "600", "700"], display: "swap", variable: "--font-sans" });
+const inter = Inter({ subsets: ["latin"], display: "swap", variable: "--font-sans" });
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -20,7 +20,7 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, them
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="es" className={fira.variable}>
+    <html lang="es" className={inter.variable}>
       <body>
         {children}
         <RegisterSW />

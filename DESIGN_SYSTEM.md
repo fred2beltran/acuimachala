@@ -1,0 +1,135 @@
+# ZoraAqua · Sistema de diseño
+
+**Dirección:** *Industrial Precision Minimalism*. Es un SaaS B2B para camaroneras con dos tipos de usuario:
+
+- **Gerencia:** necesita ver de inmediato biomasa, FCR, costo por libra y alertas críticas.
+- **Biólogos y campo:** necesitan registrar rápido y leer bien bajo el sol.
+
+Base neutra, tipografía con jerarquía marcada, cifras tabulares, bordes de 1 px, un solo color de marca y estados que se distinguen a la primera.
+
+Generado con la skill `ui-ux-pro-max` (`.claude/skills/ui-ux-pro-max`). Consultas usadas:
+
+```bash
+python3 .claude/skills/ui-ux-pro-max/scripts/search.py "B2B SaaS aquaculture operations analytics dashboard industrial precision minimal" --design-system --density 8 --variance 3 --motion 2
+python3 .claude/skills/ui-ux-pro-max/scripts/search.py "teal ocean marine data dashboard" --domain color
+python3 .claude/skills/ui-ux-pro-max/scripts/search.py "Inter Geist dashboard data precision" --domain typography
+python3 .claude/skills/ui-ux-pro-max/scripts/search.py "drawer side panel focus trap" --domain ux
+python3 .claude/skills/ui-ux-pro-max/scripts/search.py "bento grid" --domain style
+```
+
+La skill propuso el estilo **Minimalism & Swiss** y la densidad **8/10 (dashboard)**. Su paleta por defecto era azul con acento naranja; la cambiamos por su variante **GIS / Web Map Dashboard**, que usa teal y slate. Esa variante cumple el pedido de evitar azules saturados y encaja con el sector acuícola. Como tipografía se usa su perfil de una sola familia con **Inter**.
+
+---
+
+## 1. Diagnóstico: 5 puntos de fricción (estado al 1 dic 2026, tras las Fases 1 a 3)
+
+| # | Fricción | Quién la sufre | Solución en el piloto |
+|---|---|---|---|
+| 1 | **El Inicio no escala.** Una tarjeta por piscina funciona con 5, pero con 20 a 60 piscinas obliga a desplazarse mucho y no permite comparar. | Gerencia | Tabla densa "Control de piscinas", ordenada por gravedad, con filtros por estado y una mini curva de peso en cada fila. |
+| 2 | **Números sueltos, sin contexto.** Los totales no muestran tendencia ni rentabilidad, y el costo por libra solo aparecía en "Ver tabla". | Gerencia | Bento con biomasa, FCR de la finca y costo por libra (ponderados, no promedio simple) y alimento de 7 días con tendencia y variación. |
+| 3 | **Las alertas solo cubrían el agua.** No había aviso por caída de supervivencia ni por cambios en el consumo de alimento, que suelen anticipar problemas. | Gerencia y biólogos | `lib/dashboard.ts`: supervivencia que cae 10 puntos o más pasa a **Atender ya**; 2 días sin alimento o una caída del 40 % frente al promedio de 7 días pasa a **Revisar**. |
+| 4 | **Para ver el detalle había que salir.** Abrir una piscina llevaba a otra página larga y se perdía la vista general. Desde el Inicio no se podía registrar directo. | Ambos | Panel lateral (*drawer*), que en el celular sube desde abajo, con indicadores, agua, dinero y tendencias. Acción **Registrar** que abre Campo con la piscina ya elegida (`/campo?ciclo=…`). |
+| 5 | **Estilo con poca jerarquía.** Tintes de color en todas partes, sombras, bordes de color gruesos, etiquetas grises pequeñas y cifras no alineadas. | Ambos, sobre todo al sol | Tokens nuevos: neutros slate, un solo teal, estados semánticos claros, Inter con cifras tabulares, bordes de 1 px y sin sombras en superficies. |
+
+---
+
+## 2. Tokens
+
+Todos están en `app/globals.css` (`:root`). Los nombres antiguos (`--bg`, `--card`, `--text`, `--muted`, `--line`, `--accent`…) ahora apuntan a la escala nueva, así que todas las pantallas heredan el sistema sin cambiar su código.
+
+### Color
+
+| Rol | Token | Valor | Contraste | Uso |
+|---|---|---|---|---|
+| Fondo app | `--bg` | `#f8fafc` (slate-50) | — | Lienzo |
+| Superficie | `--card` | `#ffffff` | — | Paneles, tarjetas |
+| Superficie 2 | `--surface-2` | `#f1f5f9` | — | Hover, contadores |
+| Texto | `--text` | `#0f172a` (slate-900) | 17,9:1 | Títulos y cifras |
+| Texto 2 | `--text-2` | `#334155` | 10,4:1 | Texto de apoyo |
+| Atenuado | `--muted` | `#475569` | 7,6:1 | Etiquetas (supera AA, apto para sol) |
+| Sutil | `--subtle` | `#64748b` | 4,8:1 | Solo texto no esencial |
+| Borde | `--line` | `#e2e8f0` | — | Divisiones de 1 px |
+| Borde fuerte | `--line-strong` | `#cbd5e1` | — | Hover de bordes |
+| Borde de campo | `--field-border` | `#64748b` | 4,8:1 | Casillas: se ven al sol (mínimo 3:1) |
+| **Primario** | `--accent` | `#0f766e` (deep teal 700) | 5,5:1 | Botones, enlaces, línea de datos |
+| Primario hover | `--accent-strong` | `#115e59` | 7,6:1 | |
+| Primario suave | `--accent-soft` | `#f0fdfa` | — | Fila seleccionada |
+| Crítico | `--error` / `--error-bg` / `--crit-dot` | `#b91c1c` / `#fef2f2` / `#dc2626` | 5,9:1 | Oxígeno bajo, caída de supervivencia |
+| Advertencia | `--warn` / `--warn-bg` / `--warn-dot` | `#92400e` / `#fffbeb` / `#d97706` | 6,8:1 | Falta información, alimento anómalo |
+| Correcto | `--ok` / `--ok-bg` / `--ok-dot` | `#047857` / `#ecfdf5` / `#059669` | 5,2:1 | Al día |
+
+**Reglas**
+- El color de marca se usa solo en acciones y en la serie de datos. Los estados usan solo sus colores semánticos.
+- Un estado nunca se comunica solo con color: siempre lleva texto ("Atender ya", "Revisar", "Al día") y un punto.
+- Sin degradados en la app (solo en la página pública) y sin azules saturados.
+
+### Tipografía
+
+- **Inter** (SIL OFL) cargada con `next/font` y servida desde el propio sitio. Variable `--font-sans`.
+- `font-variant-numeric: tabular-nums` es **obligatorio** en tablas, `.num`, `.tile-value`, `.metric dd` y casillas numéricas.
+- Las casillas usan 16 px para que iOS no haga zoom al escribir.
+
+| Token | Tamaño | Uso |
+|---|---|---|
+| `--text-xs` | 12 px | Etiquetas en mayúsculas (+0,06em), pie de panel |
+| `--text-sm` | 13 px | Celdas de tabla, texto secundario |
+| `--text-base` | 15 px | Cuerpo |
+| `--text-md` | 16 px | Títulos de sección, casillas |
+| `--text-lg` | 18 px | Título del panel lateral |
+| `--text-xl` | 24 px | Título de página (650, −0,02em) |
+| métrica | 28 px | Valor de tile (650, −0,02em) con unidad de 13 px atenuada |
+
+### Espaciado (base 4 px)
+
+`--space-1` 4 · `--space-2` 8 · `--space-3` 12 · `--space-4` 16 · `--space-5` 20 · `--space-6` 24 · `--space-8` 32 · `--space-10` 40
+
+La densidad es de dashboard: separación de 12 px entre tiles y celdas de 10 a 12 px de alto, con zonas táctiles de al menos 44 px (40 px en acciones secundarias de la cabecera).
+
+### Forma y profundidad
+
+- Esquinas: `--radius-sm` 6 px (botones, chips de estado), `--radius` 8 px (cuadrículas de métricas), `--radius-lg` 12 px (paneles y tiles).
+- Bordes de **1 px** `--line`. **Sin sombra** en superficies (`--shadow-sm: none`). La sombra solo va en capas que flotan: `--shadow-overlay` (panel lateral).
+- Movimiento: `--ease` con 150 a 200 ms. Se respeta `prefers-reduced-motion`.
+
+---
+
+## 3. Componentes
+
+| Componente | Archivo / clase | Notas |
+|---|---|---|
+| Encabezado de página | `.page-head`, `.page-sub`, `.page-actions` | Título, contexto (empresa · fecha · conteo) y acciones a la derecha |
+| Tile de bento | `.bento`, `.tile`, `.tile-wide`, `.tile-label`, `.tile-value`, `.tile-foot` | 2 columnas en el celular, 6 en computadora |
+| Sparkline | `components/Sparkline.tsx` | SVG en el servidor y decorativo (`aria-hidden`): la cifra al lado es el dato |
+| Panel | `.panel`, `.panel-head`, `.panel-foot`, `.count` | Contenedor con borde y cabecera |
+| Lista de alertas | `.alert-list` | Punto + piscina + motivo + estado; cada fila abre el detalle |
+| Chips de filtro | `.chips` (`aria-current`) | Filtran por la dirección (`?estado=`) |
+| Tabla de piscinas | `table.ponds`, `.row-link`, `.hide-sm` | Toda la fila es clicable, con foco visible en la fila. En el celular se ocultan las columnas secundarias |
+| Estado | `.status.rojo / .amarillo / .verde / .neutral`, `.dot.*` | Siempre con texto |
+| Panel lateral | `components/Drawer.tsx`, `.drawer*` | Se abre por la dirección (`?piscina=`). Esc o el fondo lo cierran, mantiene el foco dentro y lo devuelve al cerrar. En el celular es una hoja de abajo |
+| Cuadrícula de métricas | `.metric-grid`, `.metric`, `.is-bad` | Valor fuera de rango en rojo y con texto para lector de pantalla |
+| Botones | `.btn`, `.btn-ghost`, `.btn-sm`, `.icon-btn`, `button.secondary` | Primario teal; uno por zona |
+
+## 4. Patrones
+
+- **Divulgación progresiva:** nivel 1 son los tiles de la finca y el estado; nivel 2 es la tabla de piscinas; nivel 3 es el panel lateral; nivel 4 es la página del ciclo con pestañas.
+- **Orden por gravedad:** Atender ya, luego Revisar, luego Al día, y dentro de cada grupo por nombre en orden natural (P2 antes de P10).
+- **Estado en la dirección:** filtros y detalle viven en `?estado=` y `?piscina=`, así que se pueden compartir y el botón Atrás funciona.
+- **Totales ponderados:** el FCR de la finca es alimento total entre kg ganados totales, y el costo por libra es costo total entre libras producidas. Nunca es el promedio de las piscinas.
+- **Acción rápida:** "Registrar" abre `/campo?ciclo=` con la piscina ya elegida. El parámetro se lee en el navegador, así que funciona también con la copia guardada sin señal.
+
+## 5. Lista de control antes de publicar una pantalla
+
+- [ ] Texto ≥ 4,5:1 y bordes de casillas ≥ 3:1 (usar los tokens; no escribir colores sueltos).
+- [ ] Cifras con `tabular-nums` y unidad junto al número.
+- [ ] Estados con texto, no solo color.
+- [ ] Zonas táctiles ≥ 44 px en acciones principales.
+- [ ] Foco visible con teclado; los diálogos atrapan el foco y se cierran con Esc.
+- [ ] Probado a 375, 768, 1024 y 1440 px, sin desplazamiento horizontal de la página.
+- [ ] `prefers-reduced-motion` respetado.
+- [ ] Sin emojis como íconos (íconos SVG de `components/icons.tsx`).
+
+## 6. Siguientes pantallas a migrar
+
+1. **Piscinas:** misma tabla `.ponds` con acciones por fila.
+2. **Ciclo:** tiles de bento en Resumen y `metric-grid` en lugar de `.kpi`.
+3. **Campo:** se mantiene la estructura y se adoptan los tokens nuevos (ya los hereda).
