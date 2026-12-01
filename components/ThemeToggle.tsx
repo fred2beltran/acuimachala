@@ -5,7 +5,7 @@ import { IconMoon, IconSun } from "./icons";
 
 type Theme = "light" | "dark";
 
-export function ThemeToggle() {
+export function ThemeToggle({ floating = false }: { floating?: boolean }) {
   const [theme, setTheme] = useState<Theme>("light");
 
   useEffect(() => {
@@ -23,7 +23,7 @@ export function ThemeToggle() {
   return (
     <button
       type="button"
-      className="icon-btn theme-toggle"
+      className={`icon-btn theme-toggle${floating ? " theme-toggle-floating" : ""}`}
       aria-label={theme === "dark" ? "Activar modo claro" : "Activar modo oscuro"}
       aria-pressed={theme === "dark"}
       title={theme === "dark" ? "Modo claro" : "Modo oscuro"}

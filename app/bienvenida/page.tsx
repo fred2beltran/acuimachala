@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { BrandLogo } from "@/components/BrandLogo";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { APP_NAME } from "@/lib/brand";
 import { CONTACT_EMAIL, CONTACT_WHATSAPP, SITE_URL } from "@/lib/site";
 import { supabaseServer } from "@/lib/supabase/server";
@@ -66,10 +67,14 @@ export default async function LandingPage() {
           <a href="#preguntas">Preguntas</a>
         </nav>
         {signedIn ? (
-          <Link href="/" className="btn">Ir a mi cuenta</Link>
+          <div className="lp-actions">
+            <ThemeToggle />
+            <Link href="/" className="btn">Ir a mi cuenta</Link>
+          </div>
         ) : (
           <div className="lp-actions">
             <Link href="/login" className="lp-login">Ingresar</Link>
+            <ThemeToggle />
             <Link href="/login?modo=registro" className="btn">Probar gratis</Link>
           </div>
         )}

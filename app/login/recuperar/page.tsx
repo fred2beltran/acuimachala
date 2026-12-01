@@ -4,6 +4,7 @@ import { APP_NAME } from "@/lib/brand";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { BrandLogo } from "@/components/BrandLogo";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { requestPasswordReset } from "../actions";
 
 export const metadata: Metadata = { title: "Recuperar contraseña" };
@@ -12,6 +13,7 @@ export default async function RecoverPage({ searchParams }: { searchParams: Prom
   const { error, ok } = await searchParams;
   return (
     <main className="auth-single">
+      <ThemeToggle floating />
       <div className="auth-logo"><BrandLogo size="sm" tone="light" slogan={false} /></div>
       <div className="card">
         <h1>Recuperar contraseña</h1>

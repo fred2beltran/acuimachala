@@ -5,6 +5,7 @@ import { APP_NAME } from "@/lib/brand";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { IconField, IconPonds, IconHome } from "@/components/icons";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { signIn, signUp } from "./actions";
 
 export const metadata: Metadata = { title: "Ingresar" };
@@ -14,6 +15,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const signup = modo === "registro";
   return (
     <div className="auth">
+      <ThemeToggle floating />
       <section className="auth-brand" aria-label={`Qué es ${APP_NAME}`}>
         <Link href="/" className="auth-logo-link" title="Ir al inicio"><BrandLogo size="lg" /></Link>
         <p className="auth-tagline">El control de tus piscinas, desde el celular y con o sin señal.</p>

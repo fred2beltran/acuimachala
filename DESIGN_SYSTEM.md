@@ -54,6 +54,7 @@ Estas reglas mantienen el orden en logo, tipografía, colores y diseño. Todo ca
 - Espaciado solo con `--space-*`; esquinas con `--radius-*`; bordes de 1 px; sin sombras salvo en capas flotantes.
 - Antes de publicar, la pantalla pasa la lista de control de la sección 5 en PC (1440 px) y celular (390 px).
 - El tema oscuro usa los mismos roles semánticos: superficies, texto, bordes y estados se redefinen por `data-theme="dark"`; no se agregan colores hexadecimales en componentes. La preferencia se guarda localmente y respeta `prefers-color-scheme` hasta que el usuario elija.
+- El selector de tema está disponible en la app, la página pública y las pantallas de ingreso, recuperación, nueva contraseña y creación de camaronera.
 
 ---
 
@@ -65,7 +66,7 @@ Estas reglas mantienen el orden en logo, tipografía, colores y diseño. Todo ca
 | 2 | **Números sueltos, sin contexto.** Los totales no muestran tendencia ni rentabilidad, y el costo por libra solo aparecía en "Ver tabla". | Gerencia | Bento con biomasa, FCR de la finca y costo por libra (ponderados, no promedio simple) y alimento de 7 días con tendencia y variación. |
 | 3 | **Las alertas solo cubrían el agua.** No había aviso por caída de supervivencia ni por cambios en el consumo de alimento, que suelen anticipar problemas. | Gerencia y biólogos | `lib/dashboard.ts`: supervivencia que cae 10 puntos o más pasa a **Atender ya**; 2 días sin alimento o una caída del 40 % frente al promedio de 7 días pasa a **Revisar**. |
 | 4 | **Para ver el detalle había que salir.** Abrir una piscina llevaba a otra página larga y se perdía la vista general. Desde el Inicio no se podía registrar directo. | Ambos | Panel lateral (*drawer*), que en el celular sube desde abajo, con indicadores, agua, dinero y tendencias. Acción **Registrar** que abre Campo con la piscina ya elegida (`/campo?ciclo=…`). |
-| 5 | **Estilo con poca jerarquía.** Tintes de color en todas partes, sombras, bordes de color gruesos, etiquetas grises pequeñas y cifras no alineadas. | Ambos, sobre todo al sol | Tokens nuevos: neutros slate, un solo teal, estados semánticos claros, Inter con cifras tabulares, bordes de 1 px y sin sombras en superficies. |
+| 5 | **Estilo con poca jerarquía.** Tintes de color en todas partes, sombras, bordes de color gruesos, etiquetas grises pequeñas y cifras no alineadas. | Ambos, sobre todo al sol | Tokens nuevos: neutros slate, azul Pacífico y océano para marca/acciones, estados semánticos claros, Inter con cifras tabulares, bordes de 1 px y sin sombras en superficies. |
 
 ---
 
@@ -99,7 +100,7 @@ Todos están en `app/globals.css` (`:root`). Los nombres antiguos (`--bg`, `--ca
 **Reglas**
 - El color de marca se usa solo en acciones y en la serie de datos. Los estados usan solo sus colores semánticos.
 - Un estado nunca se comunica solo con color: siempre lleva texto ("Atender ya", "Revisar", "Al día") y un punto.
-- Sin degradados. La cabecera de la app y las bandas de la página pública van en azul Pacífico; el contenido siempre sobre fondo claro.
+- Sin degradados. La cabecera de la app y las bandas de la página pública van en azul Pacífico; el contenido usa las superficies semánticas del tema claro u oscuro.
 - El coral es de la marca: no se usa para alertas ni estados, que conservan sus colores semánticos.
 
 ### Tipografía

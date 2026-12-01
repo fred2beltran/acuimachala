@@ -2,6 +2,7 @@ import { APP_NAME } from "@/lib/brand";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { BrandLogo } from "@/components/BrandLogo";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { redirect } from "next/navigation";
 import { supabaseServer } from "@/lib/supabase/server";
 
@@ -20,6 +21,7 @@ export default async function NewCompanyPage({ searchParams }: { searchParams: P
   const { error } = await searchParams;
   return (
     <main className="auth-single">
+      <ThemeToggle floating />
       <div className="auth-logo"><BrandLogo size="sm" tone="light" slogan={false} /></div>
       <div className="card">
         <h1>Registra tu camaronera</h1>
