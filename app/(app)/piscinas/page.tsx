@@ -1,11 +1,13 @@
+import { Flash } from "@/components/Flash";
+import { SubmitButton } from "@/components/SubmitButton";
 import Link from "next/link";
 import { requireCompany, today } from "@/lib/data";
 import { createPond, startCycle } from "../actions";
 
 const STATUS: Record<string, string> = { activa: "Activa", preparacion: "En preparación", seca: "Seca" };
 
-export default async function PondsPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
-  const { error } = await searchParams;
+export default async function PondsPage({ searchParams }: { searchParams: Promise<{ error?: string; ok?: string }> }) {
+  const { error, ok } = await searchParams;
   const { supabase, membership } = await requireCompany();
   const isAdmin = membership.role === "admin";
   const { data: ponds } = await supabase.from("ponds").select("id, name, hectares, status, cycles(id, stocking_date, closed_at)").order("name");
@@ -13,7 +15,7 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
   return (
     <>
       <h1>Piscinas</h1>
-      {error && <p className="error">{error}</p>}
+      <Flash ok={ok} error={error} />
       <div className="card table-wrap">
         <table>
           <thead><tr><th>Piscina</th><th>Hectáreas</th><th>Estado</th><th>Ciclo</th></tr></thead>
@@ -42,7 +44,7 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
               <label>Nombre<input name="name" required placeholder="P1" /></label>
               <label>Hectáreas<input name="hectares" type="number" step="0.01" min="0.01" required /></label>
               <label>Estado<select name="status" defaultValue="preparacion"><option value="preparacion">En preparación</option><option value="activa">Activa</option><option value="seca">Seca</option></select></label>
-              <button>Agregar</button>
+              <SubmitButton>Agregar</SubmitButton>
             </form>
           </div>
 
@@ -55,7 +57,7 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
               <label>Peso de siembra (g)<input name="stocking_weight_g" type="number" step="0.001" min="0" defaultValue="0" /></label>
               <label>Costo de larva (USD)<input name="larvae_cost" type="number" step="0.01" min="0" /></label>
               <label>Laboratorio<input name="hatchery" /></label>
-              <button>Sembrar</button>
+              <SubmitButton>Sembrar</SubmitButton>
             </form>
           </div>
         </>

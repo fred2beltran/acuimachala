@@ -26,6 +26,7 @@ export async function createPond(f: FormData) {
   });
   if (error) fail("/piscinas", error.message);
   revalidatePath("/piscinas");
+  redirect(`/piscinas?ok=${encodeURIComponent(`Piscina ${str(f, "name")} creada`)}`);
 }
 
 export async function startCycle(f: FormData) {
@@ -51,6 +52,7 @@ export async function startCycle(f: FormData) {
 }
 
 type Kind = "feedings" | "water_readings" | "samplings" | "harvests" | "expenses";
+const SAVED: Record<Kind, string> = { feedings: "Registro de alimentación", water_readings: "Registro de calidad de agua", samplings: "Muestreo", harvests: "Registro de cosecha", expenses: "Gasto" };
 
 export async function addRecord(kind: Kind, cycleId: string, f: FormData) {
   const { supabase } = await requireCompany();
@@ -83,6 +85,8 @@ export async function addRecord(kind: Kind, cycleId: string, f: FormData) {
   const { error } = await supabase.from(kind).insert({ ...base, ...rows[kind] });
   if (error) fail(path, error.code === "42501" ? "Tu usuario no tiene permiso para este registro" : error.message);
   revalidatePath(path);
+  revalidatePath("/");
+  redirect(`${path}?ok=${encodeURIComponent(`${SAVED[kind]} guardado`)}`);
 }
 
 export async function closeCycle(cycleId: string, f: FormData) {
@@ -96,6 +100,8 @@ export async function closeCycle(cycleId: string, f: FormData) {
   if (error) fail(`/ciclos/${cycleId}`, error.message);
   await supabase.from("ponds").update({ status: "seca" }).eq("id", data.pond_id);
   revalidatePath(`/ciclos/${cycleId}`);
+  revalidatePath("/");
+  redirect(`/ciclos/${cycleId}?ok=${encodeURIComponent("Ciclo cerrado")}`);
 }
 
 /** Cambia la empresa activa (para quien pertenece a varias). */

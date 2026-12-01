@@ -5,6 +5,9 @@ import { buildRow, CYCLES_KEY, KIND_LABEL, load, QUEUE_KEY, save, syncQueue, typ
 
 export type OpenCycle = { id: string; pond: string; stocking_date: string };
 type Cached = { companyId: string; cycles: OpenCycle[]; at: string };
+/** Última piscina y tipo de registro usados en este teléfono, para no elegirlos cada vez. */
+const LAST_KEY = "zora.campo.ultimo.v1";
+type Last = { companyId: string; cycleId: string; kind: Kind };
 
 const localDate = () => {
   const d = new Date();
@@ -44,7 +47,18 @@ export default function CampoClient({ companyId, cycles: serverCycles }: { compa
     }
     // Pide al service worker que deje esta pantalla lista para abrirla sin señal.
     navigator.serviceWorker?.controller?.postMessage("guardar-campo");
+    const last = load<Last | null>(LAST_KEY, null);
+    const list = navigator.onLine || !cached || cached.companyId !== companyId ? serverCycles : cached.cycles;
+    if (last && last.companyId === companyId) {
+      if (list.some((c) => c.id === last.cycleId)) setCycleId(last.cycleId);
+      setKind(last.kind);
+    } else if (list.length === 1) setCycleId(list[0].id);
   }, [companyId, serverCycles]);
+
+  // Recordar la elección para el próximo registro.
+  useEffect(() => {
+    if (cycleId) save(LAST_KEY, { companyId, cycleId, kind } satisfies Last);
+  }, [companyId, cycleId, kind]);
 
   const sync = useCallback(async () => {
     if (syncing.current) return;
@@ -151,7 +165,7 @@ export default function CampoClient({ companyId, cycles: serverCycles }: { compa
                 <label>Observaciones<input name="notes" /></label>
               </>
             )}
-            <button>Guardar</button>
+            <div className="save-bar"><button>Guardar{cycleId ? ` en ${cycles.find((c) => c.id === cycleId)?.pond ?? ""}` : ""}</button></div>
           </form>
         )}
       </div>

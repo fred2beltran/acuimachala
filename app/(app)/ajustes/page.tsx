@@ -1,3 +1,5 @@
+import { Flash } from "@/components/Flash";
+import { SubmitButton } from "@/components/SubmitButton";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireCompany } from "@/lib/data";
@@ -35,8 +37,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   return (
     <>
       <h1>Ajustes</h1>
-      {error && <p className="error">{error}</p>}
-      {ok && <p>Cambios guardados.</p>}
+      <Flash ok={ok ? "Cambios guardados" : undefined} error={error} />
       <div className="card">
         <form action={save} style={{ display: "grid", gap: 16 }}>
           <label style={{ maxWidth: 420 }}>Nombre de la camaronera<input name="name" defaultValue={c.name} required /></label>
@@ -51,7 +52,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
               <label>Temperatura máxima (°C)<input name="temp_max" type="number" step="0.1" defaultValue={r.tempMax} required /></label>
             </div>
           </div>
-          <div><button>Guardar</button></div>
+          <div><SubmitButton>Guardar</SubmitButton></div>
         </form>
       </div>
     </>

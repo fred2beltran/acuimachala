@@ -1,3 +1,5 @@
+import { Flash } from "@/components/Flash";
+import { SubmitButton } from "@/components/SubmitButton";
 import { notFound } from "next/navigation";
 import { requireCompany, today } from "@/lib/data";
 import { recordPayment, updatePlan } from "./actions";
@@ -20,8 +22,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   return (
     <>
       <h1>Administración de ZoraAqua</h1>
-      {error && <p className="error">{error}</p>}
-      {ok && <p>{ok}</p>}
+      <Flash ok={ok} error={error} />
 
       <div className="grid">
         <div className="kpi"><span>Camaroneras</span><b>{rows.length}</b></div>
@@ -54,7 +55,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
           <label>Pagado hasta<input name="paid_until" type="date" defaultValue={nextMonth} required /></label>
           <label>Método<select name="method"><option value="transferencia">Transferencia</option><option value="efectivo">Efectivo</option><option value="tarjeta">Tarjeta</option><option value="otro">Otro</option></select></label>
           <label>Referencia<input name="reference" placeholder="N.º de comprobante" /></label>
-          <button>Registrar y activar</button>
+          <SubmitButton>Registrar y activar</SubmitButton>
         </form>
       </div>
 
@@ -65,7 +66,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             <label>Plan<input value={p.name} disabled /></label>
             <label>Precio USD/mes (vacío = por definir)<input name="price_month" type="number" step="0.01" min="0" defaultValue={p.price_month ?? ""} /></label>
             <label>Piscinas máximas<input name="pond_limit" type="number" min="1" defaultValue={p.pond_limit} required /></label>
-            <button className="secondary">Guardar</button>
+            <SubmitButton className="secondary">Guardar</SubmitButton>
           </form>
         ))}
       </div>
