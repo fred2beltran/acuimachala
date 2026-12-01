@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
+import Image from "next/image";
 import Link from "next/link";
+import logo from "@/assets/zoraaqua-logo.png";
 import { APP_NAME } from "@/lib/brand";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
-import { IconField, IconLogo, IconPonds, IconHome } from "@/components/icons";
+import { IconField, IconPonds, IconHome } from "@/components/icons";
 import { signIn, signUp } from "./actions";
 
 export const metadata: Metadata = { title: "Ingresar" };
@@ -14,7 +16,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   return (
     <div className="auth">
       <section className="auth-brand" aria-label={`Qué es ${APP_NAME}`}>
-        <div className="auth-logo"><IconLogo size={40} /><span>{APP_NAME}</span></div>
+        <Link href="/" className="auth-logo-img" title="Ir al inicio"><Image src={logo} alt={`${APP_NAME}: control total, dentro y fuera de la piscina`} priority unoptimized sizes="240px" /></Link>
         <p className="auth-tagline">El control de tus piscinas, desde el celular y con o sin señal.</p>
         <ul className="auth-points">
           <li><IconField /><span>El equipo de campo registra alimento, agua y muestreos en el muelle, aunque no haya cobertura.</span></li>
