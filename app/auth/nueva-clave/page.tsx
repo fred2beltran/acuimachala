@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { APP_NAME } from "@/lib/brand";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
-import { IconLogo } from "@/components/icons";
+import { BrandLogo } from "@/components/BrandLogo";
 import { supabaseServer } from "@/lib/supabase/server";
 import { updatePassword } from "../../login/actions";
 
@@ -17,7 +17,7 @@ export default async function NewPasswordPage({ searchParams }: { searchParams: 
   if (!data.user) redirect("/login?error=" + encodeURIComponent("El enlace venció o ya se usó. Pide uno nuevo."));
   return (
     <main className="auth-single">
-      <div className="auth-logo"><IconLogo size={36} /><span>{APP_NAME}</span></div>
+      <div className="auth-logo"><BrandLogo size="sm" tone="light" slogan={false} /></div>
       <div className="card">
         <h1>Crea tu contraseña nueva</h1>
         <p className="muted">Para {data.user.email}</p>

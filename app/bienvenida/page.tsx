@@ -1,11 +1,10 @@
 import type { Metadata } from "next";
-import Image from "next/image";
 import Link from "next/link";
-import logo from "@/assets/zoraaqua-logo.png";
+import { BrandLogo } from "@/components/BrandLogo";
 import { APP_NAME } from "@/lib/brand";
 import { CONTACT_EMAIL, CONTACT_WHATSAPP, SITE_URL } from "@/lib/site";
 import { supabaseServer } from "@/lib/supabase/server";
-import { IconAdmin, IconField, IconHome, IconLogo, IconPlan, IconPonds, IconTeam } from "@/components/icons";
+import { IconAdmin, IconField, IconHome, IconPlan, IconPonds, IconTeam } from "@/components/icons";
 
 // Página pública. Se ve en la raíz del sitio (/) para quien no ha iniciado sesión.
 const DESC = "Software para camaroneras: registro de campo sin señal, alertas de calidad de agua, FCR, supervivencia y costo por libra de cada piscina.";
@@ -60,7 +59,7 @@ export default async function LandingPage() {
     <div className="lp">
       <a href="#contenido" className="skip-link">Saltar al contenido</a>
       <header className="lp-top">
-        <Link href="/" className="lp-brand" title="Ir al inicio"><Image src={logo} alt={`${APP_NAME}: control total, dentro y fuera de la piscina`} className="lp-logo" priority unoptimized sizes="180px" /></Link>
+        <Link href="/" className="lp-brand" title="Ir al inicio"><BrandLogo size="md" /></Link>
         <nav aria-label="Secciones">
           <a href="#funciones">Funciones</a>
           <a href="#precios">Precios</a>
@@ -165,7 +164,7 @@ export default async function LandingPage() {
       </main>
 
       <footer className="lp-footer">
-        <span><IconLogo size={20} /> {APP_NAME}</span>
+        <BrandLogo size="sm" tone="light" slogan={false} />
         <span>Hecho en Ecuador para el sector camaronero.</span>
         <Link href="/login">Ingresar</Link>
       </footer>

@@ -1,7 +1,7 @@
 import { APP_NAME } from "@/lib/brand";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
-import { IconLogo } from "@/components/icons";
+import { BrandLogo } from "@/components/BrandLogo";
 import { redirect } from "next/navigation";
 import { supabaseServer } from "@/lib/supabase/server";
 
@@ -20,7 +20,7 @@ export default async function NewCompanyPage({ searchParams }: { searchParams: P
   const { error } = await searchParams;
   return (
     <main className="auth-single">
-      <div className="auth-logo"><IconLogo size={36} /><span>{APP_NAME}</span></div>
+      <div className="auth-logo"><BrandLogo size="sm" tone="light" slogan={false} /></div>
       <div className="card">
         <h1>Registra tu camaronera</h1>
         <Flash error={error} />

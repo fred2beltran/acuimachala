@@ -17,9 +17,42 @@ python3 .claude/skills/ui-ux-pro-max/scripts/search.py "drawer side panel focus 
 python3 .claude/skills/ui-ux-pro-max/scripts/search.py "bento grid" --domain style
 ```
 
-**Marca (1 dic 2026): dirección Pacífico**, elegida por Freddy entre tres propuestas (https://claude.ai/artifact/BMe7WzD39Y9kqFnM1YrKi8): azul marino, océano y coral camarón; títulos en Plus Jakarta Sans; símbolo de camarón curvado (`IconLogo`, `public/icon.svg`). Reemplaza al teal inicial, que no se sentía del sector.
+**Marca (1 dic 2026): dirección Pacífico**, elegida por Freddy entre tres propuestas (https://claude.ai/artifact/BMe7WzD39Y9kqFnM1YrKi8): azul marino, océano y coral camarón; títulos en Plus Jakarta Sans; logo con camarón y ola (`BrandLogo`; ícono de la app en `public/icon.svg`). Reemplaza al teal inicial, que no se sentía del sector.
 
 La skill propuso el estilo **Minimalism & Swiss** y la densidad **8/10 (dashboard)**. Su paleta por defecto era azul con acento naranja; la cambiamos por su variante **GIS / Web Map Dashboard**, que usa teal y slate. Esa variante cumple el pedido de evitar azules saturados y encaja con el sector acuícola. Como tipografía se usa su perfil de una sola familia con **Inter**.
+
+---
+
+## Reglas de marca (obligatorias)
+
+Estas reglas mantienen el orden en logo, tipografía, colores y diseño. Todo cambio de interfaz las respeta; si alguna no sirve, se cambia aquí primero y luego en el código.
+
+### Logo
+- La marca se muestra **solo** con `components/BrandLogo.tsx`. No se usan imágenes del logo completo ni se arma el logo a mano.
+- Composición **asimétrica**: el camarón (`assets/zoraaqua-mark.png`) a la izquierda; a su derecha, alineados a la izquierda, el nombre y el eslogan. El bloque de texto queda centrado en la altura del camarón.
+- Nombre: "Zora" en blanco (o `--brand-ink` sobre claro) y "Aqua" en coral (`--brand-accent`, o `--brand-accent-text` sobre claro). Plus Jakarta Sans 800, −0,03em.
+- Eslogan: "Control total, dentro y fuera de la piscina" (`APP_SLOGAN` en `lib/brand.ts`), en **texto**, Inter 600, mayúsculas, +0,08em, en dos líneas cortadas en la coma. Nunca dentro de una imagen.
+- Tamaños fijos por variante: `lg` (ingreso), `md` (cabeceras), `sm` (pie y pantallas sueltas). No se escala con `width` ni `transform`.
+- El eslogan solo aparece donde se lee a 10 px o más. En la cabecera del celular se muestran solo camarón y nombre.
+- Tono `dark` sobre azul Pacífico; tono `light` sobre blanco o bruma. El camarón no se recolorea ni se recorta.
+- El ícono de la app (`public/icon.svg`, `IconLogo`) es la versión mínima para pestañas e íconos instalados; no reemplaza al logo en pantallas.
+
+### Tipografía
+- Solo dos familias, ambas con `next/font`: **Plus Jakarta Sans** (`--font-display`) para títulos, nombre de la marca y frases de portada; **Inter** (`--font-sans`) para todo lo demás: cuerpo, etiquetas, eslogan, botones y cifras.
+- Ninguna otra fuente, ni siquiera dentro de imágenes con texto. Si una pieza lleva texto, se escribe en HTML.
+- Las cifras siempre en Inter con `tabular-nums`.
+- Tamaños solo de la escala `--text-*`; pesos 400, 500, 600 (Inter) y 600, 700, 800 (Jakarta).
+
+### Color
+- Solo los tokens de `:root` en `app/globals.css`. No se escriben colores hexadecimales en componentes ni estilos en línea.
+- Azul Pacífico (`--brand-ink`) para cabeceras y bandas de marca; océano (`--accent`) para acciones y enlaces; coral solo para la marca, nunca para estados.
+- Los estados usan solo sus colores semánticos y siempre llevan texto.
+- Contraste mínimo 4,5:1 en texto y 3:1 en bordes de casillas e íconos.
+
+### Diseño
+- Toda pantalla usa los componentes de la sección 3 (`page-head`, `panel`, `bento`, `table.data`, `Drawer`, `Flash`…) antes de crear uno nuevo. Un componente nuevo se documenta aquí.
+- Espaciado solo con `--space-*`; esquinas con `--radius-*`; bordes de 1 px; sin sombras salvo en capas flotantes.
+- Antes de publicar, la pantalla pasa la lista de control de la sección 5 en PC (1440 px) y celular (390 px).
 
 ---
 
