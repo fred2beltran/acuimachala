@@ -1,3 +1,4 @@
+import { fmtDate } from "@/lib/format";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { notFound } from "next/navigation";
@@ -38,8 +39,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
             {rows.map((r) => (
               <tr key={r.id}>
                 <td>{r.name}</td><td>{r.admin_email ?? ""}</td><td>{r.plan}</td>
-                <td className={r.plan_expires_at && r.plan_expires_at < now ? "error" : ""}>{r.plan_expires_at ?? "—"}</td>
-                <td>{r.pond_count}</td><td>{r.member_count}</td><td>{new Date(r.created_at).toLocaleDateString("es-EC")}</td>
+                <td className={r.plan_expires_at && r.plan_expires_at < now ? "error" : ""}>{fmtDate(r.plan_expires_at)}</td>
+                <td>{r.pond_count}</td><td>{r.member_count}</td><td>{fmtDate(r.created_at)}</td>
               </tr>
             ))}
           </tbody>

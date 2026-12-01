@@ -1,3 +1,4 @@
+import { fmtDate } from "@/lib/format";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { redirect } from "next/navigation";
@@ -69,7 +70,7 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
                   <tr key={i.id}>
                     <td>{i.email}</td>
                     <td>{ROLES[i.role] ?? i.role}</td>
-                    <td>{new Date(i.created_at).toLocaleDateString("es-EC")}</td>
+                    <td>{fmtDate(i.created_at)}</td>
                     <td><form action={cancelInvitation.bind(null, i.id)}><SubmitButton className="secondary" pending="Cancelando…" confirm={`¿Cancelar la invitación a ${i.email}?`}>Cancelar</SubmitButton></form></td>
                   </tr>
                 ))}

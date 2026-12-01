@@ -1,3 +1,4 @@
+import { fmtDate } from "@/lib/format";
 import Link from "next/link";
 import { APP_NAME } from "@/lib/brand";
 import { planStatus, requireCompany } from "@/lib/data";
@@ -32,7 +33,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       />
       <main>
         {isAdmin && status.expired && (
-          <p className="alert">Tu plan venció el {membership.companies.plan_expires_at}. Mientras tanto rigen los límites del plan gratis. <Link href="/plan">Renovar</Link></p>
+          <p className="alert">Tu plan venció el {fmtDate(membership.companies.plan_expires_at)}. Mientras tanto rigen los límites del plan gratis. <Link href="/plan">Renovar</Link></p>
         )}
         {isAdmin && !status.expired && status.daysLeft != null && status.daysLeft <= 7 && (
           <p className="alert">Tu plan vence en {status.daysLeft} días. <Link href="/plan">Renovar</Link></p>
