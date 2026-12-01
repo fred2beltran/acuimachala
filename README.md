@@ -51,5 +51,5 @@ un análisis del sector camaronero ecuatoriano: ver [docs/simulacion-sector-cama
 - ~~Invitar usuarios desde la app~~ (hecho: pantalla Equipo, migración 0003).
 - ~~Guardado sin conexión en el celular~~ (hecho: pantalla Campo).
 - Cobro de suscripciones: hecho con transferencia manual (migración 0004, pantallas Mi plan y Administración). Pasarela automática pendiente.
-- Exportar a Excel/PDF. (Gráficos de tendencia y rangos de alerta por empresa: hechos, migración 0005.)
+- ~~Exportar a Excel/PDF~~ (hecho: Excel por ciclo y de todos los ciclos; reporte imprimible para guardar como PDF). (Gráficos de tendencia y rangos de alerta por empresa: hechos, migración 0005.)
 

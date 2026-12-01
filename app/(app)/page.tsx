@@ -6,7 +6,7 @@ import { rangesOf } from "@/lib/series";
 export default async function Dashboard() {
   const { supabase, membership } = await requireCompany();
   const ranges = rangesOf(membership.companies);
-  const { data: open } = await supabase.from("cycles").select("id, ponds(name)").is("closed_at", null).order("stocking_date");
+  const { data: open } = await supabase.from("cycles").select("id, ponds(name)").eq("company_id", membership.company_id).is("closed_at", null).order("stocking_date");
   const cycles = await Promise.all(
     (open ?? []).map(async (c) => {
       const loaded = await loadCycleData(supabase, c.id);
@@ -22,6 +22,7 @@ export default async function Dashboard() {
   return (
     <>
       <h1>Dashboard</h1>
+      <p className="export-links"><a href="/exportar">Descargar Excel de todos los ciclos</a></p>
       <div className="grid">
         <div className="kpi"><span>Ciclos activos</span><b>{rows.length}</b></div>
         <div className="kpi"><span>Hectáreas en producción</span><b>{fmt(totals.ha, 1)}</b></div>

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { computeCycleKpis, waterAlerts } from "@/lib/kpis";
 import { fmt, loadCycleData, requireCompany, today } from "@/lib/data";
@@ -29,6 +30,10 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
         {raw.cycle.ponds.name} · sembrado {raw.cycle.stocking_date}
         {!open && <span className="muted"> · cerrado {raw.cycle.closed_at}</span>}
       </h1>
+      <p className="export-links">
+        <a href={`/ciclos/${id}/excel`}>Descargar Excel</a>
+        <Link href={`/ciclos/${id}/reporte`}>Reporte para imprimir o PDF</Link>
+      </p>
       {error && <p className="error">{error}</p>}
       {alerts.map((a) => <p key={a.field} className="alert">{a.message}</p>)}
 
