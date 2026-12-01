@@ -1,10 +1,9 @@
 "use client";
-import Image from "next/image";
 import Link from "next/link";
-import logo from "@/assets/zoraaqua-logo.png";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { load, QUEUE_EVENT, QUEUE_KEY } from "@/lib/offline-queue";
+import { BrandLogo } from "./BrandLogo";
 import { IconAdmin, IconField, IconHome, IconMore, IconPlan, IconPonds, IconSettings, IconTeam } from "./icons";
 
 type Props = {
@@ -67,8 +66,7 @@ export function AppNav({ appName, company, isAdmin, isOwner, signOut }: Props) {
     <>
       <header className="top">
         <Link href="/" className="brand" title="Ir al inicio">
-          {/* Logo con eslogan (fondo transparente). Sin optimizar: se sirve desde /_next/static y queda guardado para usar sin señal. */}
-          <Image src={logo} alt={`${appName}: control total, dentro y fuera de la piscina`} className="brand-logo" priority unoptimized sizes="200px" />
+          <BrandLogo size="md" />
         </Link>
         <div className="company">{company}</div>
         <nav className="nav-desktop" aria-label="Menú principal">

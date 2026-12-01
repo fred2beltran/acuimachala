@@ -187,7 +187,7 @@ details > form, details > .flash { margin-top: 8px; }
 .auth { min-height: 100vh; display: grid; grid-template-columns: 1fr; }
 .auth-brand { background: var(--brand-ink); color: #fff; padding: 28px 20px; }
 .auth-logo { display: inline-flex; align-items: center; gap: 10px; font-size: 1.4rem; font-weight: 700; }
-.auth-tagline { font-size: 1.25rem; font-weight: 600; line-height: 1.35; margin: 16px 0 0; max-width: 30ch; }
+.auth-tagline { font-family: var(--font-display); font-size: 1.25rem; font-weight: 700; letter-spacing: -.015em; line-height: 1.35; margin: 16px 0 0; max-width: 30ch; }
 .auth-points { list-style: none; padding: 0; margin: 20px 0 0; display: none; gap: 14px; }
 .auth-points li { display: flex; gap: 12px; align-items: flex-start; color: rgba(255,255,255,.86); }
 .auth-points svg { flex: 0 0 auto; margin-top: 2px; }
@@ -559,20 +559,38 @@ header.top .badge { box-shadow: 0 0 0 2px var(--brand-ink); }
 .tile-alerts.has-critical { border-color: #fecaca; }
 header.top .logo-mark rect, .auth-brand .logo-mark rect, .lp-final .logo-mark rect { fill: rgba(255, 255, 255, .1); }
 
-/* ---------- Logo propio en la cabecera ---------- */
-header.top .brand { flex: 0 0 auto; padding: 6px 0; border-radius: var(--radius-sm); }
-header.top .brand-logo { display: block; width: 200px; max-width: 100%; height: auto; }
-@media (max-width: 1100px) { header.top .brand-logo { width: 150px; } }
-@media (max-width: 767px) { header.top .brand-logo { width: 112px; } header.top .brand { padding: 4px 0; } }
-/* Con el logo grande la cabecera mide ~175 px: deja de ser fija para no tapar contenido al desplazarse. */
-header.top { position: static; }
+/* ---------- Logo (components/BrandLogo.tsx) ----------
+   Composición asimétrica: el camarón a la izquierda; nombre y eslogan alineados a su
+   izquierda, con la misma altura total que el camarón. Nombre en --font-display 800,
+   eslogan en --font-sans 600 en versalitas. Tamaños fijos por variante: no se escala a mano. */
+.brand-lockup { display: inline-flex; align-items: center; gap: var(--lockup-gap); line-height: 1; font-family: var(--font-display); }
+.brand-lockup .brand-mark { display: block; width: auto; height: var(--lockup-mark); flex: 0 0 auto; }
+.brand-lockup .brand-words { display: flex; flex-direction: column; align-items: flex-start; gap: var(--lockup-words-gap); }
+.brand-lockup .brand-name { font-weight: 800; font-size: var(--lockup-name); letter-spacing: -.03em; line-height: 1; white-space: nowrap; }
+.brand-lockup .brand-slogan { display: block; font-family: var(--font-sans); font-weight: 600; font-size: var(--lockup-slogan); line-height: 1.3; letter-spacing: .08em; text-transform: uppercase; }
+.brand-lockup .brand-slogan > span { display: block; }
+.brand-lockup-dark .brand-name { color: #fff; }
+.brand-lockup-dark .brand-name-accent { color: var(--brand-accent); }
+.brand-lockup-dark .brand-slogan { color: rgba(255, 255, 255, .72); }
+.brand-lockup-light .brand-name { color: var(--brand-ink); }
+.brand-lockup-light .brand-name-accent { color: var(--brand-accent-text); }
+.brand-lockup-light .brand-slogan { color: var(--muted); }
+.brand-lockup-sm { --lockup-mark: 32px; --lockup-gap: 8px; --lockup-name: 1.125rem; --lockup-slogan: .625rem; --lockup-words-gap: 3px; }
+.brand-lockup-md { --lockup-mark: 48px; --lockup-gap: 10px; --lockup-name: 1.375rem; --lockup-slogan: .625rem; --lockup-words-gap: 4px; }
+.brand-lockup-lg { --lockup-mark: 88px; --lockup-gap: 16px; --lockup-name: 2.5rem; --lockup-slogan: .75rem; --lockup-words-gap: 8px; }
+@media (max-width: 767px) {
+  /* En el celular la cabecera solo lleva camarón y nombre: el eslogan bajaría de 10 px. */
+  .brand-lockup-md { --lockup-mark: 36px; --lockup-gap: 8px; --lockup-name: 1.125rem; }
+  .brand-lockup-md .brand-slogan { display: none; }
+  .brand-lockup-lg { --lockup-mark: 64px; --lockup-gap: 12px; --lockup-name: 1.875rem; --lockup-slogan: .6875rem; --lockup-words-gap: 6px; }
+}
+header.top .brand, .lp-brand, .auth-logo-link { flex: 0 0 auto; display: inline-flex; padding: 4px 0; border-radius: var(--radius-sm); text-decoration: none; }
+.lp-footer .brand-lockup span { display: block; gap: 0; }
+.lp-footer .brand-lockup .brand-name-accent { display: inline; }
 
-/* Logo propio en la página pública y en el ingreso (fondo azul marino, como la cabecera de la app). */
-.lp-top { background: var(--brand-ink); border-bottom-color: transparent; backdrop-filter: none; padding-block: 6px; }
-.lp-brand { padding: 4px 0; border-radius: var(--radius-sm); }
-.lp-logo { display: block; width: 170px; max-width: 100%; height: auto; }
+/* Página pública con la cabecera azul marino, igual que la app. */
+.lp-top { background: var(--brand-ink); border-bottom-color: transparent; backdrop-filter: none; }
 .lp-top nav a, .lp-login { color: rgba(255,255,255,.86); }
 .lp-top nav a:hover, .lp-login:hover { color: #fff; }
-.auth-logo-img { display: inline-block; border-radius: var(--radius-sm); }
-.auth-logo-img img { display: block; width: 240px; max-width: 100%; height: auto; }
-@media (max-width: 767px) { .lp-logo { width: 110px; } .auth-logo-img img { width: 170px; } }
+.lp-top :focus-visible { outline-color: #fff; }
+.auth-brand .auth-logo-link { margin-bottom: 8px; }
