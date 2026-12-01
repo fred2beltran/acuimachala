@@ -3,6 +3,7 @@ import { Drawer } from "@/components/Drawer";
 import { Flash } from "@/components/Flash";
 import { Sparkline } from "@/components/Sparkline";
 import { IconField } from "@/components/icons";
+import { Delta, Metric } from "@/components/Metric";
 import { fmt } from "@/lib/data";
 import { farmTotals, feedByDay, pctChange } from "@/lib/dashboard";
 import { fmtDate, fmtDateTime } from "@/lib/format";
@@ -72,7 +73,7 @@ export function DashboardView({ company, day, rows, ranges, isAdmin, ok, estado,
         </div>
         <div className="page-actions">
           <a href="/exportar" className="btn btn-ghost btn-sm">Exportar Excel</a>
-          <Link href="/campo" prefetch={false} className="btn btn-sm"><IconField size={18} />Registrar<span className="hide-sm">&nbsp;en campo</span></Link>
+          <Link href="/campo" prefetch={false} className="btn btn-sm"><IconField size={18} /><span>Registrar<span className="hide-sm"> en campo</span></span></Link>
         </div>
       </header>
       <Flash ok={ok} />
@@ -254,20 +255,3 @@ export function DashboardView({ company, day, rows, ranges, isAdmin, ok, estado,
   );
 }
 
-function Metric({ label, value, bad = false }: { label: string; value: string; bad?: boolean }) {
-  return (
-    <div className={`metric${bad ? " is-bad" : ""}`}>
-      <dt>{label}</dt>
-      <dd>{value}{bad && <span className="sr-only"> (fuera de rango)</span>}</dd>
-    </div>
-  );
-}
-
-function Delta({ value }: { value: number }) {
-  const up = value >= 0;
-  return (
-    <span className={`delta ${up ? "up" : "down"}`}>
-      <span aria-hidden="true">{up ? "▲" : "▼"}</span> {up ? "+" : "−"}{fmt(Math.abs(value), 0)} %
-    </span>
-  );
-}
