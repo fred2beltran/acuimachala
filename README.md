@@ -19,7 +19,7 @@ Pila: Next.js 15 (App Router) + Supabase (Postgres, Auth, seguridad por fila).
 - `npm test`: cálculo de indicadores.
 - `npm run test:db`: crea un Postgres local temporal, aplica la migración y comprueba
   que una empresa no ve ni escribe datos de otra, que el personal de campo no crea
-  piscinas y que el plan gratis se limita a 3 piscinas. Necesita Postgres instalado.
+  piscinas y que se respeta el límite de piscinas de cada camaronera. Necesita Postgres instalado.
 
 ## Datos de simulación (demo)
 
@@ -50,6 +50,6 @@ un análisis del sector camaronero ecuatoriano: ver [docs/simulacion-sector-cama
 
 - ~~Invitar usuarios desde la app~~ (hecho: pantalla Equipo, migración 0003).
 - ~~Guardado sin conexión en el celular~~ (hecho: pantalla Campo).
-- Sin cobro ni planes en la interfaz: el sistema es de uso interno e integrable (ERP). Las tablas de la migración 0004 siguen en la base, sin pantallas.
+- Sin cobro ni planes en la interfaz: el sistema es de uso interno e integrable (ERP). Las tablas de la migración 0004 siguen en la base, sin pantallas; la 0006 sube el límite a 1000 piscinas y quita los vencimientos.
 - ~~Exportar a Excel/PDF~~ (hecho: Excel por ciclo y de todos los ciclos; reporte imprimible para guardar como PDF). (Gráficos de tendencia y rangos de alerta por empresa: hechos, migración 0005.)
 
