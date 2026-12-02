@@ -1,4 +1,4 @@
-# ZoraAqua · Sistema de diseño
+# Acuimachala · Sistema de diseño
 
 **Dirección:** *Industrial Precision Minimalism*. Es un SaaS B2B para camaroneras con dos tipos de usuario:
 

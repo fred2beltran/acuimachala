@@ -1,4 +1,4 @@
-# ZoraAqua
+# Acuimachala
 
 SaaS de gestión para camaroneras (Next.js 15 App Router, React 19, Supabase, Vercel). La interfaz y los textos van en español de Ecuador.
 

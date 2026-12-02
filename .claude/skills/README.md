@@ -13,7 +13,7 @@ Las herramientas en Python (contrast.py, parity.py, imgdiff.py, reviews.py,
 sweep.py, listing.py) solo usan la librería estándar (Python 3.8+): no acceden a
 la red ni ejecutan comandos externos. Los tests del paquete original no se copiaron.
 
-Uso en ZoraAqua: como método de referencia (funciones, flujos, pruebas, marca).
+Uso en Acuimachala: como método de referencia (funciones, flujos, pruebas, marca).
 Se reconstruyen funciones propias, nunca código, textos ni marca de terceros.
 
 ## UI/UX Pro Max
@@ -28,5 +28,5 @@ Queda disponible como `/ui-ux-pro-max`. Su buscador (`scripts/search.py`) usa so
 la librería estándar de Python 3: lee los CSV locales de `data/`, no accede a la red
 ni ejecuta comandos externos; solo escribe archivos si se usa `--persist`.
 
-Uso en ZoraAqua: revisar diseño, accesibilidad y UX de las pantallas.
+Uso en Acuimachala: revisar diseño, accesibilidad y UX de las pantallas.
 Ejemplo: `python3 .claude/skills/ui-ux-pro-max/scripts/search.py "form error mobile" --domain ux`

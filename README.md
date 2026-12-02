@@ -1,4 +1,4 @@
-# ZoraAqua
+# Acuimachala
 
 Software web por suscripción para camaroneras: piscinas, siembras, registro diario
 (alimento, calidad de agua, muestreos), cosechas, gastos e indicadores
@@ -40,7 +40,7 @@ un análisis del sector camaronero ecuatoriano: ver [docs/simulacion-sector-cama
 
 ## Registro sin señal (pantalla Campo)
 
-- Abrir ZoraAqua una vez con señal y entrar a **Campo**: el teléfono guarda esa pantalla (service worker `public/sw.js`) y la lista de piscinas con ciclo abierto.
+- Abrir Acuimachala una vez con señal y entrar a **Campo**: el teléfono guarda esa pantalla (service worker `public/sw.js`) y la lista de piscinas con ciclo abierto.
 - Sin señal, la app abre en Campo. Alimentación, calidad de agua y muestreos quedan en el teléfono (`lib/offline-queue.ts`) y se envían solos cuando vuelve la conexión, o con "Enviar ahora".
 - Cada registro lleva su propio id: si un envío se corta a medias y se repite, no se duplica.
 - Si la base rechaza un registro (por ejemplo, el ciclo se cerró), queda en la lista con el motivo para revisarlo o borrarlo.
