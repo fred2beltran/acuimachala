@@ -1,7 +1,7 @@
 // Service worker de Acuimachala: permite abrir "Registro de campo" sin señal.
 // Solo guarda esa pantalla y los archivos estáticos de la app; los datos viajan
 // directo a Supabase y nunca se guardan aquí.
-const CACHE = "zora-campo-v7";
+const CACHE = "zora-campo-v9";
 const CAMPO = "/campo";
 
 async function cacheCampo() {

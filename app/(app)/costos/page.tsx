@@ -1,0 +1,295 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { Drawer } from "@/components/Drawer";
+import { Flash } from "@/components/Flash";
+import { SubmitButton } from "@/components/SubmitButton";
+import { fmt, requireCompany, today } from "@/lib/data";
+import { fmtDate } from "@/lib/format";
+import { KIND_LABEL, SOURCE_LABEL, parsePeriod, periodEnd, periodLabel, postableCenters, rollupTree, type CenterKind } from "@/lib/costos";
+import { costsReady, loadCenters, loadElements, loadSums, periodStatus } from "@/lib/costos-data";
+import { addMovement, createCenter, deleteCenter, deleteMovement, saveLevels, updateCenter } from "./actions";
+import { CostosHead, MissingMigration } from "./CostosHead";
+
+export const metadata: Metadata = { title: "Costos" };
+
+type Search = { periodo?: string; ok?: string; error?: string; nuevo?: string; editar?: string };
+const NEW_KINDS: CenterKind[] = ["agrupador", "servicio", "comun", "administrativo", "productivo"];
+const SHARED: CenterKind[] = ["servicio", "comun", "administrativo"];
+
+export default async function CostosPage({ searchParams }: { searchParams: Promise<Search> }) {
+  const sp = await searchParams;
+  const { supabase: db, membership } = await requireCompany();
+  if (membership.role !== "admin") redirect("/");
+  const day = today();
+  const period = parsePeriod(sp.periodo, day);
+  if (!(await costsReady(db))) return <><h1>Costos</h1><MissingMigration /></>;
+  const cid = membership.company_id;
+
+  const [centers, sums, elements, status, levels, movements] = await Promise.all([
+    loadCenters(db, cid),
+    loadSums(db, cid, period),
+    loadElements(db, cid),
+    periodStatus(db, cid, period),
+    db.from("cost_center_levels").select("depth, name").eq("company_id", cid).order("depth"),
+    db.from("cost_movements")
+      .select("id, date, qty, unit, amount, source_type, document_ref, note, cost_centers(path, name), cost_elements(name)")
+      .eq("company_id", cid).eq("period", period)
+      .order("date", { ascending: false }).order("created_at", { ascending: false }).limit(100),
+  ]);
+  const rows = rollupTree(centers, sums);
+  const root = rows.find((r) => r.center.parent_id == null);
+  const pending = rows.filter((r) => SHARED.includes(r.center.kind)).reduce((a, r) => a + r.own.period, 0);
+  const postable = postableCenters(rows);
+  const levelName = new Map((levels.data ?? []).map((l) => [l.depth, l.name]));
+  const maxDepth = Math.max(0, ...centers.map((c) => c.depth));
+  const editing = sp.editar ? centers.find((c) => c.id === sp.editar) : undefined;
+  const qp = `periodo=${period.slice(0, 7)}`;
+  const here = `/costos?${qp}`;
+  const open = status === "abierto";
+  const movs = (movements.data ?? []) as unknown as Array<{
+    id: string; date: string; qty: number | null; unit: string | null; amount: number; source_type: string;
+    document_ref: string | null; note: string | null; cost_centers: { path: string; name: string } | null; cost_elements: { name: string } | null;
+  }>;
+
+  return (
+    <>
+      <CostosHead active="/costos" title="Costos" sub={`${membership.companies.name} · costo por centro y por corrida`} period={period} status={status} today={day} />
+      {!sp.nuevo && !sp.editar && <Flash ok={sp.ok} error={sp.error} />}
+
+      <section className="bento" aria-label="Resumen del período">
+        <div className="tile tile-wide">
+          <p className="tile-label">Costo de {periodLabel(period)}</p>
+          <p className="tile-value"><span className="unit unit-pre">USD</span>{fmt(root?.rolled.period, 2)}</p>
+          <p className="tile-foot">Toda la empresa, sin IVA recuperable</p>
+        </div>
+        <div className="tile tile-wide">
+          <p className="tile-label">Acumulado al cierre del mes</p>
+          <p className="tile-value"><span className="unit unit-pre">USD</span>{fmt(root?.rolled.total, 2)}</p>
+          <p className="tile-foot">Desde el primer registro</p>
+        </div>
+        <div className="tile tile-wide">
+          <p className="tile-label">Por repartir</p>
+          <p className="tile-value"><span className="unit unit-pre">USD</span>{fmt(pending, 2)}</p>
+          <p className="tile-foot">
+            {Math.abs(pending) < 0.005 ? "Los centros de servicio quedaron en cero" : <Link href={`/costos/prorrateo?${qp}`}>Correr el prorrateo del mes</Link>}
+          </p>
+        </div>
+      </section>
+
+      <section className="panel" aria-labelledby="arbol">
+        <header className="panel-head">
+          <h2 id="arbol">Centros de costos</h2>
+          <span className="count">{centers.length}</span>
+          <div className="page-actions panel-meta">
+            {open && <Link href={`${here}&nuevo=costo`} scroll={false} className="btn btn-ghost btn-sm">Registrar costo</Link>}
+            <Link href={`${here}&nuevo=centro`} scroll={false} className="btn btn-sm">Nuevo centro</Link>
+          </div>
+        </header>
+        <p className="panel-note">
+          Cada piscina y cada corrida tienen su centro automático. Agrega granjas, sectores o centros de servicio (bombeo, bodega, guardianía) y mueve las piscinas debajo. Los costos se registran en los centros sin hijos; los de arriba solo suman.
+        </p>
+        <div className="table-wrap">
+          <table className="data cost-tree">
+            <thead>
+              <tr>
+                <th scope="col">Centro</th>
+                <th scope="col" className="hide-sm">Tipo</th>
+                <th scope="col" className="hide-sm">Código ERP</th>
+                <th scope="col" className="num">{periodLabel(period)}</th>
+                <th scope="col" className="num">Acumulado</th>
+                <th scope="col"><span className="sr-only">Acciones</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.center.id} className={r.leaf ? undefined : "is-group"}>
+                  <th scope="row" className="tree-name" style={{ "--depth": r.center.depth } as React.CSSProperties}>
+                    {r.center.name}
+                    <span className="cell-sub">{r.center.path}{levelName.get(r.center.depth) ? ` · ${levelName.get(r.center.depth)}` : ""}</span>
+                  </th>
+                  <td className="hide-sm">{KIND_LABEL[r.center.kind]}</td>
+                  <td className="hide-sm">{r.center.erp_code ?? <span className="muted">—</span>}</td>
+                  <td className="num">{fmt(r.rolled.period, 2)}</td>
+                  <td className="num">{fmt(r.rolled.total, 2)}</td>
+                  <td className="row-actions">
+                    <Link href={`${here}&editar=${r.center.id}`} scroll={false} className="btn btn-ghost btn-sm" aria-label={`Editar ${r.center.name}`}>Editar</Link>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="panel-foot">Montos en USD. El acumulado de una corrida es su costo de producción (activo biológico al costo).</p>
+      </section>
+
+      <section className="panel" aria-labelledby="libro">
+        <header className="panel-head">
+          <h2 id="libro">Libro de costos de {periodLabel(period)}</h2>
+          <span className="count">{movs.length === 100 ? "100+" : movs.length}</span>
+        </header>
+        {movs.length === 0 ? (
+          <p className="panel-note">Sin costos en este período. La alimentación, la siembra y los gastos del ciclo aparecen aquí solos.</p>
+        ) : (
+          <div className="table-wrap">
+            <table className="data">
+              <thead>
+                <tr>
+                  <th scope="col">Fecha</th>
+                  <th scope="col">Centro</th>
+                  <th scope="col">Elemento</th>
+                  <th scope="col" className="num hide-sm">Cantidad</th>
+                  <th scope="col" className="num">USD</th>
+                  <th scope="col" className="hide-sm">Origen</th>
+                  <th scope="col"><span className="sr-only">Acciones</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {movs.map((m) => (
+                  <tr key={m.id}>
+                    <td>{fmtDate(m.date, { year: false })}</td>
+                    <td>{m.cost_centers?.name}<span className="cell-sub">{m.cost_centers?.path}</span></td>
+                    <td>{m.cost_elements?.name}</td>
+                    <td className="num hide-sm">{m.qty == null ? "—" : `${fmt(Number(m.qty), 2)} ${m.unit ?? ""}`}</td>
+                    <td className="num">{fmt(Number(m.amount), 2)}</td>
+                    <td className="hide-sm">{SOURCE_LABEL[m.source_type] ?? m.source_type}{m.document_ref ? <span className="cell-sub">{m.document_ref}</span> : null}</td>
+                    <td className="row-actions">
+                      {m.source_type === "manual" && open && (
+                        <form action={deleteMovement}>
+                          <input type="hidden" name="id" value={m.id} />
+                          <input type="hidden" name="volver" value={here} />
+                          <SubmitButton className="danger-ghost small" pending="Quitando…" confirm="¿Quitar este costo del libro?">Quitar</SubmitButton>
+                        </form>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p className="panel-foot">
+          {open
+            ? "Para corregir alimentación, siembra o gastos, edítalos en su ciclo: el libro se actualiza solo."
+            : "Período cerrado: no se edita. Corrige con un registro en un período abierto."}
+        </p>
+      </section>
+
+      <form action={saveLevels} className="panel" aria-labelledby="niveles">
+        <header className="panel-head"><h2 id="niveles">Niveles del árbol</h2></header>
+        <p className="panel-note">Nombre de cada nivel, de la raíz hacia abajo (por ejemplo Empresa, Granja, Sector, Piscina, Corrida). Es solo una etiqueta: el árbol admite la profundidad que necesites.</p>
+        <div className="panel-body form-grid">
+          {Array.from({ length: maxDepth + 2 }, (_, d) => (
+            <label key={d}>Nivel {d}<input name={`nivel_${d}`} defaultValue={levelName.get(d) ?? ""} placeholder={d === maxDepth + 1 ? "Opcional" : undefined} /></label>
+          ))}
+        </div>
+        <div className="panel-actions"><SubmitButton>Guardar niveles</SubmitButton></div>
+      </form>
+
+      {sp.nuevo === "centro" && (
+        <Drawer title="Nuevo centro de costos" closeHref={here}>
+          <Flash ok={undefined} error={sp.error} />
+          <form action={createCenter} className="form-stack">
+            <input type="hidden" name="volver" value={`${here}&nuevo=centro`} />
+            <label>Dentro de
+              <select name="parent_id" required defaultValue={root?.center.id}>
+                {rows.map((r) => <option key={r.center.id} value={r.center.id}>{"· ".repeat(r.center.depth)}{r.center.name} ({r.center.path})</option>)}
+              </select>
+            </label>
+            <div className="form-row">
+              <label>Código<input name="code" required pattern="[A-Za-z0-9_\-]{1,30}" placeholder="G1, S2, BOMBEO" autoComplete="off" /></label>
+              <label>Tipo
+                <select name="kind" defaultValue="agrupador">
+                  {NEW_KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+                </select>
+              </label>
+            </div>
+            <label>Nombre<input name="name" required placeholder="Granja Puerto Bolívar, Estación de bombeo…" /></label>
+            <div className="form-row">
+              <label>Hectáreas<input name="hectares" type="number" inputMode="decimal" step="0.01" min="0.01" /></label>
+              <label>Código en el ERP<input name="erp_code" autoComplete="off" /></label>
+            </div>
+            <p className="muted small-note">Agrupador: solo suma a sus hijos (granja, sector). Servicio y común: reciben costos compartidos que luego se prorratean a las corridas. Administrativo: gerencia u oficina.</p>
+            <SubmitButton>Crear centro</SubmitButton>
+          </form>
+        </Drawer>
+      )}
+
+      {sp.nuevo === "costo" && (
+        <Drawer title="Registrar costo" closeHref={here}>
+          <Flash ok={undefined} error={sp.error} />
+          <form action={addMovement} className="form-stack">
+            <input type="hidden" name="volver" value={`${here}&nuevo=costo`} />
+            <label>Centro de costo
+              <select name="cost_center_id" required>
+                {postable.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.path})</option>)}
+              </select>
+            </label>
+            <label>Elemento de costo
+              <select name="cost_element_id" required>
+                {elements.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+              </select>
+            </label>
+            <div className="form-row">
+              <label>Fecha<input name="date" type="date" required defaultValue={day.slice(0, 7) === period.slice(0, 7) ? day : periodEnd(period)} /></label>
+              <label>Monto sin IVA (USD)<input name="amount" type="number" inputMode="decimal" step="0.01" required /></label>
+            </div>
+            <div className="form-row">
+              <label>Cantidad<input name="qty" type="number" inputMode="decimal" step="0.001" /></label>
+              <label>Unidad<input name="unit" placeholder="gal, kWh, jornal" /></label>
+            </div>
+            <div className="form-row">
+              <label>Factura o comprobante<input name="document_ref" /></label>
+              <label>Nota<input name="note" /></label>
+            </div>
+            <p className="muted small-note">Registra aquí lo que no viene de un ciclo: combustible de bombeo, nómina de campo, depreciación, preparación de piscinas. Un monto negativo es una devolución o corrección.</p>
+            <SubmitButton>Registrar</SubmitButton>
+          </form>
+        </Drawer>
+      )}
+
+      {editing && (
+        <Drawer title={`Editar ${editing.name}`} closeHref={here}>
+          <Flash ok={undefined} error={sp.error} />
+          <form action={updateCenter} className="form-stack">
+            <input type="hidden" name="id" value={editing.id} />
+            <input type="hidden" name="volver" value={`${here}&editar=${editing.id}`} />
+            {editing.parent_id && (
+              <label>Dentro de
+                <select name="parent_id" defaultValue={editing.parent_id}>
+                  {rows
+                    .filter((r) => r.center.path !== editing.path && !r.center.path.startsWith(editing.path + "."))
+                    .map((r) => <option key={r.center.id} value={r.center.id}>{"· ".repeat(r.center.depth)}{r.center.name} ({r.center.path})</option>)}
+                </select>
+              </label>
+            )}
+            <div className="form-row">
+              <label>Código<input name="code" defaultValue={editing.code} required pattern="[A-Za-z0-9_\-]{1,30}" autoComplete="off" /></label>
+              {editing.pond_id || editing.cycle_id || !editing.parent_id ? (
+                <label>Tipo<input value={KIND_LABEL[editing.kind]} readOnly /></label>
+              ) : (
+                <label>Tipo
+                  <select name="kind" defaultValue={editing.kind}>
+                    {NEW_KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+                  </select>
+                </label>
+              )}
+            </div>
+            <label>Nombre<input name="name" defaultValue={editing.name} required /></label>
+            <div className="form-row">
+              <label>Hectáreas<input name="hectares" type="number" inputMode="decimal" step="0.01" min="0.01" defaultValue={editing.hectares == null ? "" : String(editing.hectares)} /></label>
+              <label>Código en el ERP<input name="erp_code" defaultValue={editing.erp_code ?? ""} autoComplete="off" /></label>
+            </div>
+            <SubmitButton>Guardar</SubmitButton>
+          </form>
+          {!editing.pond_id && !editing.cycle_id && editing.parent_id && (
+            <form action={deleteCenter} className="form-stack drawer-danger">
+              <input type="hidden" name="id" value={editing.id} />
+              <SubmitButton className="danger-ghost" pending="Eliminando…" confirm={`¿Eliminar el centro ${editing.name}? Solo se puede si no tiene costos ni centros hijos.`}>Eliminar centro</SubmitButton>
+            </form>
+          )}
+        </Drawer>
+      )}
+    </>
+  );
+}
