@@ -29,8 +29,8 @@ Estas reglas mantienen el orden en logo, tipografía, colores y diseño. Todo ca
 
 ### Logo
 - La marca se muestra **solo** con `components/BrandLogo.tsx`. No se usan imágenes del logo completo ni se arma el logo a mano.
-- Composición **asimétrica**: el camarón (`assets/zoraaqua-mark.png`) a la izquierda; a su derecha, alineados a la izquierda, el nombre y el eslogan. El bloque de texto queda centrado en la altura del camarón.
-- Nombre: "Zora" en blanco (o `--brand-ink` sobre claro) y "Aqua" en coral (`--brand-accent`, o `--brand-accent-text` sobre claro). Plus Jakarta Sans 800, −0,03em.
+- Composición **asimétrica**: el camarón (`assets/acuimachala-mark.png`) a la izquierda; a su derecha, alineados a la izquierda, el nombre y el eslogan. El bloque de texto queda centrado en la altura del camarón.
+- Nombre: "Acui" en blanco (o `--brand-ink` sobre claro) y "machala" en coral (`--brand-accent`, o `--brand-accent-text` sobre claro). Plus Jakarta Sans 800, −0,03em.
 - Eslogan: "Control total, dentro y fuera de la piscina" (`APP_SLOGAN` en `lib/brand.ts`), en **texto**, Inter 600, mayúsculas, +0,08em, en dos líneas cortadas en la coma. Nunca dentro de una imagen.
 - Tamaños fijos por variante: `lg` (ingreso), `md` (cabeceras), `sm` (pie y pantallas sueltas). No se escala con `width` ni `transform`.
 - El eslogan solo aparece donde se lee a 10 px o más. En la cabecera del celular se muestran solo camarón y nombre.

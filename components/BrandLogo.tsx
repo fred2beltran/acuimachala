@@ -1,5 +1,5 @@
 import Image from "next/image";
-import mark from "@/assets/zoraaqua-mark.png";
+import mark from "@/assets/acuimachala-mark.png";
 import { APP_SLOGAN } from "@/lib/brand";
 
 type Props = {
@@ -24,7 +24,7 @@ export function BrandLogo({ size = "md", tone = "dark", slogan = true, className
       {/* Sin optimizar: se sirve desde /_next/static y queda guardado para usar sin señal. */}
       <Image src={mark} alt="" className="brand-mark" priority unoptimized />
       <span className="brand-words">
-        <span className="brand-name">Zora<span className="brand-name-accent">Aqua</span></span>
+        <span className="brand-name">Acui<span className="brand-name-accent">machala</span></span>
         {slogan && (
           <span className="brand-slogan">
             <span>{first}</span> <span>{second}</span>
