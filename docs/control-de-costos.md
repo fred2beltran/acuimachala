@@ -7,6 +7,8 @@ Implementa la propuesta de control de costos (https://claude.ai/artifact/1uyBHTg
 1. Ejecuta `supabase/migrations/0007_costos.sql` en el editor SQL de Supabase. No borra datos: crea las tablas, arma el árbol con las piscinas y ciclos que ya existen y copia al libro la alimentación, los gastos y el costo de larva registrados.
 2. En la app, como administrador, entra a **Costos**.
 
+3. Ejecuta también `supabase/migrations/0008_fases_codigos_erp.sql` (fases de la corrida y códigos del ERP).
+
 La pantalla de campo no cambia: alimentación, siembra y gastos del ciclo siguen igual y un trigger los copia al libro.
 
 ## Cómo funciona
@@ -17,6 +19,15 @@ La pantalla de campo no cambia: alimentación, siembra y gastos del ciclo siguen
 - **Preparación**: lo que se gasta en una piscina seca (secado, encalado, reparación) se acumula en su centro `PREP` y pasa a la corrida al sembrar.
 - **Prorrateo**: reglas con base hectáreas, hectáreas-día, kg de alimento, número de muestreos o porcentajes fijos. Corren en orden (método escalonado), elemento por elemento, hacia las corridas activas del mes. Volver a correrlo reemplaza el anterior; también se puede reversar.
 - **Cierre**: un mes cerrado no admite registros ni ediciones (ni en alimentación o gastos con esa fecha). Se reabre, salvo que ya esté contabilizado en el ERP.
+
+## Estructura de centros del ERP (0008)
+
+El ERP de la empresa usa `1` (camaroneras) > `1.12` (camaronera) > `1.12.001` (piscina) > `1.12.001.2601` (corrida 01-2026) > `.10` Preparación, `.20` Siembra, `.30` Engorde, `.40` Cosecha, `.50` Cierre de corrida, `.90` Ajustes autorizados; y `1.12.901` a `905` para administración, mantenimiento, bombeo y canales, laboratorio y calidad, y seguridad y servicios.
+
+- En **Costos → Estructura del ERP** se sube ese Excel: crea las camaroneras (agrupadores) y sus centros 9xx con su código, y las fases.
+- Con «Solo esta camaronera» (p. ej. `1.12`) la empresa de la app es esa camaronera y la raíz toma su código.
+- Cada piscina toma `camaronera.NNN` (número al final de su nombre) y cada corrida `piscina.AANN` (año y número de corrida de esa piscina en el año). No cambia un código ya puesto ni repite uno.
+- La corrida acumula el costo; cada movimiento lleva su **fase** (larva → 20, preparación traspasada → 10, el resto → 30, o la que se elija al registrar a mano) y el asiento usa `corrida.fase`.
 
 ## ERP (cualquiera)
 

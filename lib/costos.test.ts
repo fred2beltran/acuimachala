@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  accountFor, buildJournalLines, comparePaths, journalCsv, journalTotals, parsePeriod, periodEnd, periodLabel,
+  accountFor, buildJournalLines, centerCode, erpLabel, parseErpStructure, comparePaths, journalCsv, journalTotals, parsePeriod, periodEnd, periodLabel,
   postableCenters, recentPeriods, rollupTree, type Center, type Element, type Mapping, type Movement,
 } from "./costos";
 import { generateErpKey, hashErpKey, keyFromRequest } from "./erp-key";
@@ -101,7 +101,7 @@ describe("asientos para el ERP", () => {
 
   it("exporta CSV neutro con comillas cuando hace falta", () => {
     const csv = journalCsv([{ line_no: 1, date: "2026-09-30", account_code: "1.1", cost_center_code: "EMP.P1", debit: 10.5, credit: 0, description: 'Alimento, "lote"' }]);
-    expect(csv.startsWith("﻿linea,fecha,cuenta,centro_costo,debe,haber,glosa\r\n")).toBe(true);
+    expect(csv.startsWith("\uFEFFlinea,fecha,cuenta,centro_costo,debe,haber,glosa\r\n")).toBe(true);
     expect(csv).toContain('1,2026-09-30,1.1,EMP.P1,10.50,0.00,"Alimento, ""lote"""');
   });
 });
@@ -115,5 +115,50 @@ describe("clave de servicio del ERP", () => {
     expect(keyFromRequest(new Request("http://x", { headers: { authorization: `Bearer ${k.key}` } }))).toBe(k.key);
     expect(keyFromRequest(new Request("http://x", { headers: { "x-api-key": k.key } }))).toBe(k.key);
     expect(keyFromRequest(new Request("http://x", { headers: { authorization: "Bearer otra" } }))).toBeNull();
+  });
+});
+
+describe("estructura de centros del ERP", () => {
+  it("agrega la fase al código de la corrida", () => {
+    expect(centerCode({ erp_code: "1.12.001.2601", path: "EMP.P1.C202601", cycle_id: "y" }, "30")).toBe("1.12.001.2601.30");
+    expect(centerCode({ erp_code: null, path: "EMP.P1.C202601", cycle_id: "y" }, "30")).toBe("EMP.P1.C202601");
+    expect(centerCode({ erp_code: "1.12.903", path: "EMP.BOMBEO", cycle_id: null }, null)).toBe("1.12.903");
+  });
+
+  it("usa el código por fase en el asiento", () => {
+    const cs = [{ ...centers[3], erp_code: "1.12.010.2609" }];
+    const lines = buildJournalLines({
+      kind: "costos", period: "2026-09-01", centers: cs, elements, mappings,
+      movements: [
+        { id: "x", cost_center_id: "p10c", cost_element_id: "alim", date: "2026-09-02", amount: 10, source_type: "feeding", phase_code: "30" },
+        { id: "y", cost_center_id: "p10c", cost_element_id: "alim", date: "2026-09-02", amount: 5, source_type: "traspaso", phase_code: "10" },
+      ],
+    });
+    expect(lines.map((l) => l.cost_center_code)).toEqual(["1.12.010.2609.30", "1.12.010.2609.30"]);
+  });
+
+  it("lee el Excel de centros del ERP", () => {
+    expect(erpLabel("CAM 12. PISCINA 01. CIERRE DE CORRIDA")).toBe("Cierre de corrida");
+    const s = parseErpStructure([
+      ["Codigo", "Centro Costos"],
+      ["1", "CAMARONERAS"],
+      ["1.12", "CAMARONERA 12"],
+      ["1.12.001", "CAM 12. PISCINA 01"],
+      ["1.12.001.2601", "CAM 12. PISCINA 01. CORRIDA 01-2026"],
+      ["1.12.001.2601.10", "CAM 12. PISCINA 01. PREPARACION"],
+      ["1.12.001.2601.90", "CAM 12. PISCINA 01. AJUSTES AUTORIZADOS"],
+      ["1.12.901", "CAM 12. ADMINISTRACION"],
+      ["1.12.903", "CAM 12. BOMBEO Y CANALES"],
+      ["1.22.002", "CAM 22. PISCINA 02"],
+    ]);
+    expect(s.root).toBe("1");
+    expect(s.skipped).toBe(1);
+    expect(s.farms.map((f) => [f.code, f.name, f.ponds.length, f.services.length])).toEqual([["1.12", "Camaronera 12", 1, 2], ["1.22", "Camaronera 22", 1, 0]]);
+    expect(s.farms[0].services).toEqual([
+      { code: "1.12.901", name: "Administracion", kind: "administrativo" },
+      { code: "1.12.903", name: "Bombeo y canales", kind: "servicio" },
+    ]);
+    expect(s.farms[0].ponds[0]).toEqual({ code: "1.12.001", name: "Piscina 01", number: 1 });
+    expect(s.phases).toEqual([{ code: "10", name: "Preparacion" }, { code: "90", name: "Ajustes autorizados" }]);
   });
 });

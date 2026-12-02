@@ -7,8 +7,8 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { fmt, requireCompany, today } from "@/lib/data";
 import { fmtDate } from "@/lib/format";
 import { KIND_LABEL, SOURCE_LABEL, parsePeriod, periodEnd, periodLabel, postableCenters, rollupTree, type CenterKind } from "@/lib/costos";
-import { costsReady, loadCenters, loadElements, loadSums, periodStatus } from "@/lib/costos-data";
-import { addMovement, createCenter, deleteCenter, deleteMovement, saveLevels, updateCenter } from "./actions";
+import { costsReady, loadCenters, loadElements, loadPhases, loadSums, periodStatus } from "@/lib/costos-data";
+import { addMovement, createCenter, deleteCenter, deleteMovement, fillErpCodes, importErpStructure, saveLevels, updateCenter } from "./actions";
 import { CostosHead, MissingMigration } from "./CostosHead";
 
 export const metadata: Metadata = { title: "Costos" };
@@ -26,17 +26,20 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
   if (!(await costsReady(db))) return <><h1>Costos</h1><MissingMigration /></>;
   const cid = membership.company_id;
 
-  const [centers, sums, elements, status, levels, movements] = await Promise.all([
+  const [centers, sums, elements, status, levels, movements, phases] = await Promise.all([
     loadCenters(db, cid),
     loadSums(db, cid, period),
     loadElements(db, cid),
     periodStatus(db, cid, period),
     db.from("cost_center_levels").select("depth, name").eq("company_id", cid).order("depth"),
     db.from("cost_movements")
-      .select("id, date, qty, unit, amount, source_type, document_ref, note, cost_centers(path, name), cost_elements(name)")
+      .select("*, cost_centers(path, name), cost_elements(name)")
       .eq("company_id", cid).eq("period", period)
       .order("date", { ascending: false }).order("created_at", { ascending: false }).limit(100),
+    loadPhases(db, cid),
   ]);
+  const phaseName = new Map(phases.map((p) => [p.code, p.name]));
+  const withErp = centers.filter((c) => c.erp_code).length;
   const rows = rollupTree(centers, sums);
   const root = rows.find((r) => r.center.parent_id == null);
   const pending = rows.filter((r) => SHARED.includes(r.center.kind)).reduce((a, r) => a + r.own.period, 0);
@@ -49,7 +52,7 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
   const open = status === "abierto";
   const movs = (movements.data ?? []) as unknown as Array<{
     id: string; date: string; qty: number | null; unit: string | null; amount: number; source_type: string;
-    document_ref: string | null; note: string | null; cost_centers: { path: string; name: string } | null; cost_elements: { name: string } | null;
+    document_ref: string | null; note: string | null; phase_code?: string | null; cost_centers: { path: string; name: string } | null; cost_elements: { name: string } | null;
   }>;
 
   return (
@@ -149,7 +152,7 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
                   <tr key={m.id}>
                     <td>{fmtDate(m.date, { year: false })}</td>
                     <td>{m.cost_centers?.name}<span className="cell-sub">{m.cost_centers?.path}</span></td>
-                    <td>{m.cost_elements?.name}</td>
+                    <td>{m.cost_elements?.name}{m.phase_code ? <span className="cell-sub">Fase {phaseName.get(m.phase_code) ?? m.phase_code}</span> : null}</td>
                     <td className="num hide-sm">{m.qty == null ? "—" : `${fmt(Number(m.qty), 2)} ${m.unit ?? ""}`}</td>
                     <td className="num">{fmt(Number(m.amount), 2)}</td>
                     <td className="hide-sm">{SOURCE_LABEL[m.source_type] ?? m.source_type}{m.document_ref ? <span className="cell-sub">{m.document_ref}</span> : null}</td>
@@ -173,6 +176,24 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
             ? "Para corregir alimentación, siembra o gastos, edítalos en su ciclo: el libro se actualiza solo."
             : "Período cerrado: no se edita. Corrige con un registro en un período abierto."}
         </p>
+      </section>
+
+      <section className="panel" aria-labelledby="erp-estructura">
+        <header className="panel-head">
+          <h2 id="erp-estructura">Estructura del ERP</h2>
+          <span className="panel-meta">{withErp} de {centers.length} centros con código del ERP</span>
+        </header>
+        <p className="panel-note">
+          Sube el Excel de centros de costos del ERP (columnas Código y Centro de costos). Se crean las camaroneras y sus centros de administración y servicios (901 a 905) con su código, y las fases de la corrida (10 Preparación … 90 Ajustes autorizados). Cada piscina toma el código «camaronera.número» y cada corrida «piscina.AANN» (año y número de corrida); los asientos van a «corrida.fase».
+        </p>
+        <form action={importErpStructure} className="panel-body form-grid">
+          <label>Archivo<input name="archivo" type="file" accept=".xlsx,.csv,.txt" required /></label>
+          <label>Solo esta camaronera (opcional)<input name="camaronera" placeholder="1.12" pattern="[0-9.]+" autoComplete="off" /></label>
+          <div className="form-end"><SubmitButton pending="Importando…">Importar estructura</SubmitButton></div>
+        </form>
+        <form action={fillErpCodes} className="panel-actions">
+          <SubmitButton className="secondary" pending="Completando…">Completar códigos que falten</SubmitButton>
+        </form>
       </section>
 
       <form action={saveLevels} className="panel" aria-labelledby="niveles">
@@ -230,6 +251,14 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
                 {elements.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
               </select>
             </label>
+            {phases.length > 0 && (
+              <label>Fase de la corrida (solo si el centro es una corrida)
+                <select name="phase_code" defaultValue="">
+                  <option value="">Automática (engorde)</option>
+                  {phases.map((p) => <option key={p.code} value={p.code}>{p.code} · {p.name}</option>)}
+                </select>
+              </label>
+            )}
             <div className="form-row">
               <label>Fecha<input name="date" type="date" required defaultValue={day.slice(0, 7) === period.slice(0, 7) ? day : periodEnd(period)} /></label>
               <label>Monto sin IVA (USD)<input name="amount" type="number" inputMode="decimal" step="0.01" required /></label>
