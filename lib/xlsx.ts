@@ -3,7 +3,7 @@ import { toExcelDate, type Sheet } from "./export";
 
 export async function toXlsx(sheets: Sheet[], title: string): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
-  wb.creator = "ZoraAqua";
+  wb.creator = "Acuimachala";
   wb.title = title;
   for (const s of sheets) {
     const ws = wb.addWorksheet(s.name.slice(0, 31), { views: [{ state: "frozen", ySplit: 1 }] });

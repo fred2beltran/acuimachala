@@ -56,6 +56,6 @@ describe("utilidades", () => {
     expect(toExcelDate("2026-10-01")!.toISOString()).toBe("2026-10-01T00:00:00.000Z");
   });
   it("nombre de archivo sin tildes ni espacios", () => {
-    expect(fileName("ZoraAqua", "Camaronera Ñandú 56", "2026-12-01")).toBe("ZoraAqua-Camaronera-Nandu-56-2026-12-01");
+    expect(fileName("Acuimachala", "Camaronera Ñandú 56", "2026-12-01")).toBe("Acuimachala-Camaronera-Nandu-56-2026-12-01");
   });
 });

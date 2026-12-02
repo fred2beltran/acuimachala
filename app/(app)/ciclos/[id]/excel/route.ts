@@ -11,6 +11,6 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   const { raw, data } = loaded;
   const company = memberships.find((m) => m.company_id === raw.cycle.company_id)?.companies.name ?? "";
   const k = computeCycleKpis(data, today());
-  const name = fileName("ZoraAqua", raw.cycle.ponds.name, raw.cycle.stocking_date);
+  const name = fileName("Acuimachala", raw.cycle.ponds.name, raw.cycle.stocking_date);
   return xlsxResponse(await toXlsx(cycleSheets(company, raw, k), name), name);
 }

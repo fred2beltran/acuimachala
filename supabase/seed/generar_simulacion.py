@@ -169,7 +169,7 @@ for i, (nombre, ha, siembra, etapa, cosechas) in enumerate(PISCINAS, 1):
                         libras_cosechadas=round(lb_cos), ingresos=round(ingresos, 2)))
 
 # ---------------------------------------------------------------- SQL ----------
-sql = [f"""-- Simulación ZoraAqua: "Camaronera Demo", 5 piscinas en distintas etapas (corte {HOY}).
+sql = [f"""-- Simulación Acuimachala: "Camaronera Demo", 5 piscinas en distintas etapas (corte {HOY}).
 -- Generado por supabase/seed/generar_simulacion.py. No editar a mano: cambie los supuestos y regenere.
 -- Supuestos y fuentes: docs/simulacion-sector-camaronero.md
 --

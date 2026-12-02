@@ -13,7 +13,7 @@ type Props = {
 };
 
 /**
- * Logo de ZoraAqua: el camarón (imagen) a la izquierda y, alineados a su izquierda,
+ * Logo de Acuimachala: el camarón (imagen) a la izquierda y, alineados a su izquierda,
  * el nombre y el eslogan como texto con las fuentes del proyecto. Única forma de mostrar
  * la marca: no uses otra imagen del logo ni otro tipo de letra (ver DESIGN_SYSTEM.md).
  */

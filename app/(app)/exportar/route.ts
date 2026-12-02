@@ -21,6 +21,6 @@ export async function GET() {
       }),
     )
   ).filter((r): r is NonNullable<typeof r> => r != null);
-  const name = fileName("ZoraAqua", membership.companies.name, "ciclos", today());
+  const name = fileName("Acuimachala", membership.companies.name, "ciclos", today());
   return xlsxResponse(await toXlsx([summarySheet(rows)], name), name);
 }

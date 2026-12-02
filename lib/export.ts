@@ -146,6 +146,6 @@ export function toExcelDate(v: unknown, tzOffsetHours = -5): Date | null {
   return Number.isNaN(t) ? null : new Date(t + tzOffsetHours * 3_600_000);
 }
 
-/** Nombre de archivo seguro: "ZoraAqua-PS-03-2026-09-28.xlsx". */
+/** Nombre de archivo seguro: "Acuimachala-PS-03-2026-09-28.xlsx". */
 export const fileName = (...parts: string[]) =>
   parts.map((p) => p.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^-|-$/g, "")).filter(Boolean).join("-");

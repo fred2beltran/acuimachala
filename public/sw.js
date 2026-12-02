@@ -1,7 +1,7 @@
-// Service worker de ZoraAqua: permite abrir "Registro de campo" sin señal.
+// Service worker de Acuimachala: permite abrir "Registro de campo" sin señal.
 // Solo guarda esa pantalla y los archivos estáticos de la app; los datos viajan
 // directo a Supabase y nunca se guardan aquí.
-const CACHE = "zora-campo-v5";
+const CACHE = "zora-campo-v6";
 const CAMPO = "/campo";
 
 async function cacheCampo() {
@@ -62,7 +62,7 @@ self.addEventListener("fetch", (e) => {
       }).catch(() =>
         caches.match(CAMPO).then((hit) => hit || new Response(
           "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>Sin señal</title>" +
-          "<body style='font-family:system-ui;padding:24px'><h1>Sin señal</h1><p>Abre ZoraAqua una vez con conexión y entra a <b>Campo</b> para poder registrar sin señal.</p>",
+          "<body style='font-family:system-ui;padding:24px'><h1>Sin señal</h1><p>Abre Acuimachala una vez con conexión y entra a <b>Campo</b> para poder registrar sin señal.</p>",
           { headers: { "content-type": "text/html; charset=utf-8" } },
         )),
       ),

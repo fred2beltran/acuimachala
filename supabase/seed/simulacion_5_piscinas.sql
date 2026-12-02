@@ -1,4 +1,4 @@
--- Simulación ZoraAqua: "Camaronera Demo", 5 piscinas en distintas etapas (corte 2026-11-30).
+-- Simulación Acuimachala: "Camaronera Demo", 5 piscinas en distintas etapas (corte 2026-11-30).
 -- Generado por supabase/seed/generar_simulacion.py. No editar a mano: cambie los supuestos y regenere.
 -- Supuestos y fuentes: docs/simulacion-sector-camaronero.md
 --

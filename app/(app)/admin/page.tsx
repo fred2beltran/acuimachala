@@ -25,7 +25,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
       <header className="page-head">
         <div>
           <h1>Administración</h1>
-          <p className="page-sub">ZoraAqua · {rows.length} camaroneras</p>
+          <p className="page-sub">Acuimachala · {rows.length} camaroneras</p>
         </div>
       </header>
       <Flash ok={ok} error={error} />
