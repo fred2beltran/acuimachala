@@ -20,7 +20,8 @@ export type Center = {
 };
 export type CenterSum = { cost_center_id: string; period_amount: number | string; total_amount: number | string };
 export type Element = { id: string; code: string; name: string; behavior: "directo" | "indirecto" | "gasto_periodo"; sort_order?: number };
-export type Movement = { id: string; cost_center_id: string; cost_element_id: string; date: string; amount: number | string; source_type: string };
+export type Movement = { id: string; cost_center_id: string; cost_element_id: string; date: string; amount: number | string; source_type: string; phase_code?: string | null };
+export type Phase = { code: string; name: string };
 export type Mapping = { cost_element_id: string; center_kind: Exclude<CenterKind, "agrupador"> | null; debit_account: string | null; credit_account: string | null };
 
 export const KIND_LABEL: Record<CenterKind, string> = {
@@ -157,6 +158,15 @@ export type JournalLine = {
   source_movement_ids: string[];
 };
 
+/**
+ * Centro de costo para el ERP: su código del ERP (o su path si no tiene). En una corrida con
+ * código del ERP se agrega la fase, como en el plan del ERP: 1.12.001.2601 + 30 → 1.12.001.2601.30.
+ */
+export function centerCode(c: Pick<Center, "erp_code" | "path" | "cycle_id">, phase?: string | null): string {
+  if (c.cycle_id && c.erp_code && phase) return `${c.erp_code}.${phase}`;
+  return c.erp_code || c.path;
+}
+
 /** Movimientos de cada lote: los internos (prorrateo y traspasos) van aparte de los consumos. */
 export const INTERNAL_SOURCES = new Set(["allocation", "traspaso"]);
 export const movementsFor = <T extends Pick<Movement, "source_type">>(kind: JournalKind, all: T[]) =>
@@ -199,7 +209,7 @@ export function buildJournalLines(input: {
     const amount = n(m.amount);
     if (amount === 0) continue;
     const map = accountFor(input.mappings, e.id, c.kind);
-    const center = c.erp_code || c.path;
+    const center = centerCode(c, m.phase_code);
     const order = `${String(e.sort_order ?? 100).padStart(4, "0")}|${e.code}`;
     add(map?.debit_account || null, center, input.kind === "prorrateo" ? `${e.name} · prorrateo` : e.name, amount, m.id, order + "|1");
     if (input.kind === "costos") add(map?.credit_account || null, center, `${e.name} · contrapartida`, -amount, m.id, order + "|2");
@@ -236,5 +246,51 @@ export function journalCsv(lines: Pick<JournalLine, "line_no" | "date" | "accoun
   const body = lines.map((l) =>
     [String(l.line_no), l.date, l.account_code ?? "", l.cost_center_code, csvNum(l.debit), csvNum(l.credit), l.description ?? ""].map(csvCell).join(","),
   );
-  return "﻿" + [head.join(","), ...body].join("\r\n") + "\r\n";
+  return "\uFEFF" + [head.join(","), ...body].join("\r\n") + "\r\n";
 }
+
+// Estructura de centros de costos del ERP ------------------------------------------------
+// Formato de la empresa: 1 > 1.12 (camaronera) > 1.12.001 (piscina) > 1.12.001.2601 (corrida)
+// > 1.12.001.2601.10 (fase), y 1.12.901 … 1.12.905 (administración y servicios).
+
+export type ErpFarm = {
+  code: string;
+  name: string;
+  services: { code: string; name: string; kind: "administrativo" | "servicio" }[];
+  ponds: { code: string; name: string; number: number }[];
+};
+export type ErpStructure = { root: string | null; rootName: string | null; farms: ErpFarm[]; phases: Phase[]; skipped: number };
+
+/** "CAM 12. PISCINA 01. PREPARACION" → "Preparacion"; "CAMARONERA 12" → "Camaronera 12". */
+export function erpLabel(name: string): string {
+  const last = name.split(/\.\s+/).pop()!.trim();
+  return last.charAt(0).toUpperCase() + last.slice(1).toLowerCase();
+}
+
+/** Lee las filas [código, nombre] del Excel de centros de costos del ERP. */
+export function parseErpStructure(rows: [unknown, unknown][]): ErpStructure {
+  const out: ErpStructure = { root: null, rootName: null, farms: [], phases: [], skipped: 0 };
+  const farms = new Map<string, ErpFarm>();
+  const phases = new Map<string, string>();
+  for (const [rawCode, rawName] of rows) {
+    const code = String(rawCode ?? "").trim();
+    const name = String(rawName ?? "").trim();
+    if (!/^\d+(\.\d+)*$/.test(code) || !name) { out.skipped++; continue; }
+    const parts = code.split(".");
+    if (parts.length === 1) { out.root ??= code; out.rootName ??= erpLabel(name); continue; }
+    const farmCode = parts.slice(0, 2).join(".");
+    if (!farms.has(farmCode)) farms.set(farmCode, { code: farmCode, name: "", services: [], ponds: [] });
+    const farm = farms.get(farmCode)!;
+    if (parts.length === 2) farm.name = erpLabel(name);
+    else if (parts.length === 3 && parts[2].startsWith("9")) {
+      farm.services.push({ code, name: erpLabel(name), kind: parts[2] === "901" ? "administrativo" : "servicio" });
+    } else if (parts.length === 3) farm.ponds.push({ code, name: erpLabel(name), number: Number(parts[2]) });
+    else if (parts.length === 5 && !phases.has(parts[4])) phases.set(parts[4], erpLabel(name));
+  }
+  out.farms = [...farms.values()].map((f) => ({ ...f, name: f.name || `Camaronera ${f.code.split(".")[1]}` }));
+  out.phases = [...phases.entries()].map(([code, name]) => ({ code, name })).sort((a, b) => a.code.localeCompare(b.code, "es", { numeric: true }));
+  return out;
+}
+
+/** Código interno (path) a partir del código del ERP de una camaronera: "1.12" → "CAM12". */
+export const farmPathCode = (erpCode: string) => `CAM${erpCode.split(".").pop()}`;

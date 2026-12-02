@@ -1,6 +1,6 @@
 // Lecturas de costos desde Supabase (solo servidor).
 import type { supabaseServer } from "./supabase/server";
-import type { Center, CenterSum, Element, Mapping, Movement } from "./costos";
+import type { Center, CenterSum, Element, Mapping, Movement, Phase } from "./costos";
 
 type Db = Awaited<ReturnType<typeof supabaseServer>>;
 type Page<T> = PromiseLike<{ data: T[] | null; error: { message: string } | null }>;
@@ -34,7 +34,8 @@ export const loadSums = (db: Db, cid: string, period: string) =>
 
 export const loadPeriodMovements = (db: Db, cid: string, period: string) =>
   fetchAll<Movement>((a, b) =>
-    db.from("cost_movements").select("id, cost_center_id, cost_element_id, date, amount, source_type")
+    // "*" incluye phase_code cuando ya existe la migración 0008.
+    db.from("cost_movements").select("*")
       .eq("company_id", cid).eq("period", period).order("date").order("id").range(a, b),
   );
 
@@ -49,3 +50,7 @@ export async function costsReady(db: Db): Promise<boolean> {
   const { error } = await db.from("cost_elements").select("id").limit(1);
   return !error || !["42P01", "PGRST205", "PGRST204"].includes(error.code ?? "");
 }
+
+/** Fases de la corrida (migración 0008). Sin la migración devuelve una lista vacía. */
+export const loadPhases = async (db: Db, cid: string) =>
+  ((await db.from("cost_phases").select("code, name").eq("company_id", cid).order("sort_order")).data ?? []) as Phase[];

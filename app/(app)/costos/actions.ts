@@ -3,7 +3,8 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { requireCompany } from "@/lib/data";
-import { buildJournalLines, movementsFor, periodLabel, type JournalKind } from "@/lib/costos";
+import ExcelJS from "exceljs";
+import { buildJournalLines, farmPathCode, movementsFor, parseErpStructure, periodLabel, type JournalKind } from "@/lib/costos";
 import { loadCenters, loadElements, loadMappings, loadPeriodMovements } from "@/lib/costos-data";
 import { ERP_KEY_COOKIE, generateErpKey } from "@/lib/erp-key";
 
@@ -116,6 +117,8 @@ export async function addMovement(f: FormData) {
     document_ref: str(f, "document_ref"),
     note: str(f, "note"),
     source_type: "manual",
+    // Solo aplica en corridas; sin la migración 0008 no se envía.
+    ...(str(f, "phase_code") ? { phase_code: str(f, "phase_code") } : {}),
   });
   if (error) fail(path, error);
   done(path.replace(/[?&]nuevo=costo/, ""), "Costo registrado");
@@ -296,4 +299,89 @@ export async function revokeApiKey(f: FormData) {
   const { error } = await db.from("erp_api_keys").update({ revoked_at: new Date().toISOString() }).eq("id", str(f, "id") ?? "");
   if (error) fail("/costos/contabilidad", error);
   done("/costos/contabilidad", "Clave revocada");
+}
+
+// Estructura del ERP ---------------------------------------------------------------------
+/** Filas [código, nombre] de un Excel (primera hoja) o CSV con esas dos columnas. */
+async function readCodeRows(file: File): Promise<[unknown, unknown][]> {
+  const buf = Buffer.from(await file.arrayBuffer());
+  if (/\.csv$|\.txt$/i.test(file.name)) {
+    return buf.toString("utf8").replace(/^\uFEFF/, "").split(/\r?\n/)
+      .map((l) => l.split(/[;,\t]/).map((c) => c.trim().replace(/^"|"$/g, "")))
+      .map((c) => [c[0], c[1]] as [unknown, unknown]);
+  }
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buf as unknown as ArrayBuffer);
+  const ws = wb.worksheets[0];
+  const rows: [unknown, unknown][] = [];
+  const val = (v: ExcelJS.CellValue) =>
+    v && typeof v === "object" ? ("result" in v ? v.result : "richText" in v ? v.richText.map((t) => t.text).join("") : String(v)) : v;
+  ws?.eachRow((r) => rows.push([val(r.getCell(1).value), val(r.getCell(2).value)]));
+  return rows;
+}
+
+/**
+ * Importa la estructura de centros del ERP: código de la raíz, camaroneras (agrupadores) y
+ * sus centros de administración y servicios (9xx). Las piscinas y corridas los crea la app;
+ * su código del ERP se completa solo al quedar dentro de su camaronera.
+ */
+export async function importErpStructure(f: FormData) {
+  const { db, cid } = await admin();
+  const path = "/costos";
+  const file = f.get("archivo");
+  if (!(file instanceof File) || file.size === 0) fail(path, "Elige el archivo de centros de costos del ERP (Excel o CSV).");
+  if (file.size > 5_000_000) fail(path, "El archivo es muy grande (máximo 5 MB).");
+  let structure;
+  try {
+    structure = parseErpStructure(await readCodeRows(file));
+  } catch {
+    fail(path, "No se pudo leer el archivo. Usa un Excel (.xlsx) o CSV con las columnas Código y Centro de costos.");
+  }
+  if (structure.farms.length === 0) fail(path, "El archivo no trae camaroneras con códigos como 1.12, 1.12.001, 1.12.901.");
+  const only = str(f, "camaronera");
+  const farms = only ? structure.farms.filter((x) => x.code === only) : structure.farms;
+  if (only && farms.length === 0) fail(path, `El archivo no trae la camaronera ${only}.`);
+
+  const { data: centers } = await db.from("cost_centers").select("id, parent_id, code, erp_code").eq("company_id", cid);
+  const root = (centers ?? []).find((c) => c.parent_id == null);
+  if (!root) fail(path, "Falta la raíz del árbol. ¿Se aplicó la migración 0007?");
+  const byErp = new Map((centers ?? []).filter((c) => c.erp_code).map((c) => [c.erp_code as string, c.id as string]));
+  let created = 0;
+  const ensure = async (erp: string, row: Record<string, unknown>) => {
+    if (byErp.has(erp)) return byErp.get(erp)!;
+    const { data, error } = await db.from("cost_centers").insert({ company_id: cid, erp_code: erp, ...row }).select("id").single();
+    if (error) fail(path, error);
+    created++;
+    byErp.set(erp, data.id);
+    return data.id as string;
+  };
+
+  // Una sola camaronera: esta empresa ES esa camaronera (la raíz toma su código).
+  // Varias: la raíz es el grupo y cada camaronera es un agrupador debajo.
+  const rootErp = only ?? structure.root;
+  if (rootErp && root.erp_code !== rootErp) {
+    const { error } = await db.from("cost_centers").update({ erp_code: rootErp }).eq("id", root.id);
+    if (error) fail(path, error);
+    byErp.set(rootErp, root.id);
+  }
+  for (const farm of farms) {
+    const farmId = only ? root.id : await ensure(farm.code, { parent_id: root.id, code: farmPathCode(farm.code), name: farm.name, kind: "agrupador" });
+    for (const s of farm.services) {
+      await ensure(s.code, { parent_id: farmId, code: `S${s.code.split(".").pop()}`, name: s.name, kind: s.kind });
+    }
+  }
+  if (structure.phases.length > 0) {
+    await db.from("cost_phases").upsert(structure.phases.map((p, i) => ({ company_id: cid, code: p.code, name: p.name, sort_order: (i + 1) * 10 })));
+  }
+  const { data: filled } = await db.rpc("fill_erp_codes", { cid });
+  const ponds = farms.reduce((a, x) => a + x.ponds.length, 0);
+  done(path, `Estructura del ERP importada: ${created} centros nuevos, ${filled ?? 0} códigos completados. ` +
+    (only ? "Las piscinas toman su código por el número de su nombre." : `Mueve cada piscina a su camaronera (Editar → Dentro de) y su código se completa solo. El ERP trae ${ponds} piscinas.`));
+}
+
+export async function fillErpCodes() {
+  const { db, cid } = await admin();
+  const { data, error } = await db.rpc("fill_erp_codes", { cid });
+  if (error) fail("/costos", error);
+  done("/costos", `${data ?? 0} códigos del ERP completados`);
 }
