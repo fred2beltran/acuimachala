@@ -11,4 +11,5 @@ export const CONTACT_WHATSAPP = (process.env.NEXT_PUBLIC_CONTACT_WHATSAPP ?? "")
 export const CONTACT_EMAIL = process.env.NEXT_PUBLIC_CONTACT_EMAIL ?? "";
 
 /** Páginas que se ven sin iniciar sesión. */
-export const PUBLIC_PATHS = ["/bienvenida", "/login", "/auth", "/robots.txt", "/sitemap.xml"];
+// /api/erp: la API del ERP entra con su clave de servicio, no con sesión de usuario.
+export const PUBLIC_PATHS = ["/bienvenida", "/login", "/auth", "/robots.txt", "/sitemap.xml", "/api/erp"];

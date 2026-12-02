@@ -1,0 +1,119 @@
+import { describe, expect, it } from "vitest";
+import {
+  accountFor, buildJournalLines, comparePaths, journalCsv, journalTotals, parsePeriod, periodEnd, periodLabel,
+  postableCenters, recentPeriods, rollupTree, type Center, type Element, type Mapping, type Movement,
+} from "./costos";
+import { generateErpKey, hashErpKey, keyFromRequest } from "./erp-key";
+
+const C = (id: string, parent: string | null, path: string, kind: Center["kind"], extra: Partial<Center> = {}): Center => ({
+  id, parent_id: parent, code: path.split(".").pop()!, path, depth: path.split(".").length - 1, name: id, kind, ...extra,
+});
+const centers: Center[] = [
+  C("emp", null, "EMP", "agrupador"),
+  C("bomb", "emp", "EMP.BOMBEO", "servicio", { erp_code: "CC-900" }),
+  C("p10", "emp", "EMP.P10", "productivo"),
+  C("p10c", "p10", "EMP.P10.C202609", "productivo", { cycle_id: "y10" }),
+  C("p10prep", "p10", "EMP.P10.PREP", "preparacion"),
+  C("p2", "emp", "EMP.P2", "productivo"),
+  C("p2c", "p2", "EMP.P2.C202609", "productivo", { cycle_id: "y2" }),
+];
+const elements: Element[] = [
+  { id: "alim", code: "ALIM", name: "Alimento balanceado", behavior: "directo", sort_order: 20 },
+  { id: "comb", code: "COMB", name: "Combustible y bombeo", behavior: "indirecto", sort_order: 50 },
+];
+const mappings: Mapping[] = [
+  { cost_element_id: "alim", center_kind: null, debit_account: "1.1.05.01", credit_account: "1.1.04.01" },
+  { cost_element_id: "comb", center_kind: null, debit_account: "1.1.05.01", credit_account: "2.1.01" },
+  { cost_element_id: "comb", center_kind: "servicio", debit_account: "5.9.01", credit_account: "2.1.01" },
+];
+
+describe("períodos", () => {
+  it("calcula fin de mes, etiqueta y lista", () => {
+    expect(periodEnd("2028-02-01")).toBe("2028-02-29");
+    expect(periodEnd("2026-09-01")).toBe("2026-09-30");
+    expect(periodLabel("2026-09-01")).toBe("septiembre 2026");
+    expect(recentPeriods("2026-02-15", 3)).toEqual(["2026-02-01", "2026-01-01", "2025-12-01"]);
+    expect(parsePeriod("2026-13", "2026-12-02")).toBe("2026-12-01");
+    expect(parsePeriod("2026-07", "2026-12-02")).toBe("2026-07-01");
+  });
+});
+
+describe("árbol de centros", () => {
+  it("ordena en orden natural y suma ramas", () => {
+    expect(comparePaths("EMP.P2", "EMP.P10")).toBeLessThan(0);
+    expect(comparePaths("EMP.P2", "EMP.P2.C1")).toBeLessThan(0);
+    const rows = rollupTree(centers, [
+      { cost_center_id: "p10c", period_amount: "100.10", total_amount: "250.10" },
+      { cost_center_id: "p2c", period_amount: 50, total_amount: 50 },
+      { cost_center_id: "bomb", period_amount: 0, total_amount: 30 },
+    ]);
+    expect(rows.map((r) => r.center.id)).toEqual(["emp", "bomb", "p2", "p2c", "p10", "p10c", "p10prep"]);
+    const emp = rows.find((r) => r.center.id === "emp")!;
+    expect(emp.rolled).toEqual({ period: 150.1, total: 330.1 });
+    expect(emp.own).toEqual({ period: 0, total: 0 });
+    expect(rows.find((r) => r.center.id === "p10")!.rolled.total).toBe(250.1);
+    expect(postableCenters(rows).map((c) => c.id)).toEqual(["bomb", "p2c", "p10c", "p10prep"]);
+  });
+});
+
+describe("asientos para el ERP", () => {
+  const movements: Movement[] = [
+    { id: "m1", cost_center_id: "p10c", cost_element_id: "alim", date: "2026-09-02", amount: "150.00", source_type: "feeding" },
+    { id: "m2", cost_center_id: "p10c", cost_element_id: "alim", date: "2026-09-03", amount: 160, source_type: "feeding" },
+    { id: "m3", cost_center_id: "bomb", cost_element_id: "comb", date: "2026-09-15", amount: 1000, source_type: "manual" },
+    { id: "a0", cost_center_id: "bomb", cost_element_id: "comb", date: "2026-09-30", amount: -1000, source_type: "allocation" },
+    { id: "a1", cost_center_id: "p10c", cost_element_id: "comb", date: "2026-09-30", amount: 772.73, source_type: "allocation" },
+    { id: "a2", cost_center_id: "p2c", cost_element_id: "comb", date: "2026-09-30", amount: 227.27, source_type: "allocation" },
+  ];
+
+  it("elige el mapeo del tipo de centro antes que el general", () => {
+    expect(accountFor(mappings, "comb", "servicio")?.debit_account).toBe("5.9.01");
+    expect(accountFor(mappings, "comb", "productivo")?.debit_account).toBe("1.1.05.01");
+    expect(accountFor(mappings, "otro", "productivo")).toBeUndefined();
+  });
+
+  it("arma el lote de consumos cuadrado, resumido por cuenta y centro", () => {
+    const lines = buildJournalLines({ kind: "costos", period: "2026-09-01", movements, centers, elements, mappings });
+    expect(lines).toHaveLength(4);
+    expect(lines[0]).toMatchObject({ line_no: 1, date: "2026-09-30", account_code: "1.1.05.01", cost_center_code: "EMP.P10.C202609", debit: 310, credit: 0 });
+    expect(lines[0].source_movement_ids).toEqual(["m1", "m2"]);
+    expect(lines[1]).toMatchObject({ account_code: "1.1.04.01", debit: 0, credit: 310 });
+    // El centro de servicio usa su código del ERP y su cuenta puente.
+    expect(lines[2]).toMatchObject({ account_code: "5.9.01", cost_center_code: "CC-900", debit: 1000 });
+    expect(lines[0].description).toBe("Alimento balanceado · septiembre 2026");
+    expect(journalTotals(lines)).toEqual({ debit: 1310, credit: 1310, balanced: true, missingAccounts: 0 });
+  });
+
+  it("arma el lote de prorrateo sin contrapartida y cuadrado", () => {
+    const lines = buildJournalLines({ kind: "prorrateo", period: "2026-09-01", movements, centers, elements, mappings });
+    expect(lines.map((l) => [l.account_code, l.cost_center_code, l.debit, l.credit])).toEqual([
+      ["5.9.01", "CC-900", 0, 1000],
+      ["1.1.05.01", "EMP.P2.C202609", 227.27, 0],
+      ["1.1.05.01", "EMP.P10.C202609", 772.73, 0],
+    ]);
+    expect(journalTotals(lines).balanced).toBe(true);
+  });
+
+  it("deja la cuenta vacía cuando falta el mapeo", () => {
+    const lines = buildJournalLines({ kind: "costos", period: "2026-09-01", movements: movements.slice(0, 1), centers, elements, mappings: [] });
+    expect(journalTotals(lines)).toMatchObject({ balanced: true, missingAccounts: 2 });
+  });
+
+  it("exporta CSV neutro con comillas cuando hace falta", () => {
+    const csv = journalCsv([{ line_no: 1, date: "2026-09-30", account_code: "1.1", cost_center_code: "EMP.P1", debit: 10.5, credit: 0, description: 'Alimento, "lote"' }]);
+    expect(csv.startsWith("﻿linea,fecha,cuenta,centro_costo,debe,haber,glosa\r\n")).toBe(true);
+    expect(csv).toContain('1,2026-09-30,1.1,EMP.P1,10.50,0.00,"Alimento, ""lote"""');
+  });
+});
+
+describe("clave de servicio del ERP", () => {
+  it("genera, cifra y lee la clave de la cabecera", () => {
+    const k = generateErpKey();
+    expect(k.key.startsWith("acm_")).toBe(true);
+    expect(k.hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(hashErpKey(k.key)).toBe(k.hash);
+    expect(keyFromRequest(new Request("http://x", { headers: { authorization: `Bearer ${k.key}` } }))).toBe(k.key);
+    expect(keyFromRequest(new Request("http://x", { headers: { "x-api-key": k.key } }))).toBe(k.key);
+    expect(keyFromRequest(new Request("http://x", { headers: { authorization: "Bearer otra" } }))).toBeNull();
+  });
+});

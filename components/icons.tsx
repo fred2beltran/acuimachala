@@ -23,6 +23,9 @@ export const IconTeam = ({ size = 22 }: P) => (
 export const IconSettings = ({ size = 22 }: P) => (
   <svg {...base(size)}><path d="M4 7h10" /><path d="M18 7h2" /><circle cx="16" cy="7" r="2" /><path d="M4 17h4" /><path d="M12 17h8" /><circle cx="10" cy="17" r="2" /></svg>
 );
+export const IconCosts = ({ size = 22 }: P) => (
+  <svg {...base(size)}><path d="M12 3v4" /><rect x="8" y="7" width="8" height="4" rx="1" /><path d="M12 11v3" /><path d="M5 17v-3h14v3" /><rect x="2" y="17" width="6" height="4" rx="1" /><rect x="16" y="17" width="6" height="4" rx="1" /></svg>
+);
 export const IconPlan = ({ size = 22 }: P) => (
   <svg {...base(size)}><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 10h18" /><path d="M7 15h4" /></svg>
 );

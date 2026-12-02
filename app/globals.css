@@ -686,3 +686,22 @@ header.top .brand, .lp-brand, .auth-logo-link { flex: 0 0 auto; display: inline-
 :root[data-theme="dark"] .brand-lockup-light .brand-name {
   color: var(--text);
 }
+
+/* ---------- Costos ---------- */
+.costos-tabs { margin: 0 0 var(--space-4); }
+.period-pick { align-items: center; }
+.period-pick select { min-height: 40px; }
+.cost-tree .tree-name { padding-left: calc(var(--space-4) + var(--space-5) * var(--depth, 0)); }
+.cost-tree tr.is-group > * { background: var(--slate-50); }
+.cost-tree tr.is-group .tree-name { font-weight: 600; }
+.form-grid { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
+.small-note { margin: 0; font-size: var(--text-sm); }
+.drawer-danger { margin-top: var(--space-6); padding-top: var(--space-4); border-top: 1px solid var(--line); }
+.action-row { flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.action-row input { flex: 1 1 220px; min-width: 0; }
+.steps { margin: 0; padding-left: calc(var(--space-4) + var(--space-5)); display: grid; gap: var(--space-2); font-size: var(--text-sm); color: var(--text-2); }
+.warn-list { list-style: none; margin: 0; display: grid; gap: var(--space-2); }
+.input-account { width: 100%; min-width: 120px; font-variant-numeric: tabular-nums; }
+.notice.stack { flex-direction: column; gap: var(--space-1); }
+.notice.stack p { margin: 0; }
+code.secret { font-size: var(--text-sm); word-break: break-all; user-select: all; }

@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { load, QUEUE_EVENT, QUEUE_KEY } from "@/lib/offline-queue";
 import { BrandLogo } from "./BrandLogo";
-import { IconAdmin, IconField, IconHome, IconMore, IconPonds, IconSettings, IconTeam } from "./icons";
+import { IconAdmin, IconCosts, IconField, IconHome, IconMore, IconPonds, IconSettings, IconTeam } from "./icons";
 import { ThemeToggle } from "./ThemeToggle";
 
 type Props = {
@@ -45,6 +45,7 @@ export function AppNav({ appName, company, isAdmin, isOwner, signOut }: Props) {
   ];
   const extra: Item[] = [
     ...(isAdmin ? [
+      { href: "/costos", label: "Costos", icon: <IconCosts /> },
       { href: "/equipo", label: "Equipo", icon: <IconTeam /> },
       { href: "/ajustes", label: "Ajustes", icon: <IconSettings /> },
     ] : []),

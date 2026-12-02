@@ -152,6 +152,7 @@ La densidad es de dashboard: separación de 12 px entre tiles y celdas de 10 a 1
 | Aviso de estado | `.notice.rojo / .amarillo` | Estado y motivos de una piscina, arriba del ciclo |
 | Tabla de registros | `table.data`, `td.cell-bad` | Misma densidad que `.ponds`, sin fila clicable; lo fuera de rango en rojo |
 | Formulario en panel | `.form-stack`, `.form-row` | Campos apilados dentro del panel lateral, en pares cuando caben |
+| Árbol de costos | `table.data.cost-tree`, `.tree-name` (`style="--depth: n"`), `tr.is-group` | Sangría por nivel con `--space-5`; los agrupadores en negrita sobre `--slate-50` |
 | Botones, `.btn-ghost`, `.btn-sm`, `.icon-btn`, `button.secondary` | Primario teal; uno por zona |
 
 ## 4. Patrones
@@ -181,3 +182,4 @@ La densidad es de dashboard: separación de 12 px entre tiles y celdas de 10 a 1
 4. **Equipo:** personas con acceso en tabla (en el celular, cada persona es una tarjeta con su rol), invitar en un panel al lado y las invitaciones pendientes aparte. Quitar y Cancelar usan el botón de peligro sin relleno (`button.danger-ghost`).
 5. **Ajustes:** paneles Camaronera y Rangos de alerta del agua, con cada parámetro agrupado (mínimo y máximo juntos) y el botón Guardar al pie del panel.
 6. **Campo:** mantiene su estructura y hereda los tokens.
+7. **Costos** (solo administración): pestañas `.chips.costos-tabs` (Centros y libro, Prorrateo, Cierre y ERP) y selector de mes con su estado en la cabecera. El árbol de centros es una `table.data.cost-tree`: la sangría sale de `--depth` en `.tree-name` y los agrupadores van con fondo `--slate-50`. Formularios en el panel lateral; acciones irreversibles (cerrar mes, contabilizar) piden confirmación.
