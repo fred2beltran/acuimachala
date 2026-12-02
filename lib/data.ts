@@ -78,9 +78,3 @@ export const today = () => new Date().toISOString().slice(0, 10);
 export const fmt = (n: number | null | undefined, digits = 0) =>
   n == null || !Number.isFinite(n) ? "—" : n.toLocaleString("es-EC", { maximumFractionDigits: digits, minimumFractionDigits: digits });
 
-/** Estado del plan: vencido o días que faltan (null si no vence). */
-export function planStatus(c: { plan: string; plan_expires_at: string | null }, now = today()) {
-  if (c.plan === "gratis" || !c.plan_expires_at) return { expired: false, daysLeft: null as number | null };
-  const days = Math.round((Date.parse(c.plan_expires_at) - Date.parse(now)) / 86_400_000);
-  return { expired: days < 0, daysLeft: days };
-}

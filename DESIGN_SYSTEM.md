@@ -1,6 +1,6 @@
 # Acuimachala · Sistema de diseño
 
-**Dirección:** *Industrial Precision Minimalism*. Es un SaaS B2B para camaroneras con dos tipos de usuario:
+**Dirección:** *Industrial Precision Minimalism*. Es un sistema de gestión interno para camaroneras, integrable con otras plataformas (ERP), con dos tipos de usuario:
 
 - **Gerencia:** necesita ver de inmediato biomasa, FCR, costo por libra y alertas críticas.
 - **Biólogos y campo:** necesitan registrar rápido y leer bien bajo el sol.
@@ -180,5 +180,4 @@ La densidad es de dashboard: separación de 12 px entre tiles y celdas de 10 a 1
 3. **Ciclo:** cabecera con el semáforo y acciones (Excel, Reporte, Registrar en campo), aviso con los motivos, bento de 4 tiles (biomasa, peso con curva, FCR, costo por libra) y paneles Producción, Agua (con rangos) y Dinero. Registrar y Historial usan paneles; en Historial lo fuera de rango sale en rojo.
 4. **Equipo:** personas con acceso en tabla (en el celular, cada persona es una tarjeta con su rol), invitar en un panel al lado y las invitaciones pendientes aparte. Quitar y Cancelar usan el botón de peligro sin relleno (`button.danger-ghost`).
 5. **Ajustes:** paneles Camaronera y Rangos de alerta del agua, con cada parámetro agrupado (mínimo y máximo juntos) y el botón Guardar al pie del panel.
-6. **Mi plan:** tiles de plan actual, vigencia (aviso si vence en 15 días o menos) y piscinas usadas con barra (`.meter`, ámbar desde el 80 %), tarjetas de planes con el actual resaltado, Cómo pagar y Pagos.
-7. **Campo:** mantiene su estructura y hereda los tokens.
+6. **Campo:** mantiene su estructura y hereda los tokens.

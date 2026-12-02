@@ -248,7 +248,6 @@ figure.chart svg { touch-action: pan-y; cursor: crosshair; border-radius: var(--
 .lp-top nav a { color: var(--muted); text-decoration: none; font-weight: 500; }
 .lp-top nav a:hover { color: var(--text); }
 .lp-actions { display: flex; align-items: center; gap: 12px; }
-.lp-login { color: var(--text); font-weight: 600; text-decoration: none; padding: 10px 4px; }
 .lp main { max-width: 1120px; padding: 0 16px; }
 .lp-hero { display: grid; gap: 32px; padding: 40px 0 32px; align-items: center; }
 .lp-kicker { color: var(--accent); font-weight: 700; text-transform: uppercase; letter-spacing: .06em; font-size: .8rem; margin: 0 0 8px; }
@@ -275,14 +274,6 @@ figure.chart svg { touch-action: pan-y; cursor: crosshair; border-radius: var(--
 .lp-steps { display: grid; gap: 16px; padding: 0; margin: 0; list-style: none; counter-reset: s; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
 .lp-steps li { counter-increment: s; position: relative; padding: 52px 20px 20px; border-radius: var(--radius); background: var(--bg); }
 .lp-steps li::before { content: counter(s); position: absolute; left: 20px; top: 16px; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--accent-text); font-weight: 700; display: grid; place-items: center; font-size: .9rem; }
-.lp-plans { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); margin-bottom: 12px; }
-.lp-plan { border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 24px; display: grid; gap: 6px; align-content: start; }
-.lp-plan.featured { border: 2px solid var(--accent); box-shadow: var(--shadow); }
-.lp-plan h3 { margin: 0; }
-.lp-plan p { margin: 0; }
-.lp-plan .btn { margin-top: 12px; }
-.lp-price { font-size: 1.8rem; font-weight: 700; }
-.lp-price small { font-size: .9rem; font-weight: 500; color: var(--muted); }
 .lp-faq { display: grid; gap: 0; max-width: 760px; }
 .lp-faq details { border-bottom: 1px solid var(--line); padding: 4px 0; }
 .lp-faq summary { font-weight: 600; min-height: 52px; }
@@ -497,7 +488,7 @@ td.cell-bad { color: var(--error); font-weight: 600; background: var(--error-bg)
 }
 form.inline > label { min-width: 0; }
 
-/* ---------- Equipo, Ajustes y Mi plan ---------- */
+/* ---------- Equipo y Ajustes ---------- */
 .split-wide { align-items: start; }
 @media (min-width: 900px) { .split.split-wide { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } }
 .cell-main { display: block; font-weight: 500; color: var(--text); }
@@ -518,19 +509,6 @@ fieldset.range legend .unit { font-weight: 400; color: var(--muted); margin-left
   .bento.bento-3 > .tile:nth-child(n) { grid-column: span 1; }
 }
 @media (max-width: 899px) { .bento.bento-3 > .tile:last-child { grid-column: span 2; } }
-.tile-value-sm { font-size: 1.25rem; line-height: 1.6; }
-.meter { height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; margin-top: var(--space-2); }
-.meter span { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
-.meter.is-near span { background: var(--warn-dot); }
-.plan-grid { display: grid; gap: var(--space-3); padding: var(--space-4); grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
-.plan-card { border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-4); display: grid; gap: var(--space-1); align-content: start; }
-.plan-card.is-current { border-color: var(--accent); background: var(--accent-soft); }
-.plan-card-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
-.plan-card h3 { margin: 0; font-size: var(--text-md); }
-.plan-price { margin: var(--space-1) 0 0; font-size: var(--text-xl); font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
-.plan-price .unit { font-size: var(--text-sm); font-weight: 500; color: var(--muted); margin-left: 2px; }
-.plan-limit { margin: 0; font-size: var(--text-sm); color: var(--text-2); }
-.pre-line { white-space: pre-line; margin-top: 0; }
 .split > * { min-width: 0; }
 @media (max-width: 599px) {
   table.team thead { display: none; }
@@ -591,8 +569,8 @@ header.top .brand, .lp-brand, .auth-logo-link { flex: 0 0 auto; display: inline-
 
 /* Página pública con la cabecera azul marino, igual que la app. */
 .lp-top { background: var(--brand-ink); border-bottom-color: transparent; backdrop-filter: none; }
-.lp-top nav a, .lp-login { color: rgba(255,255,255,.86); }
-.lp-top nav a:hover, .lp-login:hover { color: #fff; }
+.lp-top nav a { color: rgba(255,255,255,.86); }
+.lp-top nav a:hover { color: #fff; }
 .lp-top :focus-visible { outline-color: #fff; }
 .auth-brand .auth-logo-link { margin-bottom: 8px; }
 
@@ -691,21 +669,6 @@ header.top .brand, .lp-brand, .auth-logo-link { flex: 0 0 auto; display: inline-
 .lp-final .btn-light { color: var(--accent-strong); }
 .admin-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .admin-metrics > .tile { grid-column: span 1; }
-.admin-form { padding: var(--space-4); }
-.admin-plan-list { padding: var(--space-2) var(--space-4) var(--space-4); }
-.admin-plan-row {
-  display: grid;
-  grid-template-columns: minmax(140px, 1fr) repeat(2, minmax(160px, 1fr)) auto;
-  gap: var(--space-3);
-  align-items: end;
-  padding: var(--space-3) 0;
-}
-.admin-plan-row + .admin-plan-row { border-top: 1px solid var(--line); }
-.admin-plan-row > button { margin-bottom: 0; }
-@media (max-width: 899px) {
-  .admin-plan-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .admin-plan-row > button { grid-column: 2; }
-}
 @media (max-width: 599px) {
   header.top { gap: var(--space-2); }
   header.top .company { display: none; }
@@ -713,8 +676,6 @@ header.top .brand, .lp-brand, .auth-logo-link { flex: 0 0 auto; display: inline-
   .admin-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .admin-metrics > .tile { grid-column: span 1; }
   .admin-metrics > .tile:first-child { grid-column: span 2; }
-  .admin-plan-row { grid-template-columns: 1fr; }
-  .admin-plan-row > button { grid-column: 1; }
   table.data th, table.data td { padding-inline: var(--space-3); }
 }
 :root[data-theme="dark"] .lp-final .btn-light {

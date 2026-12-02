@@ -29,7 +29,6 @@ export default async function NewCompanyPage({ searchParams }: { searchParams: P
         <form action={createCompany} className="stack">
           <label>Nombre de la camaronera<input name="name" required autoComplete="organization" /></label>
           <SubmitButton pending="Creando…">Crear</SubmitButton>
-          <p className="muted">Empiezas en el plan gratis, con hasta 3 piscinas.</p>
         </form>
       </div>
     </main>
