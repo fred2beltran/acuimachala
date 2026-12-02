@@ -72,7 +72,7 @@ export default async function LandingPage() {
           <div>
             <p className="lp-kicker">Sistema de gestión camaronera</p>
             <h1>Cada piscina bajo control, desde el celular y con o sin señal.</h1>
-            <p className="lp-lead">{APP_NAME} reemplaza el cuaderno y las hojas de cálculo: el equipo registra en el muelle, la administración ve cada mañana qué piscina necesita atención y cuánto cuesta cada libra, y los datos se integran con el ERP de la empresa.</p>
+            <p className="lp-lead">{APP_NAME} reemplaza el cuaderno y las hojas de cálculo: el equipo registra en el muelle, la administración ve cada mañana qué piscina necesita atención y cuánto cuesta cada libra, y los datos pueden integrarse con el ERP de la empresa.</p>
             <div className="lp-cta">
               <Link href="/login" className="btn btn-lg">Ingresar</Link>
               {whatsapp ? <a href={whatsapp} className="btn btn-lg btn-ghost" target="_blank" rel="noopener noreferrer">Escríbenos por WhatsApp</a> : <a href="#funciones" className="btn btn-lg btn-ghost">Ver funciones</a>}
