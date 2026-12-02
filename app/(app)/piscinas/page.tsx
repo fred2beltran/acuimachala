@@ -26,6 +26,15 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
   const { supabase, membership } = await requireCompany();
   const isAdmin = membership.role === "admin";
   const { data } = await supabase.from("ponds").select("id, name, hectares, status, cycles(id, stocking_date, closed_at)").order("name");
+  // Camaronera de cada piscina (migración 0009). Sin la migración, las consultas fallan y no se muestra.
+  const [farmsRes, pondFarmRes] = await Promise.all([
+    supabase.from("farms").select("id, code, name").eq("company_id", membership.company_id).order("code"),
+    supabase.from("ponds").select("id, farm_id"),
+  ]);
+  const farms = farmsRes.error ? [] : (farmsRes.data ?? []) as { id: string; code: string; name: string }[];
+  const farmById = new Map(farms.map((x) => [x.id, x]));
+  const pondFarm = new Map(pondFarmRes.error ? [] : (pondFarmRes.data ?? []).map((x) => [x.id as string, farmById.get(x.farm_id as string)]));
+  const manyFarms = farms.filter((x) => x.code !== "00").length > 1 || farms.some((x) => x.code === "00");
 
   const day = today();
   const rows = (data ?? [])
@@ -34,10 +43,11 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
       const open = cycles.find((c) => c.closed_at == null) ?? null;
       const closed = cycles.filter((c) => c.closed_at != null);
       const days = open ? Math.max(0, daysBetween(open.stocking_date, day)) : null;
-      return { id: p.id, name: p.name, hectares: Number(p.hectares), status: p.status, open, last: closed[0] ?? null, closedCount: closed.length, days };
+      const farm = pondFarm.get(p.id);
+      return { id: p.id, name: p.name, hectares: Number(p.hectares), status: p.status, open, last: closed[0] ?? null, closedCount: closed.length, days, farm };
     })
-    // Orden natural: P2 antes de P10.
-    .sort((a, b) => a.name.localeCompare(b.name, "es", { numeric: true }));
+    // Por camaronera y, dentro, en orden natural: P2 antes de P10.
+    .sort((a, b) => (a.farm?.code ?? "").localeCompare(b.farm?.code ?? "", "es", { numeric: true }) || a.name.localeCompare(b.name, "es", { numeric: true }));
 
   const inCulture = rows.filter((r) => r.open);
   const free = rows.filter((r) => !r.open);
@@ -121,7 +131,7 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
                         {target
                           ? <Link href={`/ciclos/${target.id}`} className="row-link">{r.name}</Link>
                           : <span className="row-name">{r.name}</span>}
-                        <span className="cell-sub">{fmt(r.hectares, 2)} ha</span>
+                        <span className="cell-sub">{manyFarms && r.farm ? `Cam. ${r.farm.code} · ` : ""}{fmt(r.hectares, 2)} ha</span>
                       </th>
                       <td>
                         {r.open
@@ -159,6 +169,13 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
           {form === "piscina" && <Flash ok={ok} error={error} />}
           {atLimit && <p className="alert">Esta camaronera llegó al máximo de {limit} piscinas configurado. Pide al administrador del sistema que lo amplíe.</p>}
           <form action={createPond} className="form-stack">
+            {farms.length > 1 && (
+              <label>Camaronera
+                <select name="farm_id" defaultValue={farms.find((x) => x.code !== "00")?.id}>
+                  {farms.map((x) => <option key={x.id} value={x.id}>{x.code} · {x.name}</option>)}
+                </select>
+              </label>
+            )}
             <label>Nombre<input name="name" required placeholder="P1" autoComplete="off" /></label>
             <label>Hectáreas<input name="hectares" type="number" inputMode="decimal" step="0.01" min="0.01" required /></label>
             <label>Estado del estanque

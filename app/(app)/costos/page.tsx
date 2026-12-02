@@ -6,15 +6,15 @@ import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { fmt, requireCompany, today } from "@/lib/data";
 import { fmtDate } from "@/lib/format";
-import { KIND_LABEL, SOURCE_LABEL, parsePeriod, periodEnd, periodLabel, postableCenters, rollupTree, type CenterKind } from "@/lib/costos";
-import { costsReady, loadCenters, loadElements, loadPhases, loadSums, periodStatus } from "@/lib/costos-data";
-import { addMovement, createCenter, deleteCenter, deleteMovement, fillErpCodes, importErpStructure, saveLevels, updateCenter } from "./actions";
+import { KIND_LABEL, SOURCE_LABEL, centerRole, parsePeriod, periodEnd, periodLabel, postableCenters, rollupTree, type CenterKind } from "@/lib/costos";
+import { costsReady, loadCenters, loadElements, loadFarms, loadSums, periodStatus } from "@/lib/costos-data";
+import { addMovement, createCenter, createFarm, deleteCenter, deleteMovement, fillErpCodes, importErpStructure, saveLevels, updateCenter } from "./actions";
 import { CostosHead, MissingMigration } from "./CostosHead";
 
 export const metadata: Metadata = { title: "Costos" };
 
-type Search = { periodo?: string; ok?: string; error?: string; nuevo?: string; editar?: string };
-const NEW_KINDS: CenterKind[] = ["agrupador", "servicio", "comun", "administrativo", "productivo"];
+type Search = { periodo?: string; ok?: string; error?: string; nuevo?: string; editar?: string; etapas?: string };
+const NEW_KINDS: CenterKind[] = ["servicio", "administrativo", "comun", "agrupador"];
 const SHARED: CenterKind[] = ["servicio", "comun", "administrativo"];
 
 export default async function CostosPage({ searchParams }: { searchParams: Promise<Search> }) {
@@ -26,7 +26,7 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
   if (!(await costsReady(db))) return <><h1>Costos</h1><MissingMigration /></>;
   const cid = membership.company_id;
 
-  const [centers, sums, elements, status, levels, movements, phases] = await Promise.all([
+  const [centers, sums, elements, status, levels, movements, farms] = await Promise.all([
     loadCenters(db, cid),
     loadSums(db, cid, period),
     loadElements(db, cid),
@@ -36,23 +36,30 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
       .select("*, cost_centers(path, name), cost_elements(name)")
       .eq("company_id", cid).eq("period", period)
       .order("date", { ascending: false }).order("created_at", { ascending: false }).limit(100),
-    loadPhases(db, cid),
+    loadFarms(db, cid),
   ]);
-  const phaseName = new Map(phases.map((p) => [p.code, p.name]));
   const withErp = centers.filter((c) => c.erp_code).length;
-  const rows = rollupTree(centers, sums);
+  const allRows = rollupTree(centers, sums);
+  // Las etapas (10 a 90) de cada corrida se ven al pedirlas; si no, la corrida muestra su total.
+  const showStages = sp.etapas === "1";
+  const rows = showStages ? allRows : allRows.filter((r) => r.center.kind !== "etapa");
+  const farmNodes = allRows.filter((r) => r.center.farm_id);
+  const pondsPerFarm = new Map(farmNodes.map((f) => [f.center.id, allRows.filter((r) => r.center.parent_id === f.center.id && r.center.pond_id).length]));
+  const parentChoices = allRows.filter((r) => !r.center.parent_id || r.center.farm_id || (r.center.kind === "agrupador" && !r.center.pond_id));
   const root = rows.find((r) => r.center.parent_id == null);
-  const pending = rows.filter((r) => SHARED.includes(r.center.kind)).reduce((a, r) => a + r.own.period, 0);
-  const postable = postableCenters(rows);
+  const pending = allRows.filter((r) => SHARED.includes(r.center.kind)).reduce((a, r) => a + r.own.period, 0);
+  const postable = postableCenters(allRows);
   const levelName = new Map((levels.data ?? []).map((l) => [l.depth, l.name]));
   const maxDepth = Math.max(0, ...centers.map((c) => c.depth));
   const editing = sp.editar ? centers.find((c) => c.id === sp.editar) : undefined;
+  const editingPond = Boolean(editing?.pond_id && editing.kind === "productivo");
+  const editingStructural = Boolean(editing && (!editing.parent_id || editing.farm_id || editing.pond_id || editing.cycle_id || editing.kind === "etapa"));
   const qp = `periodo=${period.slice(0, 7)}`;
   const here = `/costos?${qp}`;
   const open = status === "abierto";
   const movs = (movements.data ?? []) as unknown as Array<{
     id: string; date: string; qty: number | null; unit: string | null; amount: number; source_type: string;
-    document_ref: string | null; note: string | null; phase_code?: string | null; cost_centers: { path: string; name: string } | null; cost_elements: { name: string } | null;
+    document_ref: string | null; note: string | null; cost_centers: { path: string; name: string } | null; cost_elements: { name: string } | null;
   }>;
 
   return (
@@ -86,11 +93,12 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
           <span className="count">{centers.length}</span>
           <div className="page-actions panel-meta">
             {open && <Link href={`${here}&nuevo=costo`} scroll={false} className="btn btn-ghost btn-sm">Registrar costo</Link>}
+            <Link href={`${here}${showStages ? "" : "&etapas=1"}`} scroll={false} className="btn btn-ghost btn-sm">{showStages ? "Ocultar etapas" : "Ver etapas"}</Link>
             <Link href={`${here}&nuevo=centro`} scroll={false} className="btn btn-sm">Nuevo centro</Link>
           </div>
         </header>
         <p className="panel-note">
-          Cada piscina y cada corrida tienen su centro automático. Agrega granjas, sectores o centros de servicio (bombeo, bodega, guardianía) y mueve las piscinas debajo. Los costos se registran en los centros sin hijos; los de arriba solo suman.
+          Cinco niveles, con el código del ERP: empresa (1) › camaronera (1.12) › piscina (1.12.001) › corrida (1.12.001.2601) › etapa (.10 Preparación … .90 Ajustes). Piscinas, corridas y etapas se crean solas; los costos se registran en las etapas y en los centros de servicio (1.12.901 a 905), y los niveles de arriba solo suman.
         </p>
         <div className="table-wrap">
           <table className="data cost-tree">
@@ -111,7 +119,7 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
                     {r.center.name}
                     <span className="cell-sub">{r.center.path}{levelName.get(r.center.depth) ? ` · ${levelName.get(r.center.depth)}` : ""}</span>
                   </th>
-                  <td className="hide-sm">{KIND_LABEL[r.center.kind]}</td>
+                  <td className="hide-sm">{centerRole(r.center)}</td>
                   <td className="hide-sm">{r.center.erp_code ?? <span className="muted">—</span>}</td>
                   <td className="num">{fmt(r.rolled.period, 2)}</td>
                   <td className="num">{fmt(r.rolled.total, 2)}</td>
@@ -152,7 +160,7 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
                   <tr key={m.id}>
                     <td>{fmtDate(m.date, { year: false })}</td>
                     <td>{m.cost_centers?.name}<span className="cell-sub">{m.cost_centers?.path}</span></td>
-                    <td>{m.cost_elements?.name}{m.phase_code ? <span className="cell-sub">Fase {phaseName.get(m.phase_code) ?? m.phase_code}</span> : null}</td>
+                    <td>{m.cost_elements?.name}</td>
                     <td className="num hide-sm">{m.qty == null ? "—" : `${fmt(Number(m.qty), 2)} ${m.unit ?? ""}`}</td>
                     <td className="num">{fmt(Number(m.amount), 2)}</td>
                     <td className="hide-sm">{SOURCE_LABEL[m.source_type] ?? m.source_type}{m.document_ref ? <span className="cell-sub">{m.document_ref}</span> : null}</td>
@@ -178,17 +186,59 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
         </p>
       </section>
 
+      <section className="panel" aria-labelledby="camaroneras">
+        <header className="panel-head">
+          <h2 id="camaroneras">Camaroneras</h2>
+          <span className="count">{farms.length}</span>
+        </header>
+        {farmNodes.length > 0 && (
+          <div className="table-wrap">
+            <table className="data">
+              <thead>
+                <tr>
+                  <th scope="col">Código</th>
+                  <th scope="col">Camaronera</th>
+                  <th scope="col" className="num">Piscinas</th>
+                  <th scope="col" className="num">Acumulado</th>
+                  <th scope="col"><span className="sr-only">Acciones</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {farmNodes.map((f) => (
+                  <tr key={f.center.id}>
+                    <td>{f.center.path}</td>
+                    <th scope="row">{f.center.name}</th>
+                    <td className="num">{pondsPerFarm.get(f.center.id) ?? 0}</td>
+                    <td className="num">{fmt(f.rolled.total, 2)}</td>
+                    <td className="row-actions">
+                      <Link href={`${here}&editar=${f.center.id}`} scroll={false} className="btn btn-ghost btn-sm" aria-label={`Editar ${f.center.name}`}>Editar</Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <form action={createFarm} className="panel-body form-grid">
+          <input type="hidden" name="volver" value={here} />
+          <label>Número<input name="code" required pattern="[0-9]{1,4}" inputMode="numeric" placeholder="12" autoComplete="off" /></label>
+          <label>Nombre<input name="name" placeholder="Camaronera 12" /></label>
+          <div className="form-end"><SubmitButton pending="Creando…">Agregar camaronera</SubmitButton></div>
+        </form>
+        <p className="panel-foot">Cada piscina pertenece a una camaronera. Las piscinas sin camaronera quedan en «00 Camaronera por asignar» hasta que las muevas.</p>
+      </section>
+
       <section className="panel" aria-labelledby="erp-estructura">
         <header className="panel-head">
           <h2 id="erp-estructura">Estructura del ERP</h2>
           <span className="panel-meta">{withErp} de {centers.length} centros con código del ERP</span>
         </header>
         <p className="panel-note">
-          Sube el Excel de centros de costos del ERP (columnas Código y Centro de costos). Se crean las camaroneras y sus centros de administración y servicios (901 a 905) con su código, y las fases de la corrida (10 Preparación … 90 Ajustes autorizados). Cada piscina toma el código «camaronera.número» y cada corrida «piscina.AANN» (año y número de corrida); los asientos van a «corrida.fase».
+          Sube el Excel de centros de costos del ERP (columnas Código y Centro de costos). Se crean las camaroneras que falten, sus centros de administración y servicios (901 a 905) y las etapas de la corrida. Cada piscina toma «camaronera.número», cada corrida «piscina.AANN» (año y número de corrida del año) y cada etapa «corrida.EE»: el código de la app es el mismo del ERP.
         </p>
         <form action={importErpStructure} className="panel-body form-grid">
           <label>Archivo<input name="archivo" type="file" accept=".xlsx,.csv,.txt" required /></label>
-          <label>Solo esta camaronera (opcional)<input name="camaronera" placeholder="1.12" pattern="[0-9.]+" autoComplete="off" /></label>
+          <label>Solo esta camaronera (opcional)<input name="camaronera" placeholder="12" pattern="[0-9.]+" autoComplete="off" /></label>
           <div className="form-end"><SubmitButton pending="Importando…">Importar estructura</SubmitButton></div>
         </form>
         <form action={fillErpCodes} className="panel-actions">
@@ -198,7 +248,7 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
 
       <form action={saveLevels} className="panel" aria-labelledby="niveles">
         <header className="panel-head"><h2 id="niveles">Niveles del árbol</h2></header>
-        <p className="panel-note">Nombre de cada nivel, de la raíz hacia abajo (por ejemplo Empresa, Granja, Sector, Piscina, Corrida). Es solo una etiqueta: el árbol admite la profundidad que necesites.</p>
+        <p className="panel-note">Nombre de cada nivel, de la raíz hacia abajo (Empresa, Camaronera, Piscina, Corrida, Etapa de la corrida). Es solo una etiqueta.</p>
         <div className="panel-body form-grid">
           {Array.from({ length: maxDepth + 2 }, (_, d) => (
             <label key={d}>Nivel {d}<input name={`nivel_${d}`} defaultValue={levelName.get(d) ?? ""} placeholder={d === maxDepth + 1 ? "Opcional" : undefined} /></label>
@@ -213,24 +263,24 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
           <form action={createCenter} className="form-stack">
             <input type="hidden" name="volver" value={`${here}&nuevo=centro`} />
             <label>Dentro de
-              <select name="parent_id" required defaultValue={root?.center.id}>
-                {rows.map((r) => <option key={r.center.id} value={r.center.id}>{"· ".repeat(r.center.depth)}{r.center.name} ({r.center.path})</option>)}
+              <select name="parent_id" required defaultValue={farmNodes[0]?.center.id ?? root?.center.id}>
+                {parentChoices.map((r) => <option key={r.center.id} value={r.center.id}>{"· ".repeat(r.center.depth)}{r.center.name} ({r.center.path})</option>)}
               </select>
             </label>
             <div className="form-row">
-              <label>Código<input name="code" required pattern="[A-Za-z0-9_\-]{1,30}" placeholder="G1, S2, BOMBEO" autoComplete="off" /></label>
+              <label>Código<input name="code" required pattern="[A-Za-z0-9_\-]{1,30}" placeholder="906" autoComplete="off" /></label>
               <label>Tipo
-                <select name="kind" defaultValue="agrupador">
+                <select name="kind" defaultValue="servicio">
                   {NEW_KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
                 </select>
               </label>
             </div>
-            <label>Nombre<input name="name" required placeholder="Granja Puerto Bolívar, Estación de bombeo…" /></label>
+            <label>Nombre<input name="name" required placeholder="Bodega, Estación de bombeo…" /></label>
             <div className="form-row">
               <label>Hectáreas<input name="hectares" type="number" inputMode="decimal" step="0.01" min="0.01" /></label>
               <label>Código en el ERP<input name="erp_code" autoComplete="off" /></label>
             </div>
-            <p className="muted small-note">Agrupador: solo suma a sus hijos (granja, sector). Servicio y común: reciben costos compartidos que luego se prorratean a las corridas. Administrativo: gerencia u oficina.</p>
+            <p className="muted small-note">Para centros de administración y servicios de una camaronera (901 a 905 en el ERP): reciben costos compartidos que luego se prorratean a las corridas. Las camaroneras se agregan en su panel; piscinas, corridas y etapas se crean solas.</p>
             <SubmitButton>Crear centro</SubmitButton>
           </form>
         </Drawer>
@@ -251,14 +301,6 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
                 {elements.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
               </select>
             </label>
-            {phases.length > 0 && (
-              <label>Fase de la corrida (solo si el centro es una corrida)
-                <select name="phase_code" defaultValue="">
-                  <option value="">Automática (engorde)</option>
-                  {phases.map((p) => <option key={p.code} value={p.code}>{p.code} · {p.name}</option>)}
-                </select>
-              </label>
-            )}
             <div className="form-row">
               <label>Fecha<input name="date" type="date" required defaultValue={day.slice(0, 7) === period.slice(0, 7) ? day : periodEnd(period)} /></label>
               <label>Monto sin IVA (USD)<input name="amount" type="number" inputMode="decimal" step="0.01" required /></label>
@@ -271,7 +313,7 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
               <label>Factura o comprobante<input name="document_ref" /></label>
               <label>Nota<input name="note" /></label>
             </div>
-            <p className="muted small-note">Registra aquí lo que no viene de un ciclo: combustible de bombeo, nómina de campo, depreciación, preparación de piscinas. Un monto negativo es una devolución o corrección.</p>
+            <p className="muted small-note">Registra aquí lo que no viene de un ciclo: combustible de bombeo, nómina de campo, depreciación, preparación de piscinas. En una corrida elige su etapa (por ejemplo .40 Cosecha). Un monto negativo es una devolución o corrección.</p>
             <SubmitButton>Registrar</SubmitButton>
           </form>
         </Drawer>
@@ -283,19 +325,32 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
           <form action={updateCenter} className="form-stack">
             <input type="hidden" name="id" value={editing.id} />
             <input type="hidden" name="volver" value={`${here}&editar=${editing.id}`} />
-            {editing.parent_id && (
+            {!editingStructural && editing.parent_id && (
               <label>Dentro de
                 <select name="parent_id" defaultValue={editing.parent_id}>
-                  {rows
+                  {parentChoices
                     .filter((r) => r.center.path !== editing.path && !r.center.path.startsWith(editing.path + "."))
                     .map((r) => <option key={r.center.id} value={r.center.id}>{"· ".repeat(r.center.depth)}{r.center.name} ({r.center.path})</option>)}
                 </select>
               </label>
             )}
+            {editingPond && (
+              <label>Camaronera
+                <select name="farm_id" defaultValue={farmNodes.find((f) => f.center.id === editing.parent_id)?.center.farm_id ?? ""}>
+                  {farms.map((x) => <option key={x.id} value={x.id}>{x.code} · {x.name}</option>)}
+                </select>
+              </label>
+            )}
             <div className="form-row">
-              <label>Código<input name="code" defaultValue={editing.code} required pattern="[A-Za-z0-9_\-]{1,30}" autoComplete="off" /></label>
-              {editing.pond_id || editing.cycle_id || !editing.parent_id ? (
-                <label>Tipo<input value={KIND_LABEL[editing.kind]} readOnly /></label>
+              {editing.farm_id ? (
+                <label>Número<input name="code" defaultValue={editing.code} required pattern="[0-9]{1,4}" inputMode="numeric" autoComplete="off" /></label>
+              ) : editingStructural ? (
+                <label>Código<input value={editing.path} readOnly /></label>
+              ) : (
+                <label>Código<input name="code" defaultValue={editing.code} required pattern="[A-Za-z0-9_\-]{1,30}" autoComplete="off" /></label>
+              )}
+              {editingStructural ? (
+                <label>Nivel<input value={centerRole(editing)} readOnly /></label>
               ) : (
                 <label>Tipo
                   <select name="kind" defaultValue={editing.kind}>
@@ -304,14 +359,18 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
                 </label>
               )}
             </div>
-            <label>Nombre<input name="name" defaultValue={editing.name} required /></label>
+            {editingPond ? (
+              <label>Nombre<input value={editing.name} readOnly /></label>
+            ) : (
+              <label>Nombre<input name="name" defaultValue={editing.name} required /></label>
+            )}
             <div className="form-row">
               <label>Hectáreas<input name="hectares" type="number" inputMode="decimal" step="0.01" min="0.01" defaultValue={editing.hectares == null ? "" : String(editing.hectares)} /></label>
               <label>Código en el ERP<input name="erp_code" defaultValue={editing.erp_code ?? ""} autoComplete="off" /></label>
             </div>
             <SubmitButton>Guardar</SubmitButton>
           </form>
-          {!editing.pond_id && !editing.cycle_id && editing.parent_id && (
+          {!editingStructural && (
             <form action={deleteCenter} className="form-stack drawer-danger">
               <input type="hidden" name="id" value={editing.id} />
               <SubmitButton className="danger-ghost" pending="Eliminando…" confirm={`¿Eliminar el centro ${editing.name}? Solo se puede si no tiene costos ni centros hijos.`}>Eliminar centro</SubmitButton>

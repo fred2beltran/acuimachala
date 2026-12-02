@@ -19,7 +19,7 @@ export async function fetchAll<T>(page: (from: number, to: number) => Page<T>, s
 export const loadCenters = (db: Db, cid: string) =>
   fetchAll<Center>((a, b) =>
     db.from("cost_centers")
-      .select("id, parent_id, code, path, depth, name, kind, pond_id, cycle_id, hectares, erp_code, valid_to")
+      .select("id, parent_id, code, path, depth, name, kind, pond_id, cycle_id, farm_id, hectares, erp_code, valid_to")
       .eq("company_id", cid).order("path").range(a, b),
   );
 
@@ -45,12 +45,17 @@ export async function periodStatus(db: Db, cid: string, period: string): Promise
   return (data?.status as PeriodStatus | undefined) ?? "abierto";
 }
 
-/** ¿Ya existe la migración 0007? Sin ella, las pantallas de costos muestran cómo aplicarla. */
+/** ¿Ya están las migraciones 0007 a 0009? Sin ellas, las pantallas de costos muestran cómo aplicarlas. */
 export async function costsReady(db: Db): Promise<boolean> {
-  const { error } = await db.from("cost_elements").select("id").limit(1);
-  return !error || !["42P01", "PGRST205", "PGRST204"].includes(error.code ?? "");
+  const { error } = await db.from("cost_centers").select("farm_id").limit(1);
+  return !error || !["42P01", "42703", "PGRST205", "PGRST204"].includes(error.code ?? "");
 }
 
 /** Fases de la corrida (migración 0008). Sin la migración devuelve una lista vacía. */
 export const loadPhases = async (db: Db, cid: string) =>
   ((await db.from("cost_phases").select("code, name").eq("company_id", cid).order("sort_order")).data ?? []) as Phase[];
+
+export type Farm = { id: string; code: string; name: string };
+/** Camaroneras (migración 0009). Sin la migración devuelve una lista vacía. */
+export const loadFarms = async (db: Db, cid: string) =>
+  ((await db.from("farms").select("id, code, name").eq("company_id", cid).order("code")).data ?? []) as Farm[];

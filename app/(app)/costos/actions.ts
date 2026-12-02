@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { requireCompany } from "@/lib/data";
 import ExcelJS from "exceljs";
-import { buildJournalLines, farmPathCode, movementsFor, parseErpStructure, periodLabel, type JournalKind } from "@/lib/costos";
+import { buildJournalLines, movementsFor, parseErpStructure, periodLabel, type JournalKind } from "@/lib/costos";
 import { loadCenters, loadElements, loadMappings, loadPeriodMovements } from "@/lib/costos-data";
 import { ERP_KEY_COOKIE, generateErpKey } from "@/lib/erp-key";
 
@@ -69,19 +69,51 @@ export async function createCenter(f: FormData) {
 }
 
 export async function updateCenter(f: FormData) {
-  const { db } = await admin();
+  const { db, cid } = await admin();
   const id = str(f, "id");
   const path = back(f, "/costos");
+  const { data: c } = await db.from("cost_centers").select("id, parent_id, kind, farm_id, pond_id, cycle_id").eq("id", id ?? "").eq("company_id", cid).single();
+  if (!c) fail(path, "El centro no existe.");
+  // Camaronera: se edita en su tabla y el centro la sigue (código y nombre).
+  if (c.farm_id) {
+    const code = str(f, "code");
+    const { error } = await db.from("farms").update({ name: str(f, "name"), ...(code ? { code } : {}) }).eq("id", c.farm_id);
+    if (error) fail(path, error.code === "23514" ? "El número de camaronera lleva de 1 a 4 dígitos." : error);
+    done(path.replace(/[?&]editar=[^&]*/, ""), "Camaronera actualizada");
+  }
   const patch: Record<string, unknown> = { name: str(f, "name"), erp_code: str(f, "erp_code"), hectares: num(f, "hectares") };
-  const parent = str(f, "parent_id");
-  if (parent) patch.parent_id = parent;
-  const code = str(f, "code");
-  if (code) patch.code = code.toUpperCase();
-  const kind = str(f, "kind");
-  if (kind) patch.kind = kind;
-  const { error } = await db.from("cost_centers").update(patch).eq("id", id ?? "");
+  // Piscina: cambiar de camaronera mueve la piscina con sus corridas y etapas.
+  if (c.pond_id && c.kind === "productivo") {
+    const farm = str(f, "farm_id");
+    if (farm) {
+      const { error } = await db.from("ponds").update({ farm_id: farm }).eq("id", c.pond_id);
+      if (error) fail(path, error.code === "23505" ? "Esa camaronera ya tiene una piscina con ese nombre." : error);
+    }
+    delete patch.name;
+  }
+  // Los centros de la estructura (empresa, piscina, corrida, etapa) no cambian de lugar ni de código.
+  const structural = !c.parent_id || c.pond_id || c.cycle_id || c.kind === "etapa";
+  if (!structural) {
+    const parent = str(f, "parent_id");
+    if (parent) patch.parent_id = parent;
+    const code = str(f, "code");
+    if (code) patch.code = code.toUpperCase();
+    const kind = str(f, "kind");
+    if (kind) patch.kind = kind;
+  }
+  const { error } = await db.from("cost_centers").update(patch).eq("id", c.id);
   if (error) fail(path, error);
   done(path.replace(/[?&]editar=[^&]*/, ""), "Centro actualizado");
+}
+
+export async function createFarm(f: FormData) {
+  const { db, cid } = await admin();
+  const path = back(f, "/costos");
+  const code = (str(f, "code") ?? "").replace(/^1\./, "");
+  if (!/^[0-9]{1,4}$/.test(code)) fail(path, "El número de camaronera lleva de 1 a 4 dígitos (por ejemplo 12).");
+  const { error } = await db.from("farms").insert({ company_id: cid, code, name: str(f, "name") ?? `Camaronera ${code}` });
+  if (error) fail(path, error.code === "23505" ? `Ya existe la camaronera ${code}.` : error);
+  done(path.replace(/[?&]nuevo=camaronera/, ""), `Camaronera ${code} creada`);
 }
 
 export async function deleteCenter(f: FormData) {
@@ -117,8 +149,6 @@ export async function addMovement(f: FormData) {
     document_ref: str(f, "document_ref"),
     note: str(f, "note"),
     source_type: "manual",
-    // Solo aplica en corridas; sin la migración 0008 no se envía.
-    ...(str(f, "phase_code") ? { phase_code: str(f, "phase_code") } : {}),
   });
   if (error) fail(path, error);
   done(path.replace(/[?&]nuevo=costo/, ""), "Costo registrado");
@@ -139,7 +169,7 @@ export async function createRule(f: FormData) {
   const basis = str(f, "basis");
   let fixed: Record<string, number> | null = null;
   if (basis === "fijo") {
-    // Una línea por destino: "EMP.P1.C202609 = 60".
+    // Una línea por destino: "1.12.001.2601.30 = 60".
     const lines = (str(f, "fixed") ?? "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     const { data: centers } = await db.from("cost_centers").select("id, path").eq("company_id", cid);
     const byPath = new Map((centers ?? []).map((c) => [c.path.toUpperCase(), c.id]));
@@ -161,6 +191,7 @@ export async function createRule(f: FormData) {
     fixed_shares: fixed,
     step_order: num(f, "step_order") ?? 100,
     valid_from: periodFrom(f) ?? undefined,
+    ...(str(f, "target_stage") ? { target_stage: str(f, "target_stage") } : {}),
   });
   if (error) fail(path + "?nuevo=regla", error);
   done(path, `Regla ${str(f, "name")} creada`);
@@ -321,9 +352,9 @@ async function readCodeRows(file: File): Promise<[unknown, unknown][]> {
 }
 
 /**
- * Importa la estructura de centros del ERP: código de la raíz, camaroneras (agrupadores) y
- * sus centros de administración y servicios (9xx). Las piscinas y corridas los crea la app;
- * su código del ERP se completa solo al quedar dentro de su camaronera.
+ * Importa la estructura de centros del ERP: camaroneras (1.NN) y sus centros de administración
+ * y servicios (1.NN.9xx), y el catálogo de etapas. Las piscinas, corridas y etapas las crea la
+ * app; como el código interno es el del ERP, toman 1.NN.NNN, 1.NN.NNN.AANN y 1.NN.NNN.AANN.EE.
  */
 export async function importErpStructure(f: FormData) {
   const { db, cid } = await admin();
@@ -339,44 +370,39 @@ export async function importErpStructure(f: FormData) {
   }
   if (structure.farms.length === 0) fail(path, "El archivo no trae camaroneras con códigos como 1.12, 1.12.001, 1.12.901.");
   const only = str(f, "camaronera");
-  const farms = only ? structure.farms.filter((x) => x.code === only) : structure.farms;
+  const farms = only ? structure.farms.filter((x) => x.code === only || x.code === `1.${only}`) : structure.farms;
   if (only && farms.length === 0) fail(path, `El archivo no trae la camaronera ${only}.`);
 
-  const { data: centers } = await db.from("cost_centers").select("id, parent_id, code, erp_code").eq("company_id", cid);
-  const root = (centers ?? []).find((c) => c.parent_id == null);
-  if (!root) fail(path, "Falta la raíz del árbol. ¿Se aplicó la migración 0007?");
-  const byErp = new Map((centers ?? []).filter((c) => c.erp_code).map((c) => [c.erp_code as string, c.id as string]));
+  const { data: existing } = await db.from("farms").select("id, code").eq("company_id", cid);
+  const farmIds = new Map((existing ?? []).map((x) => [x.code as string, x.id as string]));
+  const { data: centers } = await db.from("cost_centers").select("id, path, farm_id").eq("company_id", cid);
+  const paths = new Set((centers ?? []).map((c) => c.path as string));
   let created = 0;
-  const ensure = async (erp: string, row: Record<string, unknown>) => {
-    if (byErp.has(erp)) return byErp.get(erp)!;
-    const { data, error } = await db.from("cost_centers").insert({ company_id: cid, erp_code: erp, ...row }).select("id").single();
-    if (error) fail(path, error);
-    created++;
-    byErp.set(erp, data.id);
-    return data.id as string;
-  };
-
-  // Una sola camaronera: esta empresa ES esa camaronera (la raíz toma su código).
-  // Varias: la raíz es el grupo y cada camaronera es un agrupador debajo.
-  const rootErp = only ?? structure.root;
-  if (rootErp && root.erp_code !== rootErp) {
-    const { error } = await db.from("cost_centers").update({ erp_code: rootErp }).eq("id", root.id);
-    if (error) fail(path, error);
-    byErp.set(rootErp, root.id);
-  }
   for (const farm of farms) {
-    const farmId = only ? root.id : await ensure(farm.code, { parent_id: root.id, code: farmPathCode(farm.code), name: farm.name, kind: "agrupador" });
+    const code = farm.code.split(".")[1];
+    if (!farmIds.has(code)) {
+      const { data, error } = await db.from("farms").insert({ company_id: cid, code, name: farm.name || `Camaronera ${code}` }).select("id").single();
+      if (error) fail(path, error);
+      farmIds.set(code, data.id);
+      created++;
+    }
+    const { data: node } = await db.from("cost_centers").select("id, path").eq("farm_id", farmIds.get(code)!).single();
+    if (!node) fail(path, `No se encontró el centro de la camaronera ${code}.`);
     for (const s of farm.services) {
-      await ensure(s.code, { parent_id: farmId, code: `S${s.code.split(".").pop()}`, name: s.name, kind: s.kind });
+      const sc = s.code.split(".").pop()!;
+      if (paths.has(`${node.path}.${sc}`)) continue;
+      const { error } = await db.from("cost_centers").insert({ company_id: cid, parent_id: node.id, code: sc, name: s.name, kind: s.kind });
+      if (error) fail(path, error);
+      paths.add(`${node.path}.${sc}`);
+      created++;
     }
   }
   if (structure.phases.length > 0) {
     await db.from("cost_phases").upsert(structure.phases.map((p, i) => ({ company_id: cid, code: p.code, name: p.name, sort_order: (i + 1) * 10 })));
   }
-  const { data: filled } = await db.rpc("fill_erp_codes", { cid });
   const ponds = farms.reduce((a, x) => a + x.ponds.length, 0);
-  done(path, `Estructura del ERP importada: ${created} centros nuevos, ${filled ?? 0} códigos completados. ` +
-    (only ? "Las piscinas toman su código por el número de su nombre." : `Mueve cada piscina a su camaronera (Editar → Dentro de) y su código se completa solo. El ERP trae ${ponds} piscinas.`));
+  done(path, `Estructura del ERP importada: ${created} camaroneras y centros nuevos. ` +
+    `Asigna cada piscina a su camaronera (Piscinas o Editar) y toma su código solo. El ERP trae ${ponds} piscinas.`);
 }
 
 export async function fillErpCodes() {

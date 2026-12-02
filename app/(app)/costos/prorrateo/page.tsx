@@ -7,7 +7,7 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { fmt, requireCompany, today } from "@/lib/data";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 import { BASIS_LABEL, KIND_LABEL, parsePeriod, periodLabel, postableCenters, rollupTree } from "@/lib/costos";
-import { costsReady, loadCenters, loadSums, periodStatus } from "@/lib/costos-data";
+import { costsReady, loadCenters, loadPhases, loadSums, periodStatus } from "@/lib/costos-data";
 import { createRule, deleteRule, reverseAllocation, runAllocation } from "../actions";
 import { CostosHead, MissingMigration } from "../CostosHead";
 
@@ -17,6 +17,7 @@ type Search = { periodo?: string; ok?: string; error?: string; nuevo?: string };
 type Rule = {
   id: string; name: string; from_center_id: string; basis: string; scope_path: string | null;
   fixed_shares: Record<string, number> | null; step_order: number; valid_from: string; valid_to: string | null;
+  target_stage?: string | null;
 };
 
 export default async function ProrrateoPage({ searchParams }: { searchParams: Promise<Search> }) {
@@ -28,20 +29,23 @@ export default async function ProrrateoPage({ searchParams }: { searchParams: Pr
   if (!(await costsReady(db))) return <><h1>Prorrateo</h1><MissingMigration /></>;
   const cid = membership.company_id;
 
-  const [centers, sums, status, rulesRes, runsRes] = await Promise.all([
+  const [centers, sums, status, rulesRes, runsRes, phases] = await Promise.all([
     loadCenters(db, cid),
     loadSums(db, cid, period),
     periodStatus(db, cid, period),
     db.from("allocation_rules").select("*").eq("company_id", cid).order("step_order").order("created_at"),
     db.from("allocation_runs").select("id, period, status, warnings, created_at").eq("company_id", cid).order("created_at", { ascending: false }).limit(12),
+    loadPhases(db, cid),
   ]);
   const rows = rollupTree(centers, sums);
   const byId = new Map(centers.map((c) => [c.id, c]));
   const rowById = new Map(rows.map((r) => [r.center.id, r]));
   const rules = (rulesRes.data ?? []) as Rule[];
   const runs = runsRes.data ?? [];
-  const sources = postableCenters(rows).filter((c) => !c.cycle_id);
-  const groups = rows.filter((r) => !r.leaf);
+  const sources = postableCenters(rows).filter((c) => !c.cycle_id && c.kind !== "etapa");
+  const phaseName = new Map(phases.map((p) => [p.code, p.name]));
+  // Rama que recibe: la empresa o una camaronera.
+  const groups = rows.filter((r) => !r.leaf && (!r.center.parent_id || r.center.farm_id || (r.center.kind === "agrupador" && !r.center.pond_id)));
   const here = `/costos/prorrateo?periodo=${period.slice(0, 7)}`;
   const open = status === "abierto";
   const applied = runs.find((r) => r.period === period && r.status === "aplicado");
@@ -57,7 +61,7 @@ export default async function ProrrateoPage({ searchParams }: { searchParams: Pr
           {applied ? <span className="status verde">Aplicado</span> : <span className="status neutral">Sin aplicar</span>}
         </header>
         <p className="panel-note">
-          Toma el saldo del mes de cada centro origen y lo reparte, elemento por elemento, entre las corridas activas del mes según su base. Las reglas corren en orden: primero las de menor número (método escalonado), así un servicio puede repartirse a otro antes de llegar a las corridas. Volver a correrlo reemplaza el anterior.
+          Toma el saldo del mes de cada centro origen y lo reparte, elemento por elemento, entre las corridas activas del mes según su base, en la etapa que diga la regla (normalmente .30 Engorde). Las reglas corren en orden: primero las de menor número (método escalonado), así un servicio puede repartirse a otro antes de llegar a las corridas. Volver a correrlo reemplaza el anterior.
         </p>
         {applied && applied.warnings?.length > 0 && (
           <ul className="panel-body warn-list">{applied.warnings.map((w: string) => <li key={w} className="alert">{w}</li>)}</ul>
@@ -116,7 +120,7 @@ export default async function ProrrateoPage({ searchParams }: { searchParams: Pr
                       <td className="hide-sm cell-wrap">
                         {r.basis === "fijo"
                           ? fixed.map(([id, w]) => `${byId.get(id)?.path ?? "?"} (${w})`).join(", ")
-                          : r.scope_path ? `Corridas bajo ${r.scope_path}` : "Todas las corridas activas"}
+                          : `${r.scope_path ? `Corridas bajo ${r.scope_path}` : "Todas las corridas activas"} · etapa ${r.target_stage ?? "30"}${phaseName.get(r.target_stage ?? "30") ? ` ${phaseName.get(r.target_stage ?? "30")}` : ""}`}
                       </td>
                       <td className="hide-sm">Desde {fmtDate(r.valid_from)}{r.valid_to ? ` hasta ${fmtDate(r.valid_to)}` : ""}</td>
                       <td className="row-actions">
@@ -190,8 +194,15 @@ export default async function ProrrateoPage({ searchParams }: { searchParams: Pr
                   {groups.map((r) => <option key={r.center.id} value={r.center.path}>{"· ".repeat(r.center.depth)}{r.center.name} ({r.center.path})</option>)}
                 </select>
               </label>
+              {phases.length > 0 && (
+                <label>Etapa de la corrida que recibe
+                  <select name="target_stage" defaultValue="30">
+                    {phases.map((p) => <option key={p.code} value={p.code}>{p.code} · {p.name}</option>)}
+                  </select>
+                </label>
+              )}
               <label>Porcentajes fijos (solo base «Porcentajes fijos»)
-                <textarea name="fixed" rows={4} placeholder={"EMP.TALLER = 30\nEMP.P1.C202609 = 70"} />
+                <textarea name="fixed" rows={4} placeholder={"1.12.902 = 30\n1.12.001.2601.30 = 70"} />
               </label>
               <label>Vigente desde<input name="periodo" type="month" defaultValue={period.slice(0, 7)} required /></label>
               <p className="muted small-note">
