@@ -44,7 +44,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             <SubmitButton pending={signup ? "Creando…" : "Ingresando…"}>{signup ? "Crear cuenta" : "Ingresar"}</SubmitButton>
           </form>
           {signup ? (
-            <p className="muted small">Empiezas gratis con hasta 3 piscinas. Si te invitaron a una camaronera, usa el mismo correo de la invitación.</p>
+            <p className="muted small">Si te invitaron a una camaronera, usa el mismo correo de la invitación.</p>
           ) : (
             <p className="small"><Link href="/login/recuperar">¿Olvidaste tu contraseña?</Link></p>
           )}

@@ -52,7 +52,10 @@ insert into feedings(company_id, cycle_id, date, kg, cost) values (:'company_a',
 insert into ponds(company_id, name, hectares) values (:'company_a', 'P-campo', 1);
 \set ON_ERROR_STOP on
 
--- Límite del plan gratis: 3 piscinas
+-- Límite de piscinas configurado (se baja a 3 solo para la prueba)
+reset role;
+update companies set pond_limit = 3 where name = 'Camaronera A';
+set role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
 insert into ponds(company_id, name, hectares) values (:'company_a', 'P2', 5), (:'company_a', 'P3', 5);
 \set ON_ERROR_STOP off
@@ -63,7 +66,7 @@ reset role;
 do $$ begin
   if (select count(*) from feedings) <> 2 then raise exception 'FALLO: se esperaban 2 registros de alimento, hay %', (select count(*) from feedings); end if;
   if exists (select 1 from ponds where name in ('P-campo', 'P4')) then raise exception 'FALLO: piscina no permitida creada'; end if;
-  if (select pond_limit from companies where name = 'Camaronera B') <> 3 then raise exception 'FALLO: B cambió su límite'; end if;
+  if (select pond_limit from companies where name = 'Camaronera B') <> 1000 then raise exception 'FALLO: B cambió su límite'; end if;
   raise notice 'OK: todas las pruebas de seguridad pasaron';
 end $$;
 
@@ -114,7 +117,7 @@ select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a
 select record_payment(:'company_a', 'pro', 0, '2099-01-01');
 \set ON_ERROR_STOP on
 select count(*) as a_ve_clientes from platform_companies() \gset
--- El dueño registra un pago: A pasa a básico (15 piscinas) hasta 2099
+-- El dueño registra un pago: A pasa a básico (1000 piscinas)
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000ff', false);
 select record_payment(:'company_a', 'basico', 30, '2099-01-01', 'transferencia', 'REF-1') is not null as pago_ok \gset
 select count(*) as dueno_ve_clientes from platform_companies() \gset
@@ -125,7 +128,7 @@ select count(*) as a_ve_pagos from payments \gset
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false);
 select count(*) as b_ve_pagos from payments \gset
 reset role;
--- Si vence, vuelve al límite gratis (3) aunque ya tenga 4
+-- Sin vencimientos: aunque la fecha haya pasado, el límite no baja
 update companies set plan_expires_at = '2000-01-01' where id = :'company_a';
 set role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
@@ -141,7 +144,7 @@ do $$ declare x record; begin
   if x.d_cli <> 2 then raise exception 'FALLO: el dueño debería ver 2 clientes, ve %', x.d_cli; end if;
   if x.a_pag <> 1 or x.b_pag <> 0 then raise exception 'FALLO: visibilidad de pagos (A %, B %)', x.a_pag, x.b_pag; end if;
   if not exists (select 1 from ponds where name = 'P4') then raise exception 'FALLO: plan básico no subió el límite'; end if;
-  if exists (select 1 from ponds where name = 'P5') then raise exception 'FALLO: plan vencido siguió permitiendo piscinas'; end if;
+  if not exists (select 1 from ponds where name = 'P5') then raise exception 'FALLO: una fecha vencida bajó el límite'; end if;
   if (select count(*) from payments) <> 1 then raise exception 'FALLO: un cliente registró un pago'; end if;
   raise notice 'OK: suscripciones';
 end $$;

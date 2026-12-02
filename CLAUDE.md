@@ -1,6 +1,6 @@
 # Acuimachala
 
-SaaS de gestión para camaroneras (Next.js 15 App Router, React 19, Supabase, Vercel). La interfaz y los textos van en español de Ecuador.
+Sistema interno de gestión para camaroneras (no se comercializa: sin precios ni planes; integrable con un ERP) (Next.js 15 App Router, React 19, Supabase, Vercel). La interfaz y los textos van en español de Ecuador.
 
 ## Reglas de diseño (obligatorias)
 

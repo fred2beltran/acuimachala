@@ -1,7 +1,5 @@
-import { fmtDate } from "@/lib/format";
-import Link from "next/link";
 import { APP_NAME } from "@/lib/brand";
-import { planStatus, requireCompany } from "@/lib/data";
+import { requireCompany } from "@/lib/data";
 import { AppNav } from "@/components/AppNav";
 import { signOut } from "../login/actions";
 import { switchCompany } from "./actions";
@@ -9,7 +7,6 @@ import { switchCompany } from "./actions";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { supabase, membership, memberships } = await requireCompany();
   const { data: isOwner } = await supabase.rpc("is_platform_admin");
-  const status = planStatus(membership.companies);
   const isAdmin = membership.role === "admin";
   const company =
     memberships.length > 1 ? (
@@ -33,12 +30,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         signOut={<form action={signOut}><button className="secondary small">Salir</button></form>}
       />
       <main id="contenido" tabIndex={-1}>
-        {isAdmin && status.expired && (
-          <p className="alert">Tu plan venció el {fmtDate(membership.companies.plan_expires_at)}. Mientras tanto rigen los límites del plan gratis. <Link href="/plan">Renovar</Link></p>
-        )}
-        {isAdmin && !status.expired && status.daysLeft != null && status.daysLeft <= 7 && (
-          <p className="alert">Tu plan vence en {status.daysLeft} días. <Link href="/plan">Renovar</Link></p>
-        )}
         {children}
       </main>
     </>

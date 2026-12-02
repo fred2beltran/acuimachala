@@ -149,9 +149,7 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
             </table>
           </div>
           <p className="panel-foot">
-            Plan {membership.companies.plan}: usas {rows.length} de {limit} piscinas.
-            {atLimit && isAdmin && <> Para agregar más, <Link href="/plan">cambia de plan</Link>.</>}
-            {" "}Toca una piscina para abrir su ciclo.
+            Toca una piscina para abrir su ciclo.
           </p>
         </section>
       )}
@@ -159,7 +157,7 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
       {panel === "piscina" && (
         <Drawer title="Nueva piscina" closeHref={qs({ ver: verParam })}>
           {form === "piscina" && <Flash ok={ok} error={error} />}
-          {atLimit && <p className="alert">Llegaste al límite de tu plan ({limit} piscinas). <Link href="/plan">Ver planes</Link></p>}
+          {atLimit && <p className="alert">Esta camaronera llegó al máximo de {limit} piscinas configurado. Pide al administrador del sistema que lo amplíe.</p>}
           <form action={createPond} className="form-stack">
             <label>Nombre<input name="name" required placeholder="P1" autoComplete="off" /></label>
             <label>Hectáreas<input name="hectares" type="number" inputMode="decimal" step="0.01" min="0.01" required /></label>
