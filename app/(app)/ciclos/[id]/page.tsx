@@ -13,7 +13,7 @@ import { computeCycleKpis, waterAlerts } from "@/lib/kpis";
 import { fmt, loadCycleData, requireCompany, today } from "@/lib/data";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 import { dailyFeed, rangesOf, waterSeries, weightSeries } from "@/lib/series";
-import { addRecord, closeCycle } from "../../actions";
+import { addRecord, closeCycle, updateStocking } from "../../actions";
 
 export const metadata: Metadata = { title: "Ciclo" };
 
@@ -257,6 +257,19 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
             <section className="panel" aria-labelledby="admin-reg">
               <header className="panel-head"><h2 id="admin-reg">Cosechas, gastos y cierre</h2><span className="panel-meta">Solo administradores</span></header>
               <div className="panel-body">
+                <details open={isOpen("siembra")}>
+                  <summary>Corregir siembra</summary>
+                  {formMsg("siembra")}
+                  <form action={updateStocking.bind(null, id)} className="inline">
+                    <label>Fecha de siembra<input name="stocking_date" type="date" defaultValue={raw.cycle.stocking_date} required /></label>
+                    <label>Larvas sembradas<input name="larvae_stocked" type="number" inputMode="numeric" min="1" defaultValue={String(raw.cycle.larvae_stocked)} required /></label>
+                    <label>Peso de siembra (g)<input name="stocking_weight_g" type="number" inputMode="decimal" step="0.001" min="0" defaultValue={String(raw.cycle.stocking_weight_g ?? 0)} /></label>
+                    <label>Costo de larva (USD)<input name="larvae_cost" type="number" inputMode="decimal" step="0.01" min="0" defaultValue={String(raw.cycle.larvae_cost ?? 0)} /></label>
+                    <label>Laboratorio<input name="hatchery" defaultValue={raw.cycle.hatchery ?? ""} /></label>
+                    <SubmitButton pending="Guardando…">Guardar cambios</SubmitButton>
+                  </form>
+                  <p className="muted small-note">El costo de larva en Costos se corrige solo. Si el mes de la siembra ya está cerrado, reábrelo primero en Costos › Cierre y ERP.</p>
+                </details>
                 <details open={isOpen("harvests")}>
                   <summary>Cosecha</summary>
                   {formMsg("harvests")}

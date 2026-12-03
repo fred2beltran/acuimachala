@@ -121,6 +121,26 @@ export async function addRecord(kind: Kind, cycleId: string, f: FormData) {
   redirect(`${path}?tab=registrar&form=${kind}&ok=${encodeURIComponent(`${SAVED[kind]} guardado`)}`);
 }
 
+/** Corrige los datos de la siembra. El costo de larva del libro (etapa 20) se actualiza solo. */
+export async function updateStocking(cycleId: string, f: FormData) {
+  const { supabase } = await requireCompany();
+  const { error } = await supabase
+    .from("cycles")
+    .update({
+      stocking_date: str(f, "stocking_date"),
+      larvae_stocked: n(f, "larvae_stocked"),
+      stocking_weight_g: n(f, "stocking_weight_g") ?? 0,
+      larvae_cost: n(f, "larvae_cost") ?? 0,
+      hatchery: str(f, "hatchery"),
+    })
+    .eq("id", cycleId);
+  if (error) fail(`/ciclos/${cycleId}`, friendly(error), "&tab=registrar&form=siembra");
+  revalidatePath(`/ciclos/${cycleId}`);
+  revalidatePath("/piscinas");
+  revalidatePath("/");
+  redirect(`/ciclos/${cycleId}?tab=registrar&form=siembra&ok=${encodeURIComponent("Siembra corregida")}`);
+}
+
 export async function closeCycle(cycleId: string, f: FormData) {
   const { supabase } = await requireCompany();
   const { data, error } = await supabase
