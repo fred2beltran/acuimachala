@@ -898,3 +898,11 @@ figure.chart.growth-chart svg { cursor: default; }
 .ref-table label { display: grid; gap: var(--space-1); }
 .ref-table textarea { font-variant-numeric: tabular-nums; resize: vertical; min-height: 220px; }
 @media (min-width: 900px) { .ref-table { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); } }
+
+/* Ajustes: conexiones a bases de datos */
+.conn-form label { display: grid; gap: var(--space-1); }
+.conn-form .conn-host { grid-template-columns: minmax(0, 1fr) 112px; }
+.conn-form .flash { margin: 0; overflow-wrap: anywhere; }
+.conn-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); justify-content: flex-end; align-items: center; }
+.conn-actions form { margin: 0; }
+@media (max-width: 479px) { .conn-form .form-row:not(.conn-host) { grid-template-columns: minmax(0, 1fr); } }

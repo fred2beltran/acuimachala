@@ -1,0 +1,80 @@
+// Conexiones a bases PostgreSQL externas (ERP): opciones, validación del formulario
+// y errores en español. Sin dependencias de Node, para usarlo también en el formulario.
+
+export type SslMode = "disable" | "require" | "no-verify";
+export const SSL_MODES: { value: SslMode; label: string }[] = [
+  { value: "disable", label: "Sin SSL" },
+  { value: "require", label: "SSL con certificado verificado" },
+  { value: "no-verify", label: "SSL sin verificar el certificado" },
+];
+
+export type ConnectionInput = {
+  name: string;
+  host: string;
+  port: number;
+  database_name: string;
+  username: string;
+  /** Vacía al editar: se mantiene la guardada. */
+  password: string;
+  ssl_mode: SslMode;
+};
+
+// Validación --------------------------------------------------------------------------------
+const HOST_RE = /^(?=.{1,255}$)[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$|^[0-9A-Fa-f]*:[0-9A-Fa-f]*:[0-9A-Fa-f:.]*$/;
+
+export function parseConnectionForm(f: FormData): { value: ConnectionInput; errors: string[] } {
+  const s = (k: string) => String(f.get(k) ?? "").trim();
+  const errors: string[] = [];
+  const portText = s("port") || "5432";
+  const port = Number(portText);
+  const ssl = s("ssl_mode") as SslMode;
+  const value: ConnectionInput = {
+    name: s("name"),
+    host: s("host").replace(/^\[|\]$/g, ""),
+    port,
+    database_name: s("database_name"),
+    username: s("username"),
+    password: String(f.get("password") ?? ""),
+    ssl_mode: SSL_MODES.some((m) => m.value === ssl) ? ssl : "disable",
+  };
+  if (!value.name) errors.push("Escribe un nombre para la conexión");
+  if (!value.host) errors.push("Escribe el servidor (IP o nombre)");
+  else if (!HOST_RE.test(value.host)) errors.push("El servidor solo lleva la IP o el nombre, sin http:// ni puerto");
+  if (!/^\d+$/.test(portText) || port < 1 || port > 65535) errors.push("El puerto va de 1 a 65535 (PostgreSQL usa 5432)");
+  if (!value.database_name) errors.push("Escribe el nombre de la base de datos");
+  if (!value.username) errors.push("Escribe el usuario");
+  if (value.password.length > 512) errors.push("La contraseña es demasiado larga");
+  return { value, errors };
+}
+
+/** IP de red privada o local: un servidor en internet (Vercel) no la alcanza. */
+export function isPrivateHost(host: string): boolean {
+  const h = host.toLowerCase();
+  if (h === "localhost" || h.endsWith(".local") || h.endsWith(".lan") || h === "::1") return true;
+  const m = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(h);
+  if (m) {
+    const a = Number(m[1]), b = Number(m[2]);
+    return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127);
+  }
+  return /^f[cd][0-9a-f]{2}:/.test(h) || h.startsWith("fe80:");
+}
+
+/** Mensaje claro en español para un error del controlador pg o de la red. */
+export function describePgError(e: unknown, host: string): string {
+  const err = e as { code?: string; message?: string };
+  const code = err?.code ?? "";
+  const msg = String(err?.message ?? e ?? "");
+  const privateHint = isPrivateHost(host)
+    ? ` ${host} es una IP de red interna: la app publicada en internet no la alcanza. Funciona desde un equipo de tu red, o con una IP pública, VPN o túnel.`
+    : "";
+  if (code === "28P01" || code === "28000") return "Usuario o contraseña incorrectos";
+  if (code === "3D000") return "La base de datos no existe en ese servidor";
+  if (code === "ENOTFOUND" || code === "EAI_AGAIN") return `No se encontró el servidor ${host}. Revisa el nombre`;
+  if (code === "ECONNREFUSED") return `El servidor rechazó la conexión: revisa el puerto y que PostgreSQL acepte conexiones remotas (listen_addresses y pg_hba.conf).${privateHint}`;
+  if (code === "ETIMEDOUT" || code === "EHOSTUNREACH" || code === "ENETUNREACH" || /timeout/i.test(msg))
+    return `No hubo respuesta del servidor a tiempo.${privateHint || " Revisa la IP, el puerto y el cortafuegos."}`;
+  if (/no pg_hba\.conf entry/i.test(msg)) return "PostgreSQL no permite conexiones desde esta dirección: agrégala en pg_hba.conf";
+  if (/does not support SSL|SSL off/i.test(msg)) return "El servidor no acepta SSL: elige «Sin SSL»";
+  if (/self[- ]signed|certificate/i.test(msg)) return "El certificado SSL no se pudo verificar: elige «SSL sin verificar el certificado»";
+  return `No se pudo conectar: ${msg.slice(0, 200)}`;
+}
