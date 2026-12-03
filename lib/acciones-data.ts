@@ -1,0 +1,95 @@
+// Lecturas de Supabase para Registrar (servidor).
+import type { supabaseServer } from "./supabase/server";
+import { addDays, dayIn, pendingCounts, type Accion, type FeedDay } from "./acciones";
+
+type Db = Awaited<ReturnType<typeof supabaseServer>>;
+
+export type ActionCycle = {
+  id: string;
+  pond: string;
+  stocking_date: string;
+  larvae_stocked?: number;
+  hectares?: number;
+  last_weight_g?: number | null;
+  last_sampling_date?: string | null;
+  farm_id: string | null;
+  has_harvest: boolean;
+  /** Alimento de los últimos 8 días (incluye hoy), para "ayer", el promedio y "Copiar de ayer". */
+  feeds: FeedDay[];
+};
+export type FarmOption = { id: string; label: string };
+
+const naturalPond = (a: { pond: string }, b: { pond: string }) => a.pond.localeCompare(b.pond, "es", { numeric: true });
+
+/** Corridas abiertas con lo que hace falta para registrar y validar por acción. */
+export async function loadActionData(db: Db, companyId: string) {
+  const today = dayIn();
+  const [cyclesRes, farmsRes] = await Promise.all([
+    db.from("cycles").select("id, stocking_date, larvae_stocked, pond_id, ponds(name, hectares)").eq("company_id", companyId).is("closed_at", null),
+    db.from("farms").select("id, code, name").eq("company_id", companyId).order("code"),
+  ]);
+  const raw = (cyclesRes.data ?? []) as any[];
+  const ids = raw.map((c) => c.id as string);
+  const pondIds = raw.map((c) => c.pond_id as string);
+  const since = addDays(today, -8);
+  // Sin la migración 0009 no hay camaroneras; sin la 0011, el alimento no tiene sacos ni raciones.
+  const readFeeds = (cols: string) => db.from("feedings").select(cols).in("cycle_id", ids).gte("date", since).limit(5000);
+  const [pondFarm, samplings, feedsFull, harvests] = ids.length
+    ? await Promise.all([
+        db.from("ponds").select("id, farm_id").in("id", pondIds),
+        db.from("samplings").select("cycle_id, date, avg_weight_g").in("cycle_id", ids).order("date", { ascending: false }).limit(2000),
+        readFeeds("cycle_id, date, kg, bags, rations, voided_at"),
+        db.from("harvests").select("cycle_id").in("cycle_id", ids),
+      ])
+    : [null, null, null, null];
+  let feedRows = (feedsFull?.data ?? []) as any[];
+  if (feedsFull?.error) feedRows = (((await readFeeds("cycle_id, date, kg")).data) ?? []) as any[];
+  feedRows = feedRows.filter((f) => !f.voided_at);
+
+  const farmOf = new Map<string, string | null>(pondFarm?.error ? [] : (pondFarm?.data ?? []).map((p: any) => [p.id, p.farm_id ?? null]));
+  const lastSampling = new Map<string, { date: string; avg_weight_g: number }>();
+  for (const s of (samplings?.data ?? []) as any[]) if (!lastSampling.has(s.cycle_id)) lastSampling.set(s.cycle_id, s);
+  const harvested = new Set(((harvests?.data ?? []) as any[]).map((h) => h.cycle_id as string));
+  const feedsOf = new Map<string, FeedDay[]>();
+  for (const f of feedRows) {
+    const list = feedsOf.get(f.cycle_id) ?? [];
+    list.push({ date: f.date, kg: Number(f.kg), bags: f.bags == null ? null : Number(f.bags), rations: f.rations == null ? null : Number(f.rations) });
+    feedsOf.set(f.cycle_id, list);
+  }
+
+  const cycles: ActionCycle[] = raw.map((c) => ({
+    id: c.id,
+    pond: c.ponds?.name ?? "Piscina",
+    stocking_date: c.stocking_date,
+    larvae_stocked: Number(c.larvae_stocked),
+    hectares: Number(c.ponds?.hectares) || undefined,
+    last_weight_g: lastSampling.has(c.id) ? Number(lastSampling.get(c.id)!.avg_weight_g) : null,
+    last_sampling_date: lastSampling.get(c.id)?.date ?? null,
+    farm_id: farmOf.get(c.pond_id) ?? null,
+    has_harvest: harvested.has(c.id),
+    feeds: feedsOf.get(c.id) ?? [],
+  }));
+  const farmRows = (farmsRes.error ? [] : farmsRes.data ?? []) as { id: string; code: string; name: string }[];
+  const order = new Map(farmRows.map((f, i) => [f.id, i]));
+  cycles.sort((a, b) => (order.get(a.farm_id ?? "") ?? 999) - (order.get(b.farm_id ?? "") ?? 999) || naturalPond(a, b));
+  // Solo las camaroneras que tienen piscinas en cultivo.
+  const used = new Set(cycles.map((c) => c.farm_id));
+  const farms: FarmOption[] = farmRows.filter((f) => used.has(f.id)).map((f) => ({ id: f.id, label: `${f.code} ${f.name}` }));
+  return { cycles, farms, today };
+}
+
+/** Piscinas sin registro de hoy (alimento, agua) o de la semana (muestreo), para el menú. */
+export async function loadPendingCounts(db: Db, companyId: string): Promise<Record<Accion, number> | null> {
+  const today = dayIn();
+  const { data: cycles, error } = await db.from("cycles").select("id, stocking_date").eq("company_id", companyId).is("closed_at", null);
+  if (error || !cycles?.length) return null;
+  const ids = cycles.map((c) => c.id as string);
+  // Medianoche de Ecuador (UTC−5) para las lecturas de agua, que guardan fecha y hora.
+  const [feeds, water, samples] = await Promise.all([
+    db.from("feedings").select("cycle_id").in("cycle_id", ids).eq("date", today),
+    db.from("water_readings").select("cycle_id").in("cycle_id", ids).gte("taken_at", `${today}T00:00:00-05:00`),
+    db.from("samplings").select("cycle_id").in("cycle_id", ids).gte("date", addDays(today, -6)),
+  ]);
+  const col = (r: { data: any[] | null }) => (r.data ?? []).map((x) => x.cycle_id as string);
+  return pendingCounts(cycles as { id: string; stocking_date: string }[], { feedToday: col(feeds), waterToday: col(water), sampledWeek: col(samples) }, today);
+}

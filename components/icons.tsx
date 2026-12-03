@@ -32,6 +32,24 @@ export const IconPlan = ({ size = 22 }: P) => (
 export const IconAdmin = ({ size = 22 }: P) => (
   <svg {...base(size)}><path d="M12 3 4 6v6c0 4.4 3.4 8 8 9 4.6-1 8-4.6 8-9V6z" /><path d="M9 12l2 2 4-4" /></svg>
 );
+export const IconFeed = ({ size = 22 }: P) => (
+  <svg {...base(size)}><path d="M7 3h10l-1 4H8z" /><path d="M8 7c-2 2-3 5-3 8a4 4 0 0 0 4 4h6a4 4 0 0 0 4-4c0-3-1-6-3-8" /><path d="M10 13h4" /></svg>
+);
+export const IconSample = ({ size = 22 }: P) => (
+  <svg {...base(size)}><path d="M5 9h14l-2 11H7z" /><path d="M9 9a3 3 0 0 1 6 0" /><path d="M12 3v3" /></svg>
+);
+export const IconWater = ({ size = 22 }: P) => (
+  <svg {...base(size)}><path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z" /><path d="M9.5 15a2.5 2.5 0 0 0 2.5 2.5" /></svg>
+);
+export const IconSeed = ({ size = 22 }: P) => (
+  <svg {...base(size)}><path d="M12 21v-9" /><path d="M12 12c0-4 3-7 7-7 0 4-3 7-7 7z" /><path d="M12 14c0-3-2-5-6-5 0 3 2 5 6 5z" /></svg>
+);
+export const IconMoney = ({ size = 22 }: P) => (
+  <svg {...base(size)}><rect x="3" y="6" width="18" height="12" rx="2" /><circle cx="12" cy="12" r="2.5" /><path d="M7 9.5v5M17 9.5v5" /></svg>
+);
+export const IconPlus = ({ size = 22 }: P) => (
+  <svg {...base(size)}><circle cx="12" cy="12" r="9" /><path d="M12 8v8M8 12h8" /></svg>
+);
 export const IconSun = ({ size = 20 }: P) => (
   <svg {...base(size)}><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>
 );

@@ -1,0 +1,111 @@
+// Registro por acción: primero se elige qué registrar (Alimento, Muestreos, Agua) y después
+// la camaronera, la etapa y las piscinas. La corrida es la abierta de cada piscina y la etapa
+// se deduce. Aquí está la lógica sin pantalla, para probarla aparte.
+import { buildRecord, KG_PER_BAG, parseNum, type BuildResult, type RecordContext } from "./registro";
+import type { Kind } from "./offline-queue";
+
+export type Accion = "alimento" | "muestreos" | "agua";
+export const ACCIONES: Record<Accion, { kind: Kind; label: string; bulk: boolean }> = {
+  alimento: { kind: "feedings", label: "Alimento", bulk: true },
+  muestreos: { kind: "samplings", label: "Muestreos", bulk: false },
+  agua: { kind: "water_readings", label: "Agua", bulk: false },
+};
+export const parseAccion = (s: string | null | undefined): Accion => (s && s in ACCIONES ? (s as Accion) : "alimento");
+export const accionHref = (a: Accion, cycleId?: string) => `/registrar?accion=${a}${cycleId ? `&ciclo=${cycleId}` : ""}`;
+
+/** Etapa actual de la corrida (centros .10, .30 y .40 de Costos). */
+export type Stage = "10" | "30" | "40";
+export const STAGE_LABEL: Record<Stage, string> = { "10": "10 · Preparación", "30": "30 · Engorde", "40": "40 · Cosecha" };
+/** Antes de la siembra, preparación; con alguna cosecha (raleo), cosecha; si no, engorde. */
+export function stageOf(stockingDate: string, today: string, hasHarvest: boolean): Stage {
+  if (today < stockingDate) return "10";
+  return hasHarvest ? "40" : "30";
+}
+
+/** Fecha de hoy (YYYY-MM-DD) en una zona horaria; por defecto, Ecuador continental. */
+export function dayIn(date: Date = new Date(), timeZone = "America/Guayaquil"): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+}
+export const addDays = (day: string, n: number) => {
+  const d = new Date(`${day}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
+export type FeedDay = { date: string; kg: number; bags?: number | null; rations?: number | null };
+/** Alimento de ayer y promedio diario de los 7 días anteriores a `day` (los días sin registro no cuentan). */
+export function feedRef(feeds: FeedDay[], day: string) {
+  const byDay = new Map<string, FeedDay>();
+  for (const f of feeds) {
+    const prev = byDay.get(f.date);
+    byDay.set(f.date, prev ? { date: f.date, kg: prev.kg + f.kg, bags: (prev.bags ?? 0) + (f.bags ?? 0) || null, rations: prev.rations ?? f.rations } : { ...f });
+  }
+  const yesterday = byDay.get(addDays(day, -1)) ?? null;
+  const week = [...byDay.values()].filter((f) => f.date < day && f.date >= addDays(day, -7));
+  const avg7 = week.length ? week.reduce((s, f) => s + f.kg, 0) / week.length : null;
+  return { yesterday, avg7 };
+}
+
+/** Piscinas con corrida abierta que aún no tienen registro de cada acción (para los contadores del menú). */
+export function pendingCounts(
+  cycles: { id: string; stocking_date: string }[],
+  done: { feedToday: Iterable<string>; waterToday: Iterable<string>; sampledWeek: Iterable<string> },
+  today: string,
+): Record<Accion, number> {
+  const stocked = cycles.filter((c) => c.stocking_date <= today);
+  const miss = (ids: Iterable<string>) => { const s = new Set(ids); return stocked.filter((c) => !s.has(c.id)).length; };
+  return { alimento: miss(done.feedToday), agua: miss(done.waterToday), muestreos: miss(done.sampledWeek) };
+}
+
+// ---------- Carga masiva de alimento ----------
+
+/** Casillas de cada fila de la tabla. El resto (fecha, marca, tipo, forma, precio) es común a todas. */
+export const FEED_ROW_FIELDS = ["bags", "kg", "rations"] as const;
+export type FeedCommon = { date: string; brand?: string; feed_type?: string; method?: string; price_kg?: string; warehouse_doc?: string };
+export type BulkStatus = "vacio" | "listo" | "aviso" | "error";
+export type BulkCheck = { status: BulkStatus; result?: BuildResult; error?: string; warnings: string[] };
+
+const filled = (v: string | undefined) => v != null && v.trim() !== "";
+
+/** Valida una fila con las mismas reglas que el registro individual. Una fila sin sacos ni kg no se guarda. */
+export function checkFeedLine(values: Record<string, string>, common: FeedCommon, ctx: RecordContext, avg7: number | null = null): BulkCheck {
+  if (!filled(values.bags) && !filled(values.kg)) {
+    if (filled(values.rations)) return { status: "error", error: "Faltan los sacos o los kg", warnings: [] };
+    return { status: "vacio", warnings: [] };
+  }
+  const f: Record<string, string> = { ...values, date: common.date };
+  for (const k of ["brand", "feed_type", "method", "warehouse_doc"] as const) if (filled(common[k])) f[k] = common[k]!.trim();
+  // Costo de la fila = kg × precio por kg común.
+  const price = parseNum(common.price_kg);
+  if (price != null && !Number.isNaN(price) && price > 0) {
+    const kg = parseNum(values.kg) ?? (parseNum(values.bags) ?? NaN) * KG_PER_BAG;
+    if (Number.isFinite(kg) && kg > 0) f.cost = (Math.round(kg * price * 100) / 100).toFixed(2);
+  }
+  const result = buildRecord("feedings", f, ctx);
+  if (result.error) return { status: "error", error: result.error, warnings: result.warnings, result };
+  const drop = feedDropWarning(Number(result.row?.kg), avg7);
+  if (drop) result.warnings.push(drop);
+  return { status: result.warnings.length ? "aviso" : "listo", warnings: result.warnings, result };
+}
+
+/** Aviso extra de la carga masiva: alimento muy distinto del promedio de los últimos 7 días. */
+export function feedDropWarning(kg: number, avg7: number | null): string | null {
+  if (avg7 == null || avg7 <= 0) return null;
+  const change = (kg - avg7) / avg7;
+  if (change <= -0.4) return `Es ${Math.round(-change * 100)} % menos que su promedio de 7 días (${Math.round(avg7)} kg).`;
+  if (change >= 0.6) return `Es ${Math.round(change * 100)} % más que su promedio de 7 días (${Math.round(avg7)} kg).`;
+  return null;
+}
+
+export function bulkTotals(rows: { check: BulkCheck }[]) {
+  let count = 0, kg = 0, bags = 0, cost = 0;
+  for (const { check } of rows) {
+    const row = check.result?.row;
+    if (!row || check.status === "error" || check.status === "vacio") continue;
+    count++;
+    kg += Number(row.kg) || 0;
+    bags += Number(row.bags) || 0;
+    cost += Number(row.cost) || 0;
+  }
+  return { count, kg, bags, cost };
+}
