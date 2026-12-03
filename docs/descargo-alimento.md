@@ -5,7 +5,7 @@ Registro del alimento que sale de la bodega, con el stock leído del ERP. Menú 
 ## Puesta en marcha (una vez)
 
 1. Ejecutar en el editor SQL de Supabase `supabase/migrations/0018_descargo_alimento.sql` y luego `0019_productos_del_erp.sql`.
-2. Actualizar el agente de la red interna a la **versión 1.2** (carpeta `agente/`): copia `agente.mjs` y `package.json` a `C:\acuimachala-agente` y reinicia la tarea programada (`Stop-ScheduledTask AcuimachalaAgente; Start-ScheduledTask AcuimachalaAgente`). La 1.0 responde «versión anterior» al pedir inventario.
+2. Actualizar el agente de la red interna a la **versión 1.2** (carpeta `agente/`): en PowerShell como administrador, ejecuta `agente\actualizar.ps1`, que respalda, copia `agente.mjs` y `package.json` a `C:\acuimachala-agente` y reinicia la tarea programada `AcuimachalaAgente`. La 1.0 responde «versión anterior» al pedir inventario.
 3. **Bodega › Ajustes** (administración):
    - Conexión del ERP (la de *Ajustes › Conexiones*), empresa (`prod_cod_empr`) y sucursal (`prod_cod_sucu`).
    - Tope por descargo para el personal de campo (opcional).
