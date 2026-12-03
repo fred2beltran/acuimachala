@@ -1,14 +1,16 @@
 // Registro por acción: primero se elige qué registrar (Alimento, Muestreos, Agua) y después
 // la camaronera, la etapa y las piscinas. La corrida es la abierta de cada piscina y la etapa
 // se deduce. Aquí está la lógica sin pantalla, para probarla aparte.
-import { buildRecord, KG_PER_BAG, parseNum, type BuildResult, type RecordContext } from "./registro";
+import { buildRecord, KG_PER_BAG, parseNum, samplingDerived, type BuildResult, type RecordContext } from "./registro";
+import { DEFAULT_RANGES, daysBetween } from "./kpis";
 import type { Kind } from "./offline-queue";
 
-export type Accion = "alimento" | "muestreos" | "agua";
-export const ACCIONES: Record<Accion, { kind: Kind; label: string; bulk: boolean }> = {
+export type Accion = "alimento" | "muestreos" | "agua" | "cosechas";
+export const ACCIONES: Record<Accion, { kind: Kind; label: string; bulk: boolean; adminOnly?: boolean }> = {
   alimento: { kind: "feedings", label: "Alimento", bulk: true },
-  muestreos: { kind: "samplings", label: "Muestreos", bulk: false },
-  agua: { kind: "water_readings", label: "Agua", bulk: false },
+  muestreos: { kind: "samplings", label: "Muestreos", bulk: true },
+  agua: { kind: "water_readings", label: "Agua", bulk: true },
+  cosechas: { kind: "harvests", label: "Cosechas", bulk: false, adminOnly: true },
 };
 export const parseAccion = (s: string | null | undefined): Accion => (s && s in ACCIONES ? (s as Accion) : "alimento");
 export const accionHref = (a: Accion, cycleId?: string) => `/registrar?accion=${a}${cycleId ? `&ciclo=${cycleId}` : ""}`;
@@ -51,7 +53,7 @@ export function pendingCounts(
   cycles: { id: string; stocking_date: string }[],
   done: { feedToday: Iterable<string>; waterToday: Iterable<string>; sampledWeek: Iterable<string> },
   today: string,
-): Record<Accion, number> {
+): Partial<Record<Accion, number>> {
   const stocked = cycles.filter((c) => c.stocking_date <= today);
   const miss = (ids: Iterable<string>) => { const s = new Set(ids); return stocked.filter((c) => !s.has(c.id)).length; };
   return { alimento: miss(done.feedToday), agua: miss(done.waterToday), muestreos: miss(done.sampledWeek) };
@@ -82,10 +84,11 @@ export function checkFeedLine(values: Record<string, string>, common: FeedCommon
     if (Number.isFinite(kg) && kg > 0) f.cost = (Math.round(kg * price * 100) / 100).toFixed(2);
   }
   const result = buildRecord("feedings", f, ctx);
-  if (result.error) return { status: "error", error: result.error, warnings: result.warnings, result };
-  const drop = feedDropWarning(Number(result.row?.kg), avg7);
-  if (drop) result.warnings.push(drop);
-  return { status: result.warnings.length ? "aviso" : "listo", warnings: result.warnings, result };
+  if (!result.error) {
+    const drop = feedDropWarning(Number(result.row?.kg), avg7);
+    if (drop) result.warnings.push(drop);
+  }
+  return verdict(result);
 }
 
 /** Aviso extra de la carga masiva: alimento muy distinto del promedio de los últimos 7 días. */
@@ -108,4 +111,69 @@ export function bulkTotals(rows: { check: BulkCheck }[]) {
     cost += Number(row.cost) || 0;
   }
   return { count, kg, bags, cost };
+}
+
+const verdict = (result: BuildResult): BulkCheck =>
+  result.error
+    ? { status: "error", error: result.error, warnings: result.warnings, result }
+    : { status: result.warnings.length ? "aviso" : "listo", warnings: result.warnings, result };
+
+// ---------- Carga masiva de muestreos ----------
+
+/** Casillas por piscina: grameo (pesados y peso de la muestra) y, opcional, atarraya (lances y capturados). */
+export const SAMPLING_ROW_FIELDS = ["sample_count", "sample_weight_g", "cast_count", "cast_animals"] as const;
+/** Lo común: fecha y área de la atarraya (suele ser la misma red para todas las piscinas). */
+export type SamplingCommon = { date: string; cast_area_m2?: string };
+
+export function checkSamplingLine(values: Record<string, string>, common: SamplingCommon, ctx: RecordContext): BulkCheck {
+  if (!SAMPLING_ROW_FIELDS.some((k) => filled(values[k]))) return { status: "vacio", warnings: [] };
+  const f: Record<string, string> = { ...values, date: common.date };
+  if (filled(values.cast_count) || filled(values.cast_animals)) {
+    if (!filled(common.cast_area_m2)) return { status: "error", error: "Escribe arriba el área de la atarraya para estimar la población", warnings: [] };
+    f.cast_area_m2 = common.cast_area_m2!;
+  }
+  if (!filled(values.sample_count) || !filled(values.sample_weight_g))
+    return { status: "error", error: "Faltan los animales pesados o el peso de la muestra", warnings: [] };
+  return verdict(buildRecord("samplings", f, ctx));
+}
+
+/** Peso promedio, crecimiento semanal frente al muestreo anterior y población estimada, para mostrar en la fila. */
+export function samplingPreview(values: Record<string, string>, common: SamplingCommon, ctx: RecordContext) {
+  const d = samplingDerived({ ...values, cast_area_m2: common.cast_area_m2 ?? "" }, ctx.hectares);
+  let perWeek: number | null = null;
+  if (d.avgWeightG != null && ctx.lastWeightG && ctx.lastSamplingDate && common.date > ctx.lastSamplingDate) {
+    perWeek = ((d.avgWeightG - ctx.lastWeightG) / daysBetween(ctx.lastSamplingDate, common.date)) * 7;
+  }
+  const survival = d.population != null && ctx.larvaeStocked ? (d.population / ctx.larvaeStocked) * 100 : null;
+  return { avgWeightG: d.avgWeightG, perWeek, population: d.population, survival };
+}
+
+// ---------- Carga masiva de agua ----------
+
+export const WATER_ROW_FIELDS = ["oxygen_mg_l", "ph", "temp_c", "salinity_ppt", "secchi_cm"] as const;
+/** Lo común: fecha y hora de la ronda de medición. */
+export type WaterCommon = { taken_at: string };
+
+/** Casillas fuera del rango de Ajustes (para pintarlas). */
+export function waterOutOfRange(values: Record<string, string>, ranges = DEFAULT_RANGES): Set<string> {
+  const out = new Set<string>();
+  const n = (k: string) => { const v = parseNum(values[k]); return v == null || Number.isNaN(v) ? null : v; };
+  const o = n("oxygen_mg_l"), ph = n("ph"), t = n("temp_c");
+  if (o != null && o < ranges.oxygenMin) out.add("oxygen_mg_l");
+  if (ph != null && (ph < ranges.phMin || ph > ranges.phMax)) out.add("ph");
+  if (t != null && (t < ranges.tempMin || t > ranges.tempMax)) out.add("temp_c");
+  return out;
+}
+
+export function checkWaterLine(values: Record<string, string>, common: WaterCommon, ctx: RecordContext): BulkCheck {
+  if (!WATER_ROW_FIELDS.some((k) => filled(values[k]))) return { status: "vacio", warnings: [] };
+  if (!filled(common.taken_at)) return { status: "error", error: "Falta la fecha y hora de la medición", warnings: [] };
+  const result = buildRecord("water_readings", { ...values, taken_at: common.taken_at }, ctx);
+  if (!result.error) {
+    const r = ctx.ranges ?? DEFAULT_RANGES;
+    const out = waterOutOfRange(values, r);
+    if (out.has("ph")) result.warnings.push(`pH fuera del rango (${r.phMin} a ${r.phMax}).`);
+    if (out.has("temp_c")) result.warnings.push(`Temperatura fuera del rango (${r.tempMin} a ${r.tempMax} °C).`);
+  }
+  return verdict(result);
 }

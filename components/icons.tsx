@@ -47,6 +47,12 @@ export const IconSeed = ({ size = 22 }: P) => (
 export const IconMoney = ({ size = 22 }: P) => (
   <svg {...base(size)}><rect x="3" y="6" width="18" height="12" rx="2" /><circle cx="12" cy="12" r="2.5" /><path d="M7 9.5v5M17 9.5v5" /></svg>
 );
+export const IconHarvest = ({ size = 22 }: P) => (
+  <svg {...base(size)}><path d="M4 10h16l-2 9H6z" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /><path d="M9 14h6" /></svg>
+);
+export const IconHistory = ({ size = 22 }: P) => (
+  <svg {...base(size)}><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l3 2" /></svg>
+);
 export const IconPlus = ({ size = 22 }: P) => (
   <svg {...base(size)}><circle cx="12" cy="12" r="9" /><path d="M12 8v8M8 12h8" /></svg>
 );

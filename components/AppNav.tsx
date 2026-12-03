@@ -6,7 +6,7 @@ import { accionHref, parseAccion, type Accion } from "@/lib/acciones";
 import { load, QUEUE_EVENT, QUEUE_KEY } from "@/lib/offline-queue";
 import { BrandLogo } from "./BrandLogo";
 import {
-  IconAdmin, IconCosts, IconFeed, IconHome, IconMoney, IconMore, IconPlus, IconPonds, IconSample, IconSeed, IconSettings, IconTeam, IconWater,
+  IconAdmin, IconCosts, IconFeed, IconHarvest, IconHistory, IconHome, IconMoney, IconMore, IconPlus, IconPonds, IconSample, IconSeed, IconSettings, IconTeam, IconWater,
 } from "./icons";
 import { ThemeToggle } from "./ThemeToggle";
 
@@ -19,7 +19,7 @@ type Props = {
   /** Formulario de "Salir" (acción del servidor). */
   signOut: React.ReactNode;
   /** Piscinas sin registro de hoy (alimento, agua) o de la semana (muestreos). */
-  pendingByAction?: Record<Accion, number> | null;
+  pendingByAction?: Partial<Record<Accion, number>> | null;
 };
 
 type Item = { key: string; href: string; label: string; icon: React.ReactNode; count?: number; prefetch?: boolean };
@@ -51,6 +51,7 @@ export function AppNav({ company, isAdmin, isOwner, signOut, pendingByAction }: 
     { key: "muestreos", href: accionHref("muestreos"), label: "Muestreos", icon: <IconSample />, count: pend("muestreos"), prefetch: false },
     { key: "agua", href: accionHref("agua"), label: "Agua", icon: <IconWater />, count: pend("agua"), prefetch: false },
     ...(isAdmin ? [
+      { key: "cosechas", href: accionHref("cosechas"), label: "Cosechas", icon: <IconHarvest />, prefetch: false },
       { key: "siembras", href: "/piscinas?nuevo=siembra", label: "Siembras", icon: <IconSeed /> },
       { key: "costos-reg", href: "/costos/registros", label: "Costos", icon: <IconMoney /> },
     ] : []),
@@ -60,6 +61,7 @@ export function AppNav({ company, isAdmin, isOwner, signOut, pendingByAction }: 
     { label: "Seguimiento", items: [
       { key: "inicio", href: "/", label: "Tablero", icon: <IconHome /> },
       { key: "piscinas", href: "/piscinas", label: "Piscinas", icon: <IconPonds /> },
+      { key: "historial", href: "/historial", label: "Historial", icon: <IconHistory /> },
     ] },
     ...(isAdmin || isOwner ? [{ label: "Administración", items: [
       ...(isAdmin ? [
@@ -74,7 +76,7 @@ export function AppNav({ company, isAdmin, isOwner, signOut, pendingByAction }: 
   const accion = path === "/registrar" ? parseAccion(search.get("accion")) : null;
   const active = (key: string): boolean => {
     switch (key) {
-      case "alimento": case "muestreos": case "agua": return accion === key;
+      case "alimento": case "muestreos": case "agua": case "cosechas": return accion === key;
       case "siembras": return path === "/piscinas" && search.get("nuevo") === "siembra";
       case "costos-reg": return path.startsWith("/costos/registros");
       case "centros": return path.startsWith("/costos") && !path.startsWith("/costos/registros");
@@ -97,7 +99,7 @@ export function AppNav({ company, isAdmin, isOwner, signOut, pendingByAction }: 
     </Link>
   );
   const registrarOn = registrar.some((it) => active(it.key));
-  const moreItems = groups.slice(2).flatMap((g) => g.items);
+  const moreItems = [...groups[1].items.filter((it) => it.key === "historial"), ...groups.slice(2).flatMap((g) => g.items)];
   const moreOn = moreItems.some((it) => active(it.key));
 
   return (

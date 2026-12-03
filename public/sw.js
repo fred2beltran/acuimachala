@@ -1,7 +1,7 @@
-// Service worker de Acuimachala: permite abrir Registrar (alimento, agua, muestreos) sin señal.
+// Service worker de Acuimachala: permite abrir Registrar (alimento, muestreos, agua y cosechas) sin señal.
 // Solo guarda esa pantalla y los archivos estáticos de la app; los datos viajan
 // directo a Supabase y nunca se guardan aquí.
-const CACHE = "zora-campo-v13";
+const CACHE = "zora-campo-v14";
 const CAMPO = "/registrar";
 
 async function cacheCampo() {

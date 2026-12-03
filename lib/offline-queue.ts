@@ -2,7 +2,7 @@
 // Cada registro lleva su propio id (uuid) para que reenviarlo nunca lo duplique.
 import { buildRecord, type BuildResult, type RecordContext } from "./registro";
 
-export type Kind = "feedings" | "water_readings" | "samplings";
+export type Kind = "feedings" | "water_readings" | "samplings" | "harvests";
 export type Pending = {
   id: string;
   kind: Kind;
@@ -16,7 +16,7 @@ export type Pending = {
 export type InsertError = { code?: string; message: string } | null;
 export type Insert = (kind: Kind, row: Record<string, unknown>) => Promise<{ error: InsertError }>;
 
-export const KIND_LABEL: Record<Kind, string> = { feedings: "Alimentación", water_readings: "Calidad de agua", samplings: "Muestreo" };
+export const KIND_LABEL: Record<Kind, string> = { feedings: "Alimentación", water_readings: "Calidad de agua", samplings: "Muestreo", harvests: "Cosecha" };
 
 /** Convierte lo escrito en el formulario en la fila a guardar, o explica qué falta (ver lib/registro.ts). */
 export function buildRow(kind: Kind, f: Record<string, string>, ctx: RecordContext = {}): BuildResult {
