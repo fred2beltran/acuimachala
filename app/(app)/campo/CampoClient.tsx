@@ -3,8 +3,22 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { buildRow, CYCLES_KEY, KIND_LABEL, load, QUEUE_KEY, save, syncQueue, type Kind, type Pending } from "@/lib/offline-queue";
+import { isMissingColumn, withoutDetail, type RecordContext } from "@/lib/registro";
+import { confirmRecord, formValues, RecordFields } from "@/components/RecordFields";
+import type { WaterRanges } from "@/lib/kpis";
 
-export type OpenCycle = { id: string; pond: string; stocking_date: string };
+export type OpenCycle = {
+  id: string;
+  pond: string;
+  stocking_date: string;
+  // Para validar (pueden faltar en una lista guardada por una versión anterior).
+  larvae_stocked?: number;
+  hectares?: number;
+  last_weight_g?: number | null;
+  last_sampling_date?: string | null;
+};
+const ctxOf = (c: OpenCycle | undefined, ranges?: WaterRanges): RecordContext =>
+  c ? { stockingDate: c.stocking_date, larvaeStocked: c.larvae_stocked, hectares: c.hectares, lastWeightG: c.last_weight_g, lastSamplingDate: c.last_sampling_date, ranges } : { ranges };
 type Cached = { companyId: string; cycles: OpenCycle[]; at: string };
 /** Última piscina y tipo de registro usados en este teléfono, para no elegirlos cada vez. */
 const LAST_KEY = "zora.campo.ultimo.v1";
@@ -14,16 +28,12 @@ const localDate = () => {
   const d = new Date();
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 };
-const localDateTime = () => {
-  const d = new Date();
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-};
 const uuid = () =>
   typeof crypto !== "undefined" && "randomUUID" in crypto
     ? crypto.randomUUID()
     : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (+c ^ (Math.random() * 16) >> (+c / 4)).toString(16));
 
-export default function CampoClient({ companyId, cycles: serverCycles }: { companyId: string; cycles: OpenCycle[] }) {
+export default function CampoClient({ companyId, cycles: serverCycles, ranges }: { companyId: string; cycles: OpenCycle[]; ranges?: WaterRanges }) {
   const [online, setOnline] = useState(true);
   const [cycles, setCycles] = useState<OpenCycle[]>(serverCycles);
   const [listDate, setListDate] = useState<string | null>(null);
@@ -72,7 +82,12 @@ export default function CampoClient({ companyId, cycles: serverCycles }: { compa
     syncing.current = true;
     setBusy(true);
     const supabase = supabaseBrowser();
-    const result = await syncQueue(items, async (k, row) => ({ error: (await supabase.from(k).insert(row)).error }));
+    const result = await syncQueue(items, async (k, row) => {
+      let { error } = await supabase.from(k).insert(row);
+      // Sin la migración 0010, el muestreo se guarda sin el detalle de la muestra.
+      if (error && k === "samplings" && isMissingColumn(error)) ({ error } = await supabase.from(k).insert(withoutDetail(row)));
+      return { error };
+    });
     // Se relee por si se guardó otro registro mientras se enviaba.
     const latest = load<Pending[]>(QUEUE_KEY, []);
     const done = new Set(items.map((p) => p.id));
@@ -99,8 +114,11 @@ export default function CampoClient({ companyId, cycles: serverCycles }: { compa
     e.preventDefault();
     const cycle = cycles.find((c) => c.id === cycleId);
     if (!cycle) return setMsg({ text: "Elige la piscina", error: true });
-    const fields = Object.fromEntries([...new FormData(e.currentTarget).entries()].map(([k, v]) => [k, String(v)]));
-    const { row, error } = buildRow(kind, fields);
+    const fields = formValues(e.currentTarget);
+    const ctx = ctxOf(cycle, ranges);
+    const check = confirmRecord(kind, fields, ctx);
+    if (!check.ok) return check.error ? setMsg({ text: check.error, error: true }) : undefined;
+    const { row, error } = buildRow(kind, fields, { ...ctx, today: localDate() });
     if (!row) return setMsg({ text: error!, error: true });
     const item: Pending = { id: uuid(), kind, company_id: companyId, cycle_id: cycle.id, pond: cycle.pond, row, saved_at: new Date().toISOString() };
     const next = [...load<Pending[]>(QUEUE_KEY, []), item];
@@ -131,7 +149,7 @@ export default function CampoClient({ companyId, cycles: serverCycles }: { compa
         {cycles.length === 0 ? (
           <p>No hay piscinas con ciclo abierto. Inicia un ciclo en Piscinas (con señal).</p>
         ) : (
-          <form key={formKey} onSubmit={onSubmit} className="campo">
+          <form key={formKey} onSubmit={onSubmit} className="campo" noValidate>
             <label>Piscina
               <select value={cycleId} onChange={(e) => setCycleId(e.target.value)} required>
                 <option value="">Elegir…</option>
@@ -143,33 +161,7 @@ export default function CampoClient({ companyId, cycles: serverCycles }: { compa
                 <button key={k} type="button" role="tab" aria-selected={kind === k} className={kind === k ? "" : "secondary"} onClick={() => setKind(k)}>{KIND_LABEL[k]}</button>
               ))}
             </div>
-            {kind === "feedings" && (
-              <>
-                <label>Fecha<input name="date" type="date" defaultValue={localDate()} required /></label>
-                <label>Kg<input name="kg" type="number" inputMode="decimal" step="0.01" min="0" required /></label>
-                <label>Marca<input name="brand" /></label>
-                <label>Costo (USD)<input name="cost" type="number" inputMode="decimal" step="0.01" min="0" /></label>
-              </>
-            )}
-            {kind === "water_readings" && (
-              <>
-                <label>Fecha y hora<input name="taken_at" type="datetime-local" defaultValue={localDateTime()} /></label>
-                <label>Oxígeno (mg/L)<input name="oxygen_mg_l" type="number" inputMode="decimal" step="0.01" /></label>
-                <label>pH<input name="ph" type="number" inputMode="decimal" step="0.01" /></label>
-                <label>Temperatura (°C)<input name="temp_c" type="number" inputMode="decimal" step="0.1" /></label>
-                <label>Salinidad (ppt)<input name="salinity_ppt" type="number" inputMode="decimal" step="0.1" /></label>
-                <label>Recambio (%)<input name="water_exchange_pct" type="number" inputMode="decimal" step="0.1" /></label>
-              </>
-            )}
-            {kind === "samplings" && (
-              <>
-                <label>Fecha<input name="date" type="date" defaultValue={localDate()} required /></label>
-                <label>Peso promedio (g)<input name="avg_weight_g" type="number" inputMode="decimal" step="0.001" min="0.001" required /></label>
-                <label>Población estimada<input name="estimated_population" type="number" inputMode="numeric" min="0" /></label>
-                <label>Mortalidad observada<input name="mortality_count" type="number" inputMode="numeric" min="0" /></label>
-                <label>Observaciones<input name="notes" /></label>
-              </>
-            )}
+            <RecordFields key={kind} kind={kind} ctx={ctxOf(cycles.find((c) => c.id === cycleId), ranges)} />
             <div className="save-bar"><button>Guardar{cycleId ? ` en ${cycles.find((c) => c.id === cycleId)?.pond ?? ""}` : ""}</button></div>
           </form>
         )}

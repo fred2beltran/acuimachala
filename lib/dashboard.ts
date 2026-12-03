@@ -54,9 +54,13 @@ export function survivalSignals(samplings: Sampling[], larvaeStocked: number): S
   return drop >= SURVIVAL_DROP_PTS ? [{ level: "rojo", reason: `Supervivencia cayó ${Math.round(drop)} puntos en el último muestreo` }] : [];
 }
 
-/** Totales de la finca, ponderados (no promedio simple de piscinas). */
+/**
+ * Totales de la finca, ponderados (no promedio simple de piscinas):
+ * FCR y costo por libra por lo producido; supervivencia por larvas sembradas,
+ * solo con las piscinas que tienen conteo de población.
+ */
 export function farmTotals(rows: { k: CycleKpis; hectares: number }[]) {
-  let biomassLb = 0, feedKg = 0, gainKg = 0, cost = 0, producedLb = 0, ha = 0, survivalW = 0, stockedW = 0;
+  let biomassLb = 0, feedKg = 0, gainKg = 0, cost = 0, producedLb = 0, ha = 0, survivors = 0, stocked = 0;
   for (const { k, hectares } of rows) {
     biomassLb += k.biomassLb;
     feedKg += k.feedKg;
@@ -64,14 +68,16 @@ export function farmTotals(rows: { k: CycleKpis; hectares: number }[]) {
     cost += k.totalCost;
     if (k.costPerLb != null && k.costPerLb > 0) producedLb += k.totalCost / k.costPerLb;
     ha += hectares;
-    survivalW += k.survivalPct * hectares;
-    stockedW += hectares;
+    if (k.survivalPct != null && k.stocked > 0) {
+      survivors += (k.survivalPct / 100) * k.stocked;
+      stocked += k.stocked;
+    }
   }
   return {
     biomassLb, feedKg, cost, ha,
     fcr: gainKg > 0 ? feedKg / gainKg : null,
     costPerLb: producedLb > 0 ? cost / producedLb : null,
-    survivalPct: stockedW > 0 ? survivalW / stockedW : null,
+    survivalPct: stocked > 0 ? (survivors / stocked) * 100 : null,
   };
 }
 

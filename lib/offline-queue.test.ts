@@ -18,7 +18,7 @@ describe("buildRow", () => {
     expect(typeof row!.taken_at).toBe("string");
   });
   it("muestreo exige peso mayor a cero", () => {
-    expect(buildRow("samplings", { date: "2026-12-01", avg_weight_g: "0" }).error).toMatch(/peso/);
+    expect(buildRow("samplings", { date: "2026-12-01", avg_weight_g: "0" }).error).toMatch(/peso/i);
     expect(buildRow("samplings", { date: "2026-12-01", avg_weight_g: "8.4" }).row).toMatchObject({ avg_weight_g: 8.4, mortality_count: 0 });
   });
 });

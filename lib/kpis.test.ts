@@ -18,11 +18,13 @@ describe("daysBetween", () => {
 });
 
 describe("computeCycleKpis", () => {
-  it("sin muestreos: población = siembra, sin biomasa ni FCR", () => {
+  it("sin muestreos: población = siembra, supervivencia desconocida, sin biomasa ni FCR", () => {
     const k = computeCycleKpis(base, "2026-09-11");
     expect(k.daysOfCulture).toBe(10);
     expect(k.population).toBe(1_000_000);
-    expect(k.survivalPct).toBe(100);
+    expect(k.populationSource).toBe("siembra");
+    expect(k.survivalPct).toBeNull();
+    expect(k.densityPerM2).toBeCloseTo(10); // 1.000.000 en 10 ha = 10 por m²
     expect(k.biomassLb).toBe(0);
     expect(k.fcr).toBeNull();
     expect(k.costPerLb).toBeNull();
@@ -41,7 +43,9 @@ describe("computeCycleKpis", () => {
     };
     const k = computeCycleKpis(d, "2026-10-31");
     expect(k.population).toBe(850_000);
+    expect(k.populationSource).toBe("conteo");
     expect(k.survivalPct).toBeCloseTo(85);
+    expect(k.yieldLbHa).toBeCloseTo((850_000 * 9) / GRAMS_PER_LB / 10);
     expect(k.avgWeightG).toBe(9);
     const lb = (850_000 * 9) / GRAMS_PER_LB;
     expect(k.biomassLb).toBeCloseTo(lb);
@@ -72,6 +76,17 @@ describe("computeCycleKpis", () => {
     expect(k.fcr).toBeCloseTo(20_000 / gainedKg);
     expect(k.costPerLb).toBeCloseTo(27_500 / 30_000);
     expect(k.margin).toBeCloseTo(64_000 - 27_500);
+    // cosechas sin talla: se cuentan con el peso del último muestreo (20 g)
+    expect(k.populationSource).toBe("cosecha");
+    expect(k.survivalPct).toBeCloseTo(((30_000 * GRAMS_PER_LB) / 20 / 1_000_000) * 100);
+  });
+
+  it("muestreo de solo peso (grameo) no inventa supervivencia", () => {
+    const d: CycleData = { ...base, samplings: [{ date: "2026-10-01", avg_weight_g: 5, estimated_population: null }] };
+    const k = computeCycleKpis(d, "2026-10-02");
+    expect(k.survivalPct).toBeNull();
+    expect(k.populationSource).toBe("siembra");
+    expect(k.biomassLb).toBeCloseTo((1_000_000 * 5) / GRAMS_PER_LB);
   });
 });
 
@@ -94,9 +109,14 @@ describe("raleos (cosechas parciales)", () => {
     expect(k.costPerLb).toBeCloseTo((3500 + 18_000) / (standingLb + raleoLb));
   });
 
-  it("un raleo anterior al último conteo no se cuenta dos veces", () => {
+  it("un raleo posterior al último conteo se descuenta de la población en pie", () => {
     const d = { ...conRaleo, samplings: [{ date: "2026-11-10", avg_weight_g: 17, estimated_population: 660_000 }] };
-    expect(computeCycleKpis(d, "2026-11-30").survivalPct).toBeCloseTo(66);
+    const k = computeCycleKpis(d, "2026-11-30");
+    expect(k.survivalPct).toBeCloseTo(66);
+    expect(k.population).toBeCloseTo(360_000);
+    expect(k.biomassLb).toBeCloseTo((360_000 * 17) / GRAMS_PER_LB);
+    // producido = en pie + raleado, sin contar dos veces los 300.000 raleados
+    expect(k.costPerLb).toBeCloseTo((3500 + 18_000) / ((360_000 * 17 + 300_000 * 18) / GRAMS_PER_LB));
   });
 
   it("ciclo cerrado: la supervivencia sale de los animales cosechados", () => {
@@ -105,7 +125,10 @@ describe("raleos (cosechas parciales)", () => {
       cycle: { ...base.cycle, closed_at: "2026-12-10" },
       harvests: [...conRaleo.harvests, { date: "2026-12-10", pounds: (340_000 * 22) / GRAMS_PER_LB, price_per_lb: 1.3, avg_weight_g: 22 }],
     };
-    expect(computeCycleKpis(d, "2026-12-31").survivalPct).toBeCloseTo(64);
+    const k = computeCycleKpis(d, "2026-12-31");
+    expect(k.survivalPct).toBeCloseTo(64);
+    // peso promedio de lo cosechado, ponderado por animales
+    expect(k.avgWeightG).toBeCloseTo((300_000 * 18 + 340_000 * 22) / 640_000);
   });
 });
 

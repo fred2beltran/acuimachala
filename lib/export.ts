@@ -26,8 +26,9 @@ export const kpiRows = (k: CycleKpis) => [
   { indicador: "Días de cultivo", valor: k.daysOfCulture, fmt: N0 },
   { indicador: "Peso promedio (g)", valor: k.avgWeightG, fmt: N2 },
   { indicador: "Crecimiento (g/semana)", valor: k.weeklyGrowthG, fmt: N2 },
+  { indicador: "Densidad de siembra (por m²)", valor: k.densityPerM2, fmt: N1 },
   { indicador: "Supervivencia (%)", valor: k.survivalPct, fmt: N1 },
-  { indicador: "Población estimada", valor: k.population, fmt: N0 },
+  { indicador: k.populationSource === "cosecha" ? "Animales cosechados" : k.populationSource === "siembra" ? "Población (sembrada, sin conteo)" : "Población estimada", valor: k.population, fmt: N0 },
   { indicador: "Biomasa (lb)", valor: k.biomassLb, fmt: N0 },
   { indicador: "Alimento (kg)", valor: k.feedKg, fmt: N0 },
   { indicador: "FCR", valor: k.fcr, fmt: N2 },
@@ -35,6 +36,7 @@ export const kpiRows = (k: CycleKpis) => [
   { indicador: "Costo por libra (USD)", valor: k.costPerLb, fmt: N2 },
   { indicador: "Costo por ha·día (USD)", valor: k.costPerHaDay, fmt: N2 },
   { indicador: "Cosechado (lb)", valor: k.harvestedLb, fmt: N0 },
+  { indicador: "Rendimiento (lb/ha)", valor: k.yieldLbHa, fmt: N0 },
   { indicador: "Ingresos (USD)", valor: k.revenue, fmt: N2 },
   { indicador: "Margen (USD)", valor: k.margin, fmt: N2 },
 ];
@@ -83,8 +85,13 @@ export function cycleSheets(company: string, raw: Raw, k: CycleKpis): Sheet[] {
     sheet("Muestreos", [
       { header: "Fecha", key: "date", width: 12, date: true, numFmt: DATE },
       { header: "Peso promedio (g)", key: "avg_weight_g", width: 16, numFmt: N2 },
+      { header: "Animales pesados", key: "sample_count", width: 14, numFmt: N0 },
+      { header: "Peso de la muestra (g)", key: "sample_weight_g", width: 18, numFmt: N1 },
+      { header: "Lances", key: "cast_count", width: 8, numFmt: N0 },
+      { header: "Área atarraya (m²)", key: "cast_area_m2", width: 16, numFmt: N2 },
+      { header: "Capturados", key: "cast_animals", width: 12, numFmt: N0 },
       { header: "Población estimada", key: "estimated_population", width: 18, numFmt: N0 },
-      { header: "Mortalidad", key: "mortality_count", width: 12, numFmt: N0 },
+      { header: "Muertos vistos", key: "mortality_count", width: 14, numFmt: N0 },
       { header: "Observaciones", key: "notes", width: 30 },
     ], raw.samplings, "date"),
     sheet("Cosechas", [

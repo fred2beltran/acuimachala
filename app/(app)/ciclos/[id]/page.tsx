@@ -7,6 +7,8 @@ import { LineChart } from "@/components/LineChart";
 import { Delta, Metric } from "@/components/Metric";
 import { Sparkline } from "@/components/Sparkline";
 import { IconField } from "@/components/icons";
+import { RecordForm } from "@/components/RecordFields";
+import type { RecordContext } from "@/lib/registro";
 import { feedByDay, feedSignals, pctChange, survivalSignals } from "@/lib/dashboard";
 import { pondStatus } from "@/lib/pond-status";
 import { computeCycleKpis, waterAlerts } from "@/lib/kpis";
@@ -43,6 +45,16 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
   const act = (kind: Parameters<typeof addRecord>[0]) => addRecord.bind(null, kind, id);
   const ranges = rangesOf(membership.companies);
   const alerts = raw.water[0] ? waterAlerts(raw.water[0], ranges) : [];
+  // Lo que ayuda a validar un registro nuevo (fechas, población, crecimiento).
+  const recordCtx: RecordContext = {
+    stockingDate: raw.cycle.stocking_date,
+    larvaeStocked: Number(raw.cycle.larvae_stocked),
+    hectares: data.hectares,
+    lastWeightG: raw.samplings[0] ? Number(raw.samplings[0].avg_weight_g) : null,
+    lastSamplingDate: raw.samplings[0]?.date ?? null,
+    ranges,
+  };
+  const survivalText = k.survivalPct == null ? "sin conteo" : `${fmt(k.survivalPct, 1)} %`;
 
   const tabs = TABS.filter((t) => t.id !== "registrar" || open);
   const tab: Tab = tabs.some((t) => t.id === tabParam) ? (tabParam as Tab) : "resumen";
@@ -116,7 +128,7 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
             <article className="tile">
               <p className="tile-label">Biomasa</p>
               <p className="tile-value">{fmt(k.biomassLb)}<span className="unit">lb</span></p>
-              <p className="tile-foot">Supervivencia {fmt(k.survivalPct, 1)} %</p>
+              <p className="tile-foot">{k.populationSource === "siembra" ? "Con lo sembrado: falta un conteo de población" : `Supervivencia ${survivalText}`}</p>
             </article>
             <article className="tile">
               <div className="tile-row">
@@ -131,7 +143,7 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
             <article className="tile">
               <p className="tile-label">FCR</p>
               <p className="tile-value">{fmt(k.fcr, 2)}</p>
-              <p className="tile-foot">kg de alimento por kg producido</p>
+              <p className="tile-foot">{k.populationSource === "siembra" && k.fcr != null ? "Estimado con lo sembrado (mínimo posible)" : "Conversión: kg de alimento por kg ganado"}</p>
             </article>
             <article className="tile">
               <p className="tile-label">Costo por libra</p>
@@ -145,12 +157,14 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
               <header className="panel-head"><h2 id="produccion">Producción</h2></header>
               <div className="panel-body">
                 <dl className="metric-grid">
-                  <Metric label="Supervivencia" value={`${fmt(k.survivalPct, 1)} %`} />
-                  <Metric label="Población" value={fmt(k.population)} />
+                  <Metric label="Supervivencia" value={survivalText} sub={k.populationSource === "conteo" ? "último conteo con atarraya" : k.populationSource === "cosecha" ? "animales cosechados" : "registra un muestreo de población"} />
+                  <Metric label={k.populationSource === "cosecha" ? "Animales cosechados" : "Población"} value={fmt(k.population)} sub={k.populationSource === "siembra" ? "sembrados, sin conteo" : undefined} />
+                  <Metric label="Densidad de siembra" value={k.densityPerM2 == null ? "—" : `${fmt(k.densityPerM2, 1)} /m²`} />
                   <Metric label="Crecimiento" value={k.weeklyGrowthG == null ? "—" : `${fmt(k.weeklyGrowthG, 2)} g/sem`} />
                   <Metric label="Alimento total" value={`${fmt(k.feedKg)} kg`} />
                   <Metric label="Alimento 7 días" value={`${fmt(feed7)} kg`} />
                   <Metric label="Cosechado" value={`${fmt(k.harvestedLb)} lb`} />
+                  <Metric label="Rendimiento" value={k.yieldLbHa == null ? "—" : `${fmt(k.yieldLbHa)} lb/ha`} sub={open ? "en pie + cosechado" : undefined} />
                 </dl>
                 <div className="trend">
                   <span className="trend-label">
@@ -217,38 +231,17 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
             <details open={isOpen("feedings", true)}>
               <summary>Alimentación</summary>
               {formMsg("feedings")}
-              <form action={act("feedings")} className="inline">
-                <label>Fecha<input name="date" type="date" defaultValue={today()} required /></label>
-                <label>Kg<input name="kg" type="number" inputMode="decimal" step="0.01" min="0" required /></label>
-                <label>Marca<input name="brand" /></label>
-                <label>Costo (USD)<input name="cost" type="number" inputMode="decimal" step="0.01" min="0" /></label>
-                <SubmitButton>Guardar</SubmitButton>
-              </form>
+              <RecordForm kind="feedings" ctx={recordCtx} action={act("feedings")} />
             </details>
             <details open={isOpen("water_readings")}>
               <summary>Calidad de agua</summary>
               {formMsg("water_readings")}
-              <form action={act("water_readings")} className="inline">
-                <label>Fecha y hora<input name="taken_at" type="datetime-local" /></label>
-                <label>Oxígeno (mg/L)<input name="oxygen_mg_l" type="number" inputMode="decimal" step="0.01" /></label>
-                <label>pH<input name="ph" type="number" inputMode="decimal" step="0.01" /></label>
-                <label>Temperatura (°C)<input name="temp_c" type="number" inputMode="decimal" step="0.1" /></label>
-                <label>Salinidad (ppt)<input name="salinity_ppt" type="number" inputMode="decimal" step="0.1" /></label>
-                <label>Recambio (%)<input name="water_exchange_pct" type="number" inputMode="decimal" step="0.1" /></label>
-                <SubmitButton>Guardar</SubmitButton>
-              </form>
+              <RecordForm kind="water_readings" ctx={recordCtx} action={act("water_readings")} />
             </details>
             <details open={isOpen("samplings")}>
-              <summary>Muestreo</summary>
+              <summary>Muestreo (grameo y población)</summary>
               {formMsg("samplings")}
-              <form action={act("samplings")} className="inline">
-                <label>Fecha<input name="date" type="date" defaultValue={today()} required /></label>
-                <label>Peso promedio (g)<input name="avg_weight_g" type="number" inputMode="decimal" step="0.001" min="0.001" required /></label>
-                <label>Población estimada<input name="estimated_population" type="number" inputMode="numeric" min="0" /></label>
-                <label>Mortalidad observada<input name="mortality_count" type="number" inputMode="numeric" min="0" /></label>
-                <label>Observaciones<input name="notes" /></label>
-                <SubmitButton>Guardar</SubmitButton>
-              </form>
+              <RecordForm kind="samplings" ctx={recordCtx} action={act("samplings")} />
             </details>
             </div>
           </section>
@@ -273,14 +266,7 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
                 <details open={isOpen("harvests")}>
                   <summary>Cosecha</summary>
                   {formMsg("harvests")}
-                  <form action={act("harvests")} className="inline">
-                    <label>Fecha<input name="date" type="date" defaultValue={today()} required /></label>
-                    <label>Libras<input name="pounds" type="number" inputMode="decimal" step="0.01" min="0.01" required /></label>
-                    <label>Talla / peso (g)<input name="avg_weight_g" type="number" inputMode="decimal" step="0.01" /></label>
-                    <label>Precio por lb (USD)<input name="price_per_lb" type="number" inputMode="decimal" step="0.01" min="0" /></label>
-                    <label>Comprador<input name="buyer" /></label>
-                    <SubmitButton>Guardar</SubmitButton>
-                  </form>
+                  <RecordForm kind="harvests" ctx={recordCtx} action={act("harvests")} />
                 </details>
                 <details open={isOpen("expenses")}>
                   <summary>Gasto</summary>

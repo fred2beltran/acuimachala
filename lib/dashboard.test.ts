@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { farmTotals, feedByDay, feedSignals, pctChange, survivalSignals } from "./dashboard";
 import type { CycleKpis } from "./kpis";
 
-const k = (o: Partial<CycleKpis>): CycleKpis => ({ daysOfCulture: 0, population: 0, survivalPct: 0, avgWeightG: null, biomassLb: 0, feedKg: 0, fcr: null, weeklyGrowthG: null, harvestedLb: 0, revenue: 0, totalCost: 0, costPerLb: null, costPerHaDay: null, margin: 0, ...o });
+const k = (o: Partial<CycleKpis>): CycleKpis => ({ daysOfCulture: 0, stocked: 0, densityPerM2: null, population: 0, populationSource: "conteo", survivalPct: 0, yieldLbHa: null, avgWeightG: null, biomassLb: 0, feedKg: 0, fcr: null, weeklyGrowthG: null, harvestedLb: 0, revenue: 0, totalCost: 0, costPerLb: null, costPerHaDay: null, margin: 0, ...o });
 const days = (from: number, to: number, kg: number) => Array.from({ length: to - from + 1 }, (_, i) => ({ date: `2026-11-${String(from + i).padStart(2, "0")}`, kg }));
 
 describe("feedByDay", () => {
@@ -32,14 +32,17 @@ describe("survivalSignals", () => {
 });
 
 describe("farmTotals", () => {
-  it("pondera FCR y costo por libra por lo producido, no promedia", () => {
+  it("pondera FCR y costo por lo producido y supervivencia por lo sembrado", () => {
     const t = farmTotals([
-      { k: k({ feedKg: 1200, fcr: 1.2, totalCost: 1000, costPerLb: 1, biomassLb: 1000, survivalPct: 80 }), hectares: 10 },
-      { k: k({ feedKg: 300, fcr: 1.5, totalCost: 400, costPerLb: 2, biomassLb: 200, survivalPct: 50 }), hectares: 5 },
+      { k: k({ feedKg: 1200, fcr: 1.2, totalCost: 1000, costPerLb: 1, biomassLb: 1000, survivalPct: 80, stocked: 1_000_000 }), hectares: 10 },
+      { k: k({ feedKg: 300, fcr: 1.5, totalCost: 400, costPerLb: 2, biomassLb: 200, survivalPct: 50, stocked: 3_000_000 }), hectares: 5 },
+      // sin conteo de población: no entra en la supervivencia
+      { k: k({ survivalPct: null, stocked: 2_000_000 }), hectares: 8 },
     ]);
     expect(t.fcr).toBeCloseTo(1500 / 1200, 5); // 1000 + 200 kg ganados
     expect(t.costPerLb).toBeCloseTo(1400 / 1200, 5);
-    expect(t.survivalPct).toBeCloseTo(70, 5);
+    // por larvas sembradas: (800.000 + 1.500.000) / 4.000.000
+    expect(t.survivalPct).toBeCloseTo(57.5, 5);
   });
   it("pctChange", () => { expect(pctChange(110, 100)).toBeCloseTo(10); expect(pctChange(5, 0)).toBeNull(); });
 });
