@@ -1,5 +1,5 @@
 # Actualiza el agente instalado en C:\acuimachala-agente con agente.mjs y package.json de esta carpeta.
-# Ejecutar como administrador. No toca el .env ni node_modules.
+# Ejecutar como administrador. No toca el .env ni node_modules. Se puede volver a ejecutar.
 $ErrorActionPreference = "Stop"
 $dir  = "C:\acuimachala-agente"
 $name = "AcuimachalaAgente"
@@ -9,14 +9,21 @@ $bak = Join-Path $dir ("respaldo-" + (Get-Date -Format "yyyyMMdd-HHmmss"))
 New-Item -ItemType Directory $bak | Out-Null
 Copy-Item "$dir\agente.mjs", "$dir\package.json" $bak
 
+# Detener y esperar a que la tarea quede detenida: si sigue "En ejecución", Start no arranca otra.
 Stop-ScheduledTask -TaskName $name
+for ($i = 0; $i -lt 20 -and (Get-ScheduledTask -TaskName $name).State -eq "Running"; $i++) { Start-Sleep -Milliseconds 500 }
+
 Copy-Item "$src\agente.mjs", "$src\package.json", "$src\README.md" $dir -Force
 Start-ScheduledTask -TaskName $name
 
-Start-Sleep -Seconds 3
-try {
-  $s = Invoke-RestMethod "http://127.0.0.1:8787/salud" -TimeoutSec 10
+# Esperar hasta 20 s a que responda.
+$s = $null
+for ($i = 0; $i -lt 20 -and -not $s; $i++) {
+  Start-Sleep -Seconds 1
+  try { $s = Invoke-RestMethod "http://127.0.0.1:8787/salud" -TimeoutSec 2 } catch { }
+}
+if ($s) {
   "Agente en marcha, versión $($s.version). Respaldo en $bak"
-} catch {
-  "El agente no responde: $($_.Exception.Message). Para volver atrás, copia los archivos de $bak a $dir y reinicia la tarea."
+} else {
+  "El agente no responde (tarea: $((Get-ScheduledTask -TaskName $name).State)). Para volver atrás, copia los archivos de $bak a $dir y ejecuta: Start-ScheduledTask $name"
 }
