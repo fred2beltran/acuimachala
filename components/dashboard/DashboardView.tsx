@@ -1,8 +1,11 @@
 import Link from "next/link";
 import { Drawer } from "@/components/Drawer";
 import { Flash } from "@/components/Flash";
+import { GrowthChart } from "@/components/GrowthChart";
 import { Sparkline } from "@/components/Sparkline";
-import { IconField } from "@/components/icons";
+import { IconFeed, IconField, IconSample, IconWater } from "@/components/icons";
+import { accionHref, type Accion } from "@/lib/acciones";
+import { todayProgress, vsReference, type GrowthPoint, type Reference, type TodayFlags } from "@/lib/crecimiento";
 import { Delta, Metric } from "@/components/Metric";
 import { fmt } from "@/lib/data";
 import { farmTotals, feedByDay, pctChange } from "@/lib/dashboard";
@@ -16,6 +19,8 @@ import type { Point } from "@/lib/series";
 
 export type PondRow = {
   id: string;
+  pondId: string;
+  farmId: string | null;
   pond: string;
   stocking: string;
   k: CycleKpis;
@@ -23,18 +28,29 @@ export type PondRow = {
   hectares: number;
   lastWater: { taken_at: string; oxygen_mg_l: number | null; ph: number | null; temp_c: number | null } | null;
   weight: Point[];
+  /** Peso por día de cultivo, para la curva de crecimiento. */
+  growth: GrowthPoint[];
   oxygen: Point[];
   feedings: { date: string; kg: number }[];
+  /** Qué se registró hoy (alimento, agua) y en la semana (muestreo). */
+  today: TodayFlags;
+  /** Mejor corrida anterior (de la piscina o de la finca), o null si no hay. */
+  reference: Reference | null;
 };
 
 type Props = {
   company: string;
   day: string;
   rows: PondRow[];
+  farms: { id: string; label: string }[];
   ranges: WaterRanges;
   isAdmin: boolean;
   ok?: string;
   estado?: string;
+  /** Piscina abierta en el panel lateral (id del ciclo). */
+  ver?: string;
+  /** Filtros: camaronera (id) y piscina (id del ciclo). */
+  camaronera?: string;
   piscina?: string;
 };
 
@@ -45,7 +61,21 @@ const FILTERS: { id: "todas" | Light; label: string }[] = [
   { id: "verde", label: LIGHT_LABEL.verde },
 ];
 
-export function DashboardView({ company, day, rows, ranges, isAdmin, ok, estado, piscina }: Props) {
+const TODAY_ITEMS: { accion: Accion; label: string; when: string; icon: React.ReactNode; key: "alimento" | "agua" | "muestreos" }[] = [
+  { accion: "alimento", key: "alimento", label: "Alimento", when: "hoy", icon: <IconFeed size={18} /> },
+  { accion: "agua", key: "agua", label: "Agua", when: "hoy", icon: <IconWater size={18} /> },
+  { accion: "muestreos", key: "muestreos", label: "Muestreos", when: "últimos 7 días", icon: <IconSample size={18} /> },
+];
+
+const refLabel = (r: Reference) => `Referencia: ${r.samePond ? "mejor corrida anterior de esta piscina" : `mejor corrida de la finca (${r.pond})`}, sembrada el ${fmtDate(r.stocking)}`;
+
+export function DashboardView({ company, day, rows: allRows, farms, ranges, isAdmin, ok, estado, ver, camaronera, piscina }: Props) {
+  // Filtros de camaronera y piscina: todo el tablero se calcula con las piscinas que quedan.
+  const farmId = farms.some((f) => f.id === camaronera) ? camaronera : undefined;
+  const inFarm = farmId ? allRows.filter((r) => r.farmId === farmId) : allRows;
+  const pondId = inFarm.some((r) => r.id === piscina) ? piscina : undefined;
+  const rows = pondId ? inFarm.filter((r) => r.id === pondId) : inFarm;
+  const progress = todayProgress(rows.map((r) => r.today), day);
   const totals = farmTotals(rows);
   const farmFeed = feedByDay(rows.flatMap((r) => r.feedings), day, 14);
   const feed7 = farmFeed.slice(7).reduce((a, d) => a + d.y, 0);
@@ -55,10 +85,13 @@ export function DashboardView({ company, day, rows, ranges, isAdmin, ok, estado,
   const attention = rows.filter((r) => r.status.light !== "verde");
   const filter = FILTERS.some((f) => f.id === estado) ? (estado as "todas" | Light) : "todas";
   const visible = filter === "todas" ? rows : rows.filter((r) => r.status.light === filter);
-  const selected = piscina ? rows.find((r) => r.id === piscina) : undefined;
+  const selected = ver ? allRows.find((r) => r.id === ver) : undefined;
+  // La curva: la piscina filtrada, la abierta en el panel o la que más atención pide.
+  const focus = (pondId ? rows[0] : undefined) ?? (selected && rows.includes(selected) ? selected : undefined) ?? rows[0];
+  const focusVs = focus?.reference ? vsReference(focus.growth, focus.reference.points) : null;
   const qs = (p: Record<string, string | undefined>) => {
     const u = new URLSearchParams();
-    Object.entries(p).forEach(([k, v]) => v && u.set(k, v));
+    Object.entries({ camaronera: farmId, piscina: pondId, ...p }).forEach(([k, v]) => v && u.set(k, v));
     const s = u.toString();
     return s ? `/?${s}` : "/";
   };
@@ -69,7 +102,7 @@ export function DashboardView({ company, day, rows, ranges, isAdmin, ok, estado,
       <header className="page-head">
         <div>
           <h1>Inicio</h1>
-          <p className="page-sub">{company} · {fmtDate(day)} · {rows.length} {rows.length === 1 ? "piscina" : "piscinas"} en cultivo</p>
+          <p className="page-sub">{company} · {fmtDate(day)} · {rows.length} {rows.length === 1 ? "piscina" : "piscinas"} en cultivo{rows.length !== allRows.length ? ` de ${allRows.length}` : ""}</p>
         </div>
         <div className="page-actions">
           <a href="/exportar" className="btn btn-ghost btn-sm">Exportar Excel</a>
@@ -78,7 +111,31 @@ export function DashboardView({ company, day, rows, ranges, isAdmin, ok, estado,
       </header>
       <Flash ok={ok} />
 
-      {rows.length === 0 ? (
+      {allRows.length > 1 && (
+        <form className="filter-bar" method="get" aria-label="Filtrar el tablero">
+          {farms.length > 1 && (
+            <label>Camaronera
+              <select name="camaronera" defaultValue={farmId ?? ""}>
+                <option value="">Todas</option>
+                {farms.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+              </select>
+            </label>
+          )}
+          <label>Piscina
+            <select name="piscina" defaultValue={pondId ?? ""}>
+              <option value="">Todas</option>
+              {[...inFarm].sort((a, b) => a.pond.localeCompare(b.pond, "es", { numeric: true })).map((r) => <option key={r.id} value={r.id}>{r.pond}</option>)}
+            </select>
+          </label>
+          {estadoParam && <input type="hidden" name="estado" value={estadoParam} />}
+          <div className="form-end">
+            <button>Filtrar</button>
+            {(farmId || pondId) && <Link href="/" className="btn btn-ghost">Quitar filtros</Link>}
+          </div>
+        </form>
+      )}
+
+      {allRows.length === 0 ? (
         <section className="panel empty">
           <h2>Empieza en 3 pasos</h2>
           <ol className="steps">
@@ -127,13 +184,61 @@ export function DashboardView({ company, day, rows, ranges, isAdmin, ok, estado,
             </article>
           </section>
 
+          <div className="dash-pair">
+            <section className="panel" aria-labelledby="hoy">
+              <header className="panel-head"><h2 id="hoy">Registros de hoy</h2><span className="panel-meta">{progress.total} {progress.total === 1 ? "piscina sembrada" : "piscinas sembradas"}</span></header>
+              <ul className="today-list">
+                {TODAY_ITEMS.map((it) => {
+                  const done = progress[it.key];
+                  const missing = progress.total - done;
+                  const pct = progress.total ? Math.round((done / progress.total) * 100) : 0;
+                  return (
+                    <li key={it.key}>
+                      <span className="today-icon" aria-hidden="true">{it.icon}</span>
+                      <div className="today-main">
+                        <p className="today-line"><b>{it.label}</b><span className="muted"> {it.when}</span><span className="today-count">{done} de {progress.total}</span></p>
+                        <div className="meter" role="progressbar" aria-label={`${it.label}: ${done} de ${progress.total} piscinas`} aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={done}>
+                          <span style={{ width: `${pct}%` }} />
+                        </div>
+                        <p className="today-sub">{missing > 0 ? `Faltan ${missing}` : "Completo"}</p>
+                      </div>
+                      {missing > 0 && <Link href={accionHref(it.accion)} prefetch={false} className="btn btn-ghost btn-sm">Registrar</Link>}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+
+            {focus && (
+              <section className="panel" aria-labelledby="curva">
+                <header className="panel-head">
+                  <h2 id="curva">Curva de crecimiento · {focus.pond}</h2>
+                  {focusVs && (
+                    <span className={`status ${focusVs.diffPct <= -10 ? "amarillo" : "verde"}`}>
+                      {focusVs.diffG >= 0 ? "+" : "−"}{fmt(Math.abs(focusVs.diffG), 1)} g frente a la referencia
+                    </span>
+                  )}
+                </header>
+                <div className="panel-body">
+                  <GrowthChart title="Peso promedio (g) por día de cultivo" points={focus.growth} reference={focus.reference ? { label: refLabel(focus.reference), points: focus.reference.points } : null} />
+                </div>
+                <p className="panel-foot">
+                  {focusVs
+                    ? `Al día ${focusVs.d}: ${fmt(Math.abs(focusVs.diffPct), 0)} % ${focusVs.diffG >= 0 ? "por encima" : "por debajo"} de la referencia. `
+                    : focus.reference ? "La referencia no llega a este día de cultivo. " : "Aún no hay una corrida cerrada con 3 muestreos o más para comparar. "}
+                  {!pondId && rows.length > 1 && "Elige una piscina en el filtro para ver su curva."}
+                </p>
+              </section>
+            )}
+          </div>
+
           {attention.length > 0 && (
             <section className="panel" aria-labelledby="atencion">
               <header className="panel-head"><h2 id="atencion">Requiere atención</h2><span className="count">{attention.length}</span></header>
               <ul className="alert-list">
                 {attention.map((r) => (
                   <li key={r.id}>
-                    <Link href={qs({ estado: estadoParam, piscina: r.id })} scroll={false}>
+                    <Link href={qs({ estado: estadoParam, ver: r.id })} scroll={false}>
                       <span className={`dot ${r.status.light}`} aria-hidden="true" />
                       <b>{r.pond}</b>
                       <span className="alert-text">{r.status.reasons.join(" · ")}</span>
@@ -173,9 +278,9 @@ export function DashboardView({ company, day, rows, ranges, isAdmin, ok, estado,
                 </thead>
                 <tbody>
                   {visible.map((r) => (
-                    <tr key={r.id} className={r.id === piscina ? "is-selected" : undefined}>
+                    <tr key={r.id} className={r.id === ver ? "is-selected" : undefined}>
                       <th scope="row">
-                        <Link href={qs({ estado: estadoParam, piscina: r.id })} scroll={false} className="row-link">{r.pond}</Link>
+                        <Link href={qs({ estado: estadoParam, ver: r.id })} scroll={false} className="row-link">{r.pond}</Link>
                         <span className="cell-sub">{fmt(r.hectares, 1)} ha</span>
                       </th>
                       <td><span className={`status ${r.status.light}`}>{r.status.label}</span></td>
@@ -221,10 +326,7 @@ export function DashboardView({ company, day, rows, ranges, isAdmin, ok, estado,
             <Metric label="Alimento" value={`${fmt(selected.k.feedKg)} kg`} />
             <Metric label="FCR" value={fmt(selected.k.fcr, 2)} />
           </dl>
-          <div className="trend">
-            <span className="trend-label">Peso por muestreo</span>
-            <Sparkline values={selected.weight.map((p) => p.y)} width={280} height={48} area className="spark-lg" />
-          </div>
+          <GrowthChart title="Curva de crecimiento (g por día de cultivo)" points={selected.growth} reference={selected.reference ? { label: refLabel(selected.reference), points: selected.reference.points } : null} />
 
           <h3 className="section-label">Agua</h3>
           {selected.lastWater ? (
