@@ -7,6 +7,12 @@ import { requireCompany } from "@/lib/data";
 import { rangesOf } from "@/lib/series";
 import { GrowthChart } from "@/components/GrowthChart";
 import { parseReferenceTable, referenceTableText, type GrowthPoint } from "@/lib/crecimiento";
+import Link from "next/link";
+import { Drawer } from "@/components/Drawer";
+import { fmtDateTime } from "@/lib/format";
+import { isPrivateHost } from "@/lib/conexiones";
+import { ConnectionForm, type ConnectionView } from "./ConnectionForm";
+import { deleteConnection, testSavedConnection } from "./conexiones-actions";
 
 const PLACEHOLDER = ["15 1,0", "30 3,2", "45 6,5", "60 10,1", "75 13,8", "90 17,5"].join(String.fromCharCode(10));
 
@@ -53,15 +59,24 @@ async function saveReference(f: FormData) {
   redirect(`/ajustes?ok=${points.length ? "curva" : "curva-borrada"}#curva`);
 }
 
-export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ error?: string; ok?: string }> }) {
-  const { error, ok } = await searchParams;
+export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ error?: string; ok?: string; conexion?: string }> }) {
+  const { error, ok, conexion } = await searchParams;
   const { supabase, membership } = await requireCompany();
   if (membership.role !== "admin") redirect("/");
   const c = membership.companies;
   // Sin la migración 0014 no hay tabla: se avisa en el panel.
   const refRes = await supabase.from("growth_reference").select("day, weight_g").eq("company_id", membership.company_id).order("day");
   const refPoints: GrowthPoint[] = (refRes.data ?? []).map((x: any) => ({ d: Number(x.day), w: Number(x.weight_g) }));
-  const okMsg = ok === "curva" ? "Curva de referencia guardada" : ok === "curva-borrada" ? "Curva borrada: el tablero vuelve a usar la mejor corrida anterior" : ok ? "Cambios guardados" : undefined;
+  // Conexiones: nunca se lee la contraseña cifrada para pintar la pantalla.
+  const connRes = await supabase
+    .from("db_connections")
+    .select("id, name, host, port, database_name, username, ssl_mode, last_test_at, last_test_ok, last_test_message")
+    .eq("company_id", membership.company_id)
+    .order("name");
+  const conns = (connRes.data ?? []) as (ConnectionView & { last_test_at: string | null; last_test_ok: boolean | null; last_test_message: string | null })[];
+  const hasCipherKey = (process.env.CONEXIONES_CLAVE ?? "").trim().length >= 32;
+  const editing = conexion === "nueva" ? null : conns.find((x) => x.id === conexion);
+  const okMsg = ok === "curva" ? "Curva de referencia guardada" : ok === "curva-borrada" ? "Curva borrada: el tablero vuelve a usar la mejor corrida anterior" : ok === "1" ? "Cambios guardados" : ok;
   const r = rangesOf(c);
   return (
     <>
@@ -126,6 +141,77 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           {!refRes.error && <div className="panel-actions"><SubmitButton>Guardar curva</SubmitButton></div>}
         </section>
       </form>
+      <section className="panel" aria-labelledby="conexiones-t" id="conexiones">
+        <header className="panel-head">
+          <h2 id="conexiones-t">Conexiones</h2>
+          <span className="panel-meta">{conns.length === 1 ? "1 conexión" : `${conns.length} conexiones`}</span>
+        </header>
+        <p className="panel-note">
+          Bases de datos PostgreSQL externas, como la del ERP. La contraseña se guarda cifrada y no se vuelve a mostrar; la prueba de conexión se hace desde el servidor de la app.
+        </p>
+        {connRes.error ? (
+          <p className="panel-body muted">Para registrar conexiones hay que ejecutar la migración <b>0015_conexiones_bd.sql</b> en Supabase.</p>
+        ) : (
+          <>
+            {!hasCipherKey && (
+              <div className="panel-body">
+                <div className="notice amarillo stack" role="status">
+                  <b>Falta la clave de cifrado del servidor</b>
+                  <p className="small-note">Agrega la variable <code>CONEXIONES_CLAVE</code> (32 caracteres o más) en Vercel y en <code>.env.local</code>. Sin ella no se puede guardar ni probar una conexión guardada.</p>
+                </div>
+              </div>
+            )}
+            {conns.length > 0 && (
+              <div className="table-wrap">
+                <table className="data">
+                  <thead><tr><th scope="col">Conexión</th><th scope="col" className="hide-sm">Usuario</th><th scope="col">Última prueba</th><th scope="col"><span className="sr-only">Acciones</span></th></tr></thead>
+                  <tbody>
+                    {conns.map((x) => (
+                      <tr key={x.id}>
+                        <th scope="row">{x.name}<span className="cell-sub">{x.host}:{x.port} · {x.database_name}{x.ssl_mode !== "disable" ? " · SSL" : ""}</span></th>
+                        <td className="hide-sm">{x.username}</td>
+                        <td className="cell-wrap">
+                          {x.last_test_at == null ? <span className="status neutral">Sin probar</span>
+                            : x.last_test_ok ? <span className="status verde">Correcta</span>
+                            : <span className="status rojo">Falló</span>}
+                          {x.last_test_at && <span className="cell-sub">{fmtDateTime(x.last_test_at)}{!x.last_test_ok && x.last_test_message ? ` · ${x.last_test_message}` : ""}</span>}
+                        </td>
+                        <td className="row-actions">
+                          <div className="conn-actions">
+                            <form action={testSavedConnection}>
+                              <input type="hidden" name="id" value={x.id} />
+                              <SubmitButton className="secondary small" pending="Probando…">Probar</SubmitButton>
+                            </form>
+                            <Link href={`/ajustes?conexion=${x.id}#conexiones`} scroll={false} className="btn btn-ghost btn-sm">Editar</Link>
+                            <form action={deleteConnection}>
+                              <input type="hidden" name="id" value={x.id} />
+                              <SubmitButton className="danger-ghost small" pending="Eliminando…" confirm={`¿Eliminar la conexión ${x.name}? Se borra también la contraseña guardada.`}>Eliminar</SubmitButton>
+                            </form>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {conns.some((x) => isPrivateHost(x.host)) && (
+              <p className="panel-note panel-note-end">
+                Las IP de red interna (10.x, 172.16–31.x, 192.168.x) solo se alcanzan desde un equipo de esa red. La app publicada en internet necesita una IP pública, una VPN o un túnel hacia el servidor.
+              </p>
+            )}
+            <div className="panel-actions">
+              <Link href="/ajustes?conexion=nueva#conexiones" scroll={false} className="btn">Nueva conexión</Link>
+            </div>
+          </>
+        )}
+      </section>
+
+      {!connRes.error && (conexion === "nueva" || editing) && (
+        <Drawer title={editing ? `Editar ${editing.name}` : "Nueva conexión"} closeHref="/ajustes#conexiones">
+          <ConnectionForm key={editing?.id ?? "nueva"} initial={editing ?? undefined} />
+        </Drawer>
+      )}
     </>
   );
 }

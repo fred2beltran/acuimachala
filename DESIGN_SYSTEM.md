@@ -160,6 +160,7 @@ La densidad es de dashboard: separación de 12 px entre tiles y celdas de 10 a 1
 | Registro por acción | `app/(app)/registrar`, `.filter-bar`, `.seg-switch`, `.record-ctx`, `.stage-chip`, `.bulk-common`, `table.bulk-table`, `.bulk-msgs`, `.bulk-foot` | Acción → filtros (camaronera, etapa, piscina) → Una piscina o Varias piscinas. En la tabla, fila en rojo (no se guarda) o ámbar (se confirma) con el motivo debajo. En 639 px o menos cada fila es una tarjeta |
 | Registros de hoy | `.today-list`, `.today-icon`, `.meter` | Por acción: "x de N" en texto, barra en océano, "Faltan n" o "Completo" y botón Registrar solo si falta algo. Solo cuenta piscinas sembradas |
 | Curva de crecimiento | `components/GrowthChart.tsx`, `figure.chart.growth-chart`, `.chart-legend`, `.series-ref` | Peso (g) frente a días de cultivo. La corrida actual en océano con puntos; la referencia punteada en gris, con su nombre en la leyenda. "Ver datos" con la tabla |
+| Conexiones a bases de datos | `app/(app)/ajustes/ConnectionForm.tsx`, `.conn-form`, `.conn-host`, `.conn-actions` | Lista en `table.data` con la última prueba como estado con texto (Sin probar, Correcta, Falló). Nueva o editar en el `Drawer`; «Probar conexión» y «Guardar» en el mismo formulario. La contraseña nunca se muestra: al editar va vacía y se mantiene la guardada |
 | Botones, `.btn-ghost`, `.btn-sm`, `.icon-btn`, `button.secondary` | Primario teal; uno por zona |
 
 ## 4. Patrones
