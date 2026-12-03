@@ -31,3 +31,5 @@ alter table public.db_connections enable row level security;
 drop policy if exists db_connections_admin on public.db_connections;
 create policy db_connections_admin on public.db_connections for all
   using (public.is_admin(company_id)) with check (public.is_admin(company_id));
+
+grant select, insert, update, delete on public.db_connections to authenticated;

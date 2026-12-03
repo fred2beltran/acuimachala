@@ -19,3 +19,5 @@ drop policy if exists growth_reference_select on public.growth_reference;
 drop policy if exists growth_reference_admin on public.growth_reference;
 create policy growth_reference_select on public.growth_reference for select using (public.is_member(company_id));
 create policy growth_reference_admin on public.growth_reference for all using (public.is_admin(company_id)) with check (public.is_admin(company_id));
+
+grant select, insert, update, delete on public.growth_reference to authenticated;
