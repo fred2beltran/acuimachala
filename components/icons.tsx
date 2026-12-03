@@ -71,3 +71,6 @@ export const IconLogo = ({ size = 26 }: P) => (
     {size >= 24 && <circle cx="31.2" cy="17.6" r="1.7" fill="#fff" />}
   </svg>
 );
+export const IconWarehouse = ({ size = 22 }: P) => (
+  <svg {...base(size)}><path d="M3 9 12 4l9 5v11H3z" /><path d="M7 20v-7h10v7" /><path d="M7 16h10" /></svg>
+);

@@ -914,3 +914,62 @@ figure.chart.growth-chart svg { cursor: default; }
 .conn-mode .choice input { width: auto; min-height: 0; margin: 0; }
 .conn-mode .field-hint { grid-column: 1 / -1; }
 .conn-agent { padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--slate-50); }
+
+/* =====================================================================
+   Bodega: descargo de alimento (app/(app)/bodega)
+   ===================================================================== */
+fieldset.issue-head { margin: 0; border: 0; border-bottom: 1px solid var(--line); min-width: 0; }
+fieldset.issue-head:disabled input, fieldset.issue-head:disabled select { background: var(--surface-2); color: var(--text); }
+.issue-head .issue-notes { grid-column: span 2; }
+.issue-head input[readonly] { background: var(--surface-2); font-variant-numeric: tabular-nums; }
+.field-error { font-size: var(--text-xs); font-weight: 500; color: var(--error); }
+[aria-invalid="true"] { border-color: var(--error); }
+.save-state { font-size: var(--text-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.save-state.is-cambios { color: var(--warn); }
+.save-state.is-guardado { color: var(--ok); }
+.save-state.is-error { color: var(--error); font-weight: 600; }
+.scan-box { position: relative; padding: var(--space-4); border-bottom: 1px solid var(--line); display: grid; gap: var(--space-2); }
+.scan-label { font-weight: 600; }
+.scan-row { display: flex; gap: var(--space-2); }
+.scan-row input { flex: 1 1 auto; min-height: 52px; font-size: 1.1rem; }
+.scan-row button { flex: none; }
+.scan-list { position: absolute; z-index: 30; left: var(--space-4); right: var(--space-4); top: calc(100% - var(--space-4) - 4px); margin: 0; padding: var(--space-1); list-style: none; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow-overlay); max-height: 360px; overflow-y: auto; }
+.scan-list li { display: grid; grid-template-columns: minmax(70px, auto) 1fr auto; gap: var(--space-3); align-items: center; padding: var(--space-2) var(--space-3); min-height: 48px; border-radius: var(--radius-sm); cursor: pointer; }
+.scan-list li.is-active, .scan-list li:hover { background: var(--accent-soft); }
+.scan-code { font-variant-numeric: tabular-nums; color: var(--muted); font-size: var(--text-sm); }
+.scan-stock { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.scan-meta { margin: 0; font-size: var(--text-xs); color: var(--muted); }
+table.issue-table input.issue-pond { width: 140px; text-align: left; }
+table.issue-table td.error { color: var(--error); font-weight: 600; }
+.row-msg { display: block; margin-top: 2px; font-size: var(--text-xs); font-weight: 500; }
+.row-msg.error { color: var(--error); }
+.row-msg.warn { color: var(--warn); }
+button.link-btn { min-height: 0; padding: 0 0 0 var(--space-2); background: transparent; color: var(--accent); text-decoration: underline; font-size: inherit; font-weight: 600; }
+button.link-btn:hover:not(:disabled) { background: transparent; }
+.issue-foot { position: sticky; bottom: 0; z-index: 5; }
+.issue-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.issue-actions kbd { font: inherit; font-size: var(--text-xs); opacity: .75; }
+.issue-errors { margin: var(--space-1) 0 0; padding-left: 20px; font-weight: 400; }
+.issue-facts { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-1) var(--space-4); margin: 0 0 var(--space-4); }
+.issue-facts dt { color: var(--muted); }
+.issue-facts dd { margin: 0; }
+.issue-signs { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-8); margin-top: 64px; }
+.issue-signs p { border-top: 1px solid var(--text); padding-top: var(--space-2); text-align: center; }
+.wh-row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.wh-row > input, .wh-row > select { flex: 1 1 140px; width: auto; }
+@media (max-width: 639px) {
+  .issue-head .issue-notes { grid-column: 1 / -1; }
+  .issue-actions { width: 100%; }
+  table.issue-table input.issue-pond { width: 100%; }
+  .scan-list li { grid-template-columns: 1fr auto; }
+  .scan-code { display: none; }
+  .scan-row { flex-wrap: wrap; }
+  .scan-row input { flex-basis: 100%; }
+  .scan-row button { flex: 1 1 100%; }
+  table.issue-table tbody td.num[data-l="#"] { display: none; }
+  .issue-foot { position: static; }
+  .bulk-foot.issue-foot .issue-actions > * { width: auto; flex: 1 1 calc(50% - var(--space-2)); }
+  .bulk-foot.issue-foot .issue-actions > :last-child { flex-basis: 100%; }
+  table.issue-table td.row-actions { align-self: end; }
+}
+@media print { .issue-foot { position: static; } }

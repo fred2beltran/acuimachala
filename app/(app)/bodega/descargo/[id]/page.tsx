@@ -1,0 +1,181 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { requireCompany } from "@/lib/data";
+import { dayIn } from "@/lib/acciones";
+import { DEFAULT_KG_PER_BAG, issueLabel, STATUS_LABEL, type IssueHeader, type IssueLine, type IssueStatus } from "@/lib/bodega";
+import { fmtDate, fmtDateTime } from "@/lib/format";
+import { loadWarehouseStock } from "@/lib/inventario-erp";
+import { Flash } from "@/components/Flash";
+import { SubmitButton } from "@/components/SubmitButton";
+import { DescargoForm, type CycleOption } from "../../DescargoForm";
+import { postIssueAction, voidIssueAction } from "../../actions";
+
+export const metadata: Metadata = { title: "Descargo de alimento" };
+export const dynamic = "force-dynamic";
+
+const ACTION_LABEL: Record<string, string> = {
+  crear: "Creó el borrador", editar: "Editó el borrador", confirmar: "Confirmó (salida de stock)", anular: "Anuló", contabilizar: "Contabilizó en el ERP",
+};
+
+export default async function DescargoPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; error?: string; n?: string }> }) {
+  const { id } = await params;
+  const sp = await searchParams;
+  const { supabase: db, membership, user } = await requireCompany();
+  const cid = membership.company_id;
+  const isAdmin = membership.role === "admin";
+  const isNew = id === "nuevo";
+  if (!isNew && !/^[0-9a-f-]{36}$/i.test(id)) notFound();
+
+  const [whRes, farmsRes, cyclesRes, membersRes, periodsRes, issueRes, linesRes, histRes] = await Promise.all([
+    db.from("warehouses").select("id, name, erp_code, farm_id, active").eq("company_id", cid).order("name"),
+    db.from("farms").select("id, code, name").eq("company_id", cid).order("code"),
+    db.from("cycles").select("id, closed_at, ponds(name, farm_id)").eq("company_id", cid),
+    db.rpc("company_members", { cid }),
+    db.from("cost_periods").select("period, status").eq("company_id", cid).neq("status", "abierto"),
+    isNew ? Promise.resolve({ data: null, error: null }) : db.from("feed_issues").select("*").eq("id", id).eq("company_id", cid).maybeSingle(),
+    isNew ? Promise.resolve({ data: [], error: null }) : db.from("feed_issue_lines").select("*").eq("issue_id", id).order("line_no"),
+    isNew || !isAdmin ? Promise.resolve({ data: [], error: null }) : db.from("record_history").select("id, action, changed_by, changed_at, new_data").eq("record_id", id).order("changed_at", { ascending: false }).limit(100),
+  ]);
+
+  if (whRes.error?.code === "42P01") {
+    return <div className="panel empty"><h1>Descargo de alimento</h1><p>Falta ejecutar la migración <code>0018_descargo_alimento.sql</code> en Supabase.</p></div>;
+  }
+  const issue = issueRes.data as Record<string, any> | null;
+  if (!isNew && !issue) notFound();
+
+  const farms = ((farmsRes.data ?? []) as { id: string; code: string; name: string }[]).map((f) => ({ id: f.id, label: `${f.code} · ${f.name}` }));
+  const farmLabel = new Map(farms.map((f) => [f.id, f.label]));
+  const warehouses = ((whRes.data ?? []) as { id: string; name: string; erp_code: string; farm_id: string | null; active: boolean }[])
+    .filter((w) => w.active || w.id === issue?.warehouse_id)
+    .map((w) => ({ id: w.id, label: `${w.name} (${w.erp_code})`, farm_id: w.farm_id }));
+  const allCycles = (cyclesRes.data ?? []) as unknown as { id: string; closed_at: string | null; ponds: { name: string; farm_id: string | null } | null }[];
+  const toOption = (c: (typeof allCycles)[number]): CycleOption => {
+    const pond = c.ponds?.name ?? "?";
+    const farm = c.ponds?.farm_id ? farmLabel.get(c.ponds.farm_id) : undefined;
+    return { id: c.id, pond, farm_id: c.ponds?.farm_id ?? null, label: farms.length > 1 && farm ? `${pond} · ${farm.split(" · ")[1] ?? farm}` : pond };
+  };
+  const cycles = allCycles.filter((c) => !c.closed_at).map(toOption).sort((a, b) => a.label.localeCompare(b.label, "es", { numeric: true }));
+  const lineCycles = allCycles.filter((c) => c.closed_at).map(toOption);
+  const members = new Map(((membersRes.data ?? []) as { user_id: string; email: string }[]).map((m) => [m.user_id, m.email]));
+  const closedPeriods = ((periodsRes.data ?? []) as { period: string }[]).map((p) => p.period.slice(0, 7));
+
+  const header: IssueHeader = issue
+    ? { date: issue.date, warehouse_id: issue.warehouse_id ?? "", farm_id: issue.farm_id ?? "", area: issue.area ?? "", consumption_type: issue.consumption_type, reference: issue.reference ?? "", notes: issue.notes ?? "" }
+    : { date: dayIn(), warehouse_id: warehouses.length === 1 ? warehouses[0].id : "", farm_id: warehouses.length === 1 ? warehouses[0].farm_id ?? "" : "", area: "", consumption_type: "alimentacion", reference: "", notes: "" };
+  const lines: IssueLine[] = ((linesRes.data ?? []) as Record<string, any>[]).map((l) => ({
+    key: l.id, item_code: l.item_code, item_name: l.item_name, unit: l.unit, kg_per_unit: Number(l.kg_per_unit ?? DEFAULT_KG_PER_BAG), cycle_id: l.cycle_id ?? "",
+    qty: l.qty == null ? "" : String(Number(l.qty)), kg: l.kg == null ? "" : String(Number(l.kg)), unit_cost: l.unit_cost == null ? "" : String(Number(l.unit_cost)),
+  }));
+  const status: IssueStatus = issue?.status ?? "borrador";
+
+  // Stock del ERP solo si se va a editar y ya hay bodega.
+  let initialStock: { items: any[]; at: string } | { error: string } | null = null;
+  let limitUsd: number | null = null;
+  if (status === "borrador" && header.warehouse_id) {
+    const r = await loadWarehouseStock(db, cid, header.warehouse_id);
+    limitUsd = r.limitUsd;
+    initialStock = r.ok ? { items: r.items, at: new Date().toISOString() } : { error: r.message };
+  } else if (status === "borrador") {
+    const s = await db.from("inventory_settings").select("confirm_limit_usd").eq("company_id", cid).maybeSingle();
+    limitUsd = s.data?.confirm_limit_usd == null ? null : Number(s.data.confirm_limit_usd);
+  }
+
+  const hist = (histRes.data ?? []) as { id: number; action: string; changed_by: string | null; changed_at: string; new_data: any }[];
+
+  return (
+    <>
+      <Flash ok={sp.ok} error={sp.error} />
+      {!isNew && warehouses.length === 0 && <p className="flash flash-error">No hay bodegas: un administrador debe crearlas en Bodega › Ajustes.</p>}
+      <DescargoForm
+        key={`${id}-${sp.n ?? ""}-${sp.ok ?? ""}`}
+        companyId={cid}
+        userId={user.id}
+        userLabel={user.email ?? "Tú"}
+        isAdmin={isAdmin}
+        today={dayIn()}
+        issue={issue ? { id: issue.id, doc_number: issue.doc_number, status, created_by: issue.created_by, requested_by_label: members.get(issue.requested_by) ?? "—" } : null}
+        initialHeader={header}
+        initialLines={lines}
+        warehouses={warehouses}
+        farms={farms}
+        cycles={[...cycles, ...lineCycles.filter((c) => lines.some((l) => l.cycle_id === c.id))]}
+        closedPeriods={closedPeriods}
+        initialStock={initialStock}
+        limitUsd={limitUsd}
+      />
+
+      {issue && status !== "borrador" && (
+        <section className="panel">
+          <div className="panel-head"><h2>Estado</h2></div>
+          <dl className="panel-body issue-facts">
+            {issue.confirmed_at && <><dt>Confirmado</dt><dd>{fmtDateTime(issue.confirmed_at)} · {members.get(issue.confirmed_by) ?? "—"}</dd></>}
+            {issue.posted_at && <><dt>Contabilizado</dt><dd>{fmtDateTime(issue.posted_at)} · egreso ERP <b>{issue.erp_doc}</b></dd></>}
+            {issue.voided_at && <><dt>Anulado</dt><dd>{fmtDateTime(issue.voided_at)} · {members.get(issue.voided_by) ?? "—"} · {issue.void_reason}</dd></>}
+            <dt>Registros de alimento</dt><dd>Cada línea creó un registro en su piscina con el documento {issueLabel(issue.doc_number)} (Historial).</dd>
+          </dl>
+        </section>
+      )}
+
+      {issue && (status === "confirmado" && isAdmin) && (
+        <section className="panel">
+          <div className="panel-head"><h2>Contabilizar en el ERP</h2></div>
+          <p className="panel-note">Cuando el egreso ya esté registrado en el ERP, anota su número: el descargo deja de restarse del stock que da el ERP.</p>
+          <form action={postIssueAction} className="inline panel-body">
+            <input type="hidden" name="id" value={issue.id} />
+            <label>N° de egreso en el ERP<input name="erp_doc" required maxLength={40} /></label>
+            <SubmitButton pending="Guardando…">Marcar contabilizado</SubmitButton>
+          </form>
+        </section>
+      )}
+
+      {issue && (status === "borrador" || (status === "confirmado" && isAdmin)) && (isAdmin || issue.created_by === user.id) && (
+        <section className="panel">
+          <div className="panel-head"><h2>Anular</h2></div>
+          <p className="panel-note">
+            {status === "confirmado"
+              ? "Anula los registros de alimento de este descargo, saca su costo y devuelve la cantidad en el kardex. El número queda."
+              : "El borrador no afectó el stock. El número queda anulado."}
+          </p>
+          <form action={voidIssueAction} className="inline panel-body">
+            <input type="hidden" name="id" value={issue.id} />
+            <label>Motivo<input name="reason" required maxLength={200} placeholder="Ej. piscina equivocada" /></label>
+            <SubmitButton className="danger-ghost" pending="Anulando…" confirm={`¿Anular ${issueLabel(issue.doc_number)}? No se puede deshacer.`}>Anular descargo</SubmitButton>
+          </form>
+        </section>
+      )}
+
+      {isAdmin && hist.length > 0 && (
+        <section className="panel">
+          <div className="panel-head"><h2>Auditoría</h2><span className="count">{hist.length}</span></div>
+          <div className="table-wrap">
+            <table className="data">
+              <thead><tr><th>Cuándo</th><th>Quién</th><th>Qué</th><th>Detalle</th></tr></thead>
+              <tbody>
+                {hist.map((h) => (
+                  <tr key={h.id}>
+                    <td>{fmtDateTime(h.changed_at)}</td>
+                    <td>{(h.changed_by && members.get(h.changed_by)) ?? "—"}</td>
+                    <td>{ACTION_LABEL[h.action] ?? h.action}</td>
+                    <td className="small">{historyDetail(h.action, h.new_data)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+    </>
+  );
+}
+
+function historyDetail(action: string, d: any): string {
+  if (!d) return "";
+  if (action === "anular") return d.void_reason ?? "";
+  if (action === "contabilizar") return `Egreso ERP ${d.erp_doc ?? ""}`;
+  if (action === "confirmar") return d.stock_erp ? `Stock ERP al confirmar: ${Object.entries(d.stock_erp).map(([k, v]) => `${k} ${v}`).join(", ")}` : "";
+  if (Array.isArray(d.lines)) {
+    const total = d.lines.reduce((s: number, l: any) => s + Number(l.subtotal ?? 0), 0);
+    return `${d.lines.length} línea(s) · USD ${total.toFixed(2)}${d.date ? ` · ${fmtDate(d.date)}` : ""}${d.status ? ` · ${STATUS_LABEL[d.status as IssueStatus] ?? d.status}` : ""}`;
+  }
+  return "";
+}
