@@ -16,7 +16,7 @@ const fakeTest = async (t) => {
 const invSeen = [];
 const fakeInventory = async (t, values) => {
   invSeen.push({ t, values });
-  return { ok: true, items: [{ codigo: "BAL35", producto: "Balanceado 35%", linea: "ALIMENTO", grupo: null, categoria: null, marca: null, bodega: values[2], stock_actual: 80 }] };
+  return { ok: true, items: [{ codigo: "BAL35", producto: "Balanceado 35%", codigo_barras: "786", unidad: "SACO", linea: "ALIMENTO", grupo: null, categoria: null, marca: null, bodega: values[2], stock_actual: 80 }] };
 };
 let server, url;
 
@@ -97,7 +97,7 @@ describe("inventario", () => {
       cf_access_client_id: null, cf_access_secret_enc: null,
     };
     const r = await readInventory(conn, { empresa: "1", sucursal: "1", bodega: "3", codigos: ["BAL35"] });
-    expect(r).toEqual({ ok: true, items: [expect.objectContaining({ codigo: "BAL35", stock_actual: 80, bodega: "3" })] });
+    expect(r).toEqual({ ok: true, items: [expect.objectContaining({ codigo: "BAL35", stock_actual: 80, bodega: "3", unidad: "SACO", codigo_barras: "786" })] });
     expect(invSeen.at(-1).values).toEqual(["1", "1", "3", ["BAL35"], null]);
     expect(invSeen.at(-1).t).toMatchObject({ host: "10.100.46.32", port: 54320, password: "buena" });
   });

@@ -15,9 +15,9 @@ Acuimachala (Vercel) ──HTTPS──► Cloudflare ──túnel──► cloud
 
 **Qué puede pedir la app**
 - `POST /v1/probar`: abre la conexión y lee la versión del servidor.
-- `POST /v1/inventario` (versión 1.1): productos y stock de una bodega para el descargo de alimento. Es una **consulta fija y de solo lectura** (`INVENTARIO_SQL` en `agente.mjs`, transacción `READ ONLY`) sobre `saeprod`, `saeprbo`, `saelinp`, `saegrpr`, `saecate` y `saemarc`. La app solo manda empresa, sucursal, bodega y, si hace falta, códigos de producto; nunca SQL.
+- `POST /v1/inventario` (versión 1.2): productos (con código de barras y unidad) y stock de una bodega para el descargo de alimento. Es una **consulta fija y de solo lectura** (`INVENTARIO_SQL` en `agente.mjs`, transacción `READ ONLY`) sobre `saeprod`, `saeprbo`, `saeunid`, `saelinp`, `saegrpr`, `saecate` y `saemarc`. La app solo manda empresa, sucursal, bodega y, si hace falta, códigos de producto; nunca SQL.
 
-Para actualizar de la 1.0 a la 1.1: copia `agente.mjs` y `package.json` encima de los anteriores y reinicia el servicio (`nssm restart AcuimachalaAgente`, o vuelve a construir la imagen de Docker).
+Para actualizar: copia `agente.mjs` y `package.json` encima de los anteriores y reinicia el servicio (tarea programada: `Stop-ScheduledTask AcuimachalaAgente; Start-ScheduledTask AcuimachalaAgente`; con NSSM: `nssm restart AcuimachalaAgente`; con Docker, vuelve a construir la imagen).
 
 Necesitas un equipo de la red que esté siempre encendido y que llegue al PostgreSQL (puede ser el mismo donde ya corre cloudflared).
 
@@ -41,7 +41,7 @@ npm install --omit=dev
 node agente.mjs
 ```
 
-Si dice `Agente Acuimachala 1.1.0 escuchando en http://127.0.0.1:8787`, ciérralo (Ctrl+C) y regístralo como servicio con NSSM para que arranque con Windows:
+Si dice `Agente Acuimachala 1.2.0 escuchando en http://127.0.0.1:8787`, ciérralo (Ctrl+C) y regístralo como servicio con NSSM para que arranque con Windows:
 
 ```powershell
 winget install NSSM.NSSM

@@ -5,23 +5,22 @@ import { requireCompany } from "@/lib/data";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { BodegaTabs } from "../BodegaTabs";
-import { saveItem, saveSettings, saveWarehouse } from "./actions";
+import { saveSettings, saveWarehouse } from "./actions";
 
 export const metadata: Metadata = { title: "Ajustes de bodega" };
 export const dynamic = "force-dynamic";
 
-/** Conexión del ERP, bodegas y datos que el ERP no tiene de cada producto (UM, kg por saco, mínimo, código de barras). */
-export default async function BodegaAjustesPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string; item?: string }> }) {
+/** Conexión del ERP y bodegas. Los productos (código, nombre, código de barras, unidad y stock) se leen del ERP y no se editan aquí. */
+export default async function BodegaAjustesPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   const sp = await searchParams;
   const { supabase: db, membership } = await requireCompany();
   if (membership.role !== "admin") redirect("/bodega");
   const cid = membership.company_id;
-  const [settings, conns, whs, farms, item] = await Promise.all([
+  const [settings, conns, whs, farms] = await Promise.all([
     db.from("inventory_settings").select("*").eq("company_id", cid).maybeSingle(),
     db.from("db_connections").select("id, name, mode, last_test_ok").eq("company_id", cid).order("name"),
     db.from("warehouses").select("*").eq("company_id", cid).order("name"),
     db.from("farms").select("id, code, name").eq("company_id", cid).order("code"),
-    sp.item ? db.from("feed_items").select("*").eq("company_id", cid).eq("erp_code", sp.item).maybeSingle() : Promise.resolve({ data: null }),
   ]);
   if (settings.error?.code === "42P01" || whs.error?.code === "42P01") {
     return <div className="panel empty"><h1>Ajustes de bodega</h1><p>Falta ejecutar la migración <code>0018_descargo_alimento.sql</code> en Supabase.</p></div>;
@@ -30,7 +29,6 @@ export default async function BodegaAjustesPage({ searchParams }: { searchParams
   const connections = (conns.data ?? []) as { id: string; name: string; mode: string; last_test_ok: boolean | null }[];
   const warehouses = (whs.data ?? []) as { id: string; erp_code: string; name: string; farm_id: string | null; active: boolean }[];
   const farmList = (farms.data ?? []) as { id: string; code: string; name: string }[];
-  const it = item.data as Record<string, any> | null;
 
   const farmSelect = (value: string | null) => (
     <select name="farm_id" defaultValue={value ?? ""}>
@@ -48,8 +46,8 @@ export default async function BodegaAjustesPage({ searchParams }: { searchParams
       <section className="panel">
         <div className="panel-head"><h2>Conexión con el inventario del ERP</h2></div>
         <p className="panel-note">
-          La app lee productos y stock con una consulta fija de solo lectura (tablas saeprod y saeprbo), filtrada por empresa, sucursal y bodega.
-          Las conexiones se crean en <Link href="/ajustes#conexiones">Ajustes › Conexiones</Link>; por agente hace falta la versión 1.1.
+          La app lee los productos (código, nombre, código de barras, unidad) y su stock con una consulta fija de solo lectura (saeprod, saeprbo, saeunid…), filtrada por empresa, sucursal y bodega. Los productos se crean y cambian en el ERP.
+          Las conexiones se crean en <Link href="/ajustes#conexiones">Ajustes › Conexiones</Link>; por agente hace falta la versión 1.2.
         </p>
         <form action={saveSettings} className="form-stack panel-body">
           <div className="form-row">
@@ -111,30 +109,6 @@ export default async function BodegaAjustesPage({ searchParams }: { searchParams
         </div>
       </section>
 
-      <section className="panel" id="producto">
-        <div className="panel-head"><h2>Datos de un producto</h2></div>
-        <p className="panel-note">
-          Lo que el ERP no dice: en qué unidad está su stock, cuántos kg trae el saco, el stock mínimo y el código de barras.
-          El costo unitario se propone en el descargo y se actualiza con el último usado. Elige el producto desde <Link href="/bodega/stock">Stock</Link> › Ajustar.
-        </p>
-        <form action={saveItem} className="form-stack panel-body">
-          <div className="form-row">
-            <label>Código del ERP<input name="erp_code" defaultValue={it?.erp_code ?? sp.item ?? ""} required /></label>
-            <label>Código de barras<input name="barcode" defaultValue={it?.barcode ?? ""} placeholder="Opcional: lo que lee el escáner" /></label>
-          </div>
-          <div className="form-row">
-            <label>Unidad del stock en el ERP
-              <select name="unit" defaultValue={it?.unit ?? "saco"}><option value="saco">Saco</option><option value="kg">Kilogramo</option></select>
-            </label>
-            <label>kg por saco<input name="kg_per_unit" inputMode="decimal" defaultValue={it?.kg_per_unit ?? 25} /></label>
-          </div>
-          <div className="form-row">
-            <label>Stock mínimo (en la unidad del ERP)<input name="min_stock" inputMode="decimal" defaultValue={it?.min_stock ?? ""} placeholder="Sin alerta" /></label>
-            <label>Costo unitario USD<input name="unit_cost" inputMode="decimal" defaultValue={it?.unit_cost ?? ""} placeholder="Se toma del último descargo" /></label>
-          </div>
-          <div><SubmitButton>Guardar producto</SubmitButton></div>
-        </form>
-      </section>
     </>
   );
 }

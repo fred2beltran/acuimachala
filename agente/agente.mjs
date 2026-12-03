@@ -18,7 +18,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 
-export const VERSION = "1.1.0";
+export const VERSION = "1.2.0";
 
 // Lee .env sin dependencias (las variables ya definidas tienen prioridad).
 const envFile = join(dirname(fileURLToPath(import.meta.url)), ".env");
@@ -81,9 +81,9 @@ async function probar(t) {
 // parámetros (empresa, sucursal, bodega y, si hace falta, códigos o un texto a buscar); nunca SQL.
 // La misma consulta está en lib/inventario-erp.ts (modo directo); una prueba revisa que sean iguales.
 export const INVENTARIO_SQL = `
-SELECT p.prod_cod_prod::text AS codigo, p.prod_nom_prod AS producto, l.linp_des_linp AS linea,
-       g.grpr_des_grpr AS grupo, c.cate_nom_cate AS categoria, m.marc_des_marc AS marca,
-       pb.prbo_cod_bode::text AS bodega, pb.prbo_dis_prod AS stock_actual
+SELECT p.prod_cod_prod::text AS codigo, p.prod_nom_prod AS producto, p.prod_cod_barra::text AS codigo_barras,
+       l.linp_des_linp AS linea, g.grpr_des_grpr AS grupo, c.cate_nom_cate AS categoria, m.marc_des_marc AS marca,
+       u.unid_nom_unid AS unidad, pb.prbo_cod_bode::text AS bodega, pb.prbo_dis_prod AS stock_actual
   FROM saeprod p
   LEFT JOIN saelinp l ON l.linp_cod_linp = p.prod_cod_linp AND l.linp_cod_empr = p.prod_cod_empr
   LEFT JOIN saegrpr g ON g.grpr_cod_grpr = p.prod_cod_grpr AND g.grpr_cod_empr = p.prod_cod_empr
@@ -91,6 +91,7 @@ SELECT p.prod_cod_prod::text AS codigo, p.prod_nom_prod AS producto, l.linp_des_
   LEFT JOIN saemarc m ON m.marc_cod_marc = p.prod_cod_marc AND m.marc_cod_empr = p.prod_cod_empr
   LEFT JOIN saeprbo pb ON pb.prbo_cod_prod = p.prod_cod_prod AND pb.prbo_cod_empr = p.prod_cod_empr
                       AND pb.prbo_cod_sucu = p.prod_cod_sucu AND pb.prbo_est_prod = '1'
+  LEFT JOIN saeunid u ON u.unid_cod_unid = pb.prbo_cod_unid AND u.unid_cod_empr = pb.prbo_cod_empr
  WHERE p.prod_cod_empr = $1 AND p.prod_cod_sucu = $2 AND pb.prbo_cod_bode = $3
    AND ($4::text[] IS NULL OR p.prod_cod_prod::text = ANY($4::text[]))
    AND ($5::text IS NULL OR p.prod_cod_prod::text ILIKE $5 || '%' OR p.prod_nom_prod ILIKE '%' || $5 || '%')

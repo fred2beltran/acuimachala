@@ -4,17 +4,18 @@ Registro del alimento que sale de la bodega, con el stock leído del ERP. Menú 
 
 ## Puesta en marcha (una vez)
 
-1. Ejecutar `supabase/migrations/0018_descargo_alimento.sql` en el editor SQL de Supabase.
-2. Actualizar el agente de la red interna a la **versión 1.1** (carpeta `agente/`): copia `agente.mjs` y `package.json` y reinicia el servicio (`nssm restart AcuimachalaAgente`). La 1.0 responde «versión anterior» al pedir inventario.
+1. Ejecutar en el editor SQL de Supabase `supabase/migrations/0018_descargo_alimento.sql` y luego `0019_productos_del_erp.sql`.
+2. Actualizar el agente de la red interna a la **versión 1.2** (carpeta `agente/`): en PowerShell como administrador, ejecuta `agente\actualizar.ps1`, que respalda, copia `agente.mjs` y `package.json` a `C:\acuimachala-agente` y reinicia la tarea programada `AcuimachalaAgente`. La 1.0 responde «versión anterior» al pedir inventario.
 3. **Bodega › Ajustes** (administración):
    - Conexión del ERP (la de *Ajustes › Conexiones*), empresa (`prod_cod_empr`) y sucursal (`prod_cod_sucu`).
    - Tope por descargo para el personal de campo (opcional).
    - Bodegas: código del ERP (`prbo_cod_bode`), nombre y camaronera.
-4. Por producto (desde **Stock › Ajustar**): unidad del stock en el ERP (saco o kg), kg por saco (25 por omisión), stock mínimo y código de barras.
+Los **productos no se crean ni se editan en la app**: código, nombre, código de barras, unidad y stock salen del ERP; la app solo los lee y los asigna a las líneas.
 
 ## Cómo funciona
 
-- **Stock**: la app pregunta al ERP con una consulta fija y de solo lectura (`saeprod` + `saeprbo` y sus líneas, grupos, categorías y marcas). Solo viajan empresa, sucursal, bodega y, al confirmar, los códigos del descargo. El agente no acepta SQL.
+- **Productos y stock**: la app pregunta al ERP con una consulta fija y de solo lectura (`saeprod` + `saeprbo`, con unidad de `saeunid`, código de barras `prod_cod_barra`, líneas, grupos, categorías y marcas).
+- **Unidad y kg**: la unidad es la del ERP. Para el registro de alimento se pasa a kg así: «KG» → 1; una unidad con peso («SACO 25 KG», «QQ 45,36 KG») → ese peso; otra («SACO») → 25 kg. Los kg de cada línea se pueden escribir a mano. Solo viajan empresa, sucursal, bodega y, al confirmar, los códigos del descargo. El agente no acepta SQL.
 - **Disponible** = stock del ERP − lo confirmado en la app que todavía no se registró en el ERP (estado *Confirmado*).
 - **Confirmar** (una sola transacción en la base): revisa obligatorios, mes abierto en Costos, tope y stock (leído del ERP en ese momento); crea un registro de alimento **ALI** por línea en su piscina (con el documento `DA-000001` en «Egreso de bodega»), el costo cae en la etapa 30 Engorde, y anota la salida en el kardex de la app.
 - **Contabilizar** (administración): cuando el egreso ya está en el ERP, se anota su número; desde ahí el descargo deja de restarse del stock del ERP.
@@ -44,7 +45,7 @@ Una línea nueva propone la piscina de la línea anterior (seleccionada: escribi
 ## Escáner
 
 - Funciona cualquier lector que «escriba» como teclado y termine con Enter (USB o Bluetooth en modo HID). No hace falta configurar nada en la app.
-- Lee el **código del ERP** o el **código de barras** guardado en el producto. Si el saco trae un código que no está en el ERP, regístralo en *Stock › Ajustar*.
+- Lee el **código del ERP** o el **código de barras** del ERP (`prod_cod_barra`). Si el saco trae un código que no está en el ERP, se registra en el ERP.
 - En tablet, conviene un lector Bluetooth: el campo de escaneo queda enfocado y el teclado en pantalla no estorba.
 
 ## Permisos
@@ -67,7 +68,9 @@ Una línea nueva propone la piscina de la línea anterior (seleccionada: escribi
 
 ## Decisiones simples marcadas como pendientes (TODO)
 
-- **Costo unitario**: la consulta del ERP no trae costo; se propone el último usado (o el ajustado en el producto) y se puede cambiar. TODO: tomar el costo promedio del ERP cuando se confirme la columna.
+- **Costo unitario**: la consulta del ERP no trae costo; se propone el último usado en la app y se puede cambiar. TODO: tomar el costo promedio del ERP cuando se confirme la columna.
+- **Stock mínimo**: la consulta no lo trae; se avisa (sin bloquear) cuando la salida deja el producto en cero. TODO: leer el mínimo del ERP si existe.
+- **kg por unidad**: se deduce del nombre de la unidad (ver arriba). TODO: leerlo del ERP si tiene esa columna.
 - **Aprobado**: no hay aprobación de varios niveles; un descargo que pasa el tope de campo queda en borrador y lo confirma la administración.
 - **Escritura en el ERP**: el egreso se registra en el ERP aparte y se anota su número al contabilizar. TODO: generarlo desde la app cuando se defina la interfaz del ERP.
 - El registro rápido de **Registrar › Alimento** sigue disponible y no descuenta stock; úsalo solo para alimento que no sale de bodega.

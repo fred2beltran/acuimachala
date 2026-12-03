@@ -1,18 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
-  available, checkIssue, findDuplicate, issueLabel, lineFromItem, lineKg, lineSubtotal, matchItems, mergeLines, num, scanLookup, toPayload, totals,
+  available, checkIssue, unitFromErp, findDuplicate, issueLabel, lineFromItem, lineKg, lineSubtotal, matchItems, mergeLines, num, scanLookup, toPayload, totals,
   type IssueHeader, type IssueLine, type StockItem,
 } from "./bodega";
 import { mergeStock } from "./inventario-erp";
 
 const item = (o: Partial<StockItem> = {}): StockItem => ({
-  code: "BAL35", name: "Balanceado 35% 2,0 mm", category: "BALANCEADOS", erpStock: 100, committed: 0, unit: "saco", kgPerUnit: 25,
-  unitCost: 30, minStock: null, barcode: "7861234500011", ...o,
+  code: "BAL35", name: "Balanceado 35% 2,0 mm", category: "BALANCEADOS", erpStock: 100, committed: 0, unit: "saco", unitName: "SACO", kgPerUnit: 25,
+  unitCost: 30, barcode: "7861234500011", ...o,
 });
-const ITEMS = [item(), item({ code: "BAL28", name: "Balanceado 28% 1,2 mm", erpStock: 40, barcode: null }), item({ code: "CAL01", name: "Cal agrícola", unit: "kg", kgPerUnit: 1, erpStock: 500, barcode: null })];
+const ITEMS = [item(), item({ code: "BAL28", name: "Balanceado 28% 1,2 mm", erpStock: 40, barcode: null }), item({ code: "CAL01", name: "Cal agrícola", unit: "kg", unitName: "KG", kgPerUnit: 1, erpStock: 500, barcode: null })];
 const map = new Map(ITEMS.map((i) => [i.code, i]));
 const H: IssueHeader = { date: "2026-12-03", warehouse_id: "w1", farm_id: "", area: "", consumption_type: "alimentacion", reference: "", notes: "" };
-const line = (o: Partial<IssueLine> = {}): IssueLine => ({ key: Math.random().toString(36), item_code: "BAL35", item_name: "Balanceado 35%", unit: "saco", kg_per_unit: 25, cycle_id: "c1", qty: "10", kg: "", unit_cost: "30", ...o });
+const line = (o: Partial<IssueLine> = {}): IssueLine => ({ key: Math.random().toString(36), item_code: "BAL35", item_name: "Balanceado 35%", unit: "saco", unit_name: "SACO", kg_per_unit: 25, cycle_id: "c1", qty: "10", kg: "", unit_cost: "30", ...o });
 const OPTS = { today: "2026-12-03", isAdmin: false, limitUsd: null, openCycles: new Set(["c1", "c2"]) };
 
 describe("números y cálculos", () => {
@@ -85,7 +85,7 @@ describe("validación del descargo", () => {
     m.set("BAL35", item({ erpStock: 100, committed: 70 }));
     expect(available(m.get("BAL35")!)).toBe(30);
     const r = checkIssue(H, [line({ qty: "20" }), line({ qty: "15", cycle_id: "c2" })], m, OPTS);
-    expect(r.blocking.join(" ")).toMatch(/Stock insuficiente: disponible 30 sacos/);
+    expect(r.blocking.join(" ")).toMatch(/Stock insuficiente: disponible 30 SACO/);
     expect(checkIssue(H, [line({ qty: "30" })], m, OPTS).blocking).toEqual([]);
   });
   it("producto fuera de la bodega o sin stock en el ERP bloquea", () => {
@@ -93,11 +93,11 @@ describe("validación del descargo", () => {
     const m = new Map(map); m.set("BAL35", item({ erpStock: null }));
     expect(checkIssue(H, [line()], m, OPTS).blocking[0]).toMatch(/El ERP no dio el stock/);
   });
-  it("stock mínimo y duplicados avisan sin bloquear", () => {
-    const m = new Map(map); m.set("BAL35", item({ erpStock: 100, minStock: 95 }));
+  it("dejar la bodega en cero y los duplicados avisan sin bloquear", () => {
+    const m = new Map(map); m.set("BAL35", item({ erpStock: 7 }));
     const r = checkIssue(H, [line({ qty: "3" }), line({ qty: "4" })], m, OPTS);
     expect(r.blocking).toEqual([]);
-    expect(r.warnings.join(" ")).toMatch(/stock mínimo/);
+    expect(r.warnings.join(" ")).toMatch(/sin stock en la bodega/);
     expect(r.warnings.join(" ")).toMatch(/puedes sumarlas/);
   });
   it("tope por monto para campo; la administración no tiene tope", () => {
@@ -115,16 +115,23 @@ describe("validación del descargo", () => {
 describe("datos al servidor", () => {
   it("toPayload manda números y kg calculados, sin líneas vacías", () => {
     const p = toPayload(null, "cid", H, [line({ qty: "2,5" }), line({ item_code: "" })]);
-    expect(p.lines).toEqual([{ item_code: "BAL35", item_name: "Balanceado 35%", unit: "saco", kg_per_unit: 25, cycle_id: "c1", qty: 2.5, kg: 62.5, unit_cost: 30 }]);
+    expect(p.lines).toEqual([{ item_code: "BAL35", item_name: "Balanceado 35%", unit: "saco", unit_name: "SACO", kg_per_unit: 25, cycle_id: "c1", qty: 2.5, kg: 62.5, unit_cost: 30 }]);
   });
-  it("une el ERP con los ajustes locales y lo comprometido", () => {
+  it("toma producto, unidad y código de barras del ERP; de la app solo el último costo", () => {
     const s = mergeStock(
-      [{ codigo: "BAL35", producto: " Balanceado 35% ", linea: "ALIMENTO", grupo: null, categoria: null, marca: "X", bodega: "1", stock_actual: 120 }],
-      [{ erp_code: "BAL35", unit: "kg", kg_per_unit: 1, unit_cost: 1.2, min_stock: 50, barcode: "786" }],
+      [{ codigo: "BAL35", producto: " Balanceado 35% ", codigo_barras: " 786 ", unidad: "SACO 25 KG", linea: "ALIMENTO", grupo: null, categoria: null, marca: "X", bodega: "1", stock_actual: 120 }],
+      [{ erp_code: "BAL35", unit_cost: 1.2 }],
       [{ item_code: "BAL35", qty: 20 }],
     );
-    expect(s[0]).toMatchObject({ code: "BAL35", name: "Balanceado 35%", erpStock: 120, committed: 20, unit: "kg", kgPerUnit: 1, unitCost: 1.2, minStock: 50, barcode: "786" });
+    expect(s[0]).toMatchObject({ code: "BAL35", name: "Balanceado 35%", erpStock: 120, committed: 20, unit: "saco", unitName: "SACO 25 KG", kgPerUnit: 25, unitCost: 1.2, barcode: "786" });
     expect(mergeStock([{ codigo: "Z", producto: "Z", linea: null, grupo: null, categoria: null, marca: null, bodega: "1", stock_actual: null }], [], [])[0])
-      .toMatchObject({ unit: "saco", kgPerUnit: 25, committed: 0, erpStock: null });
+      .toMatchObject({ unit: "saco", unitName: "UNIDAD", kgPerUnit: 25, committed: 0, erpStock: null, barcode: null, unitCost: null });
+  });
+  it("pasa la unidad del ERP a kg", () => {
+    expect(unitFromErp("KG")).toEqual({ unit: "kg", kgPerUnit: 1, unitName: "KG" });
+    expect(unitFromErp("Kilos")).toMatchObject({ unit: "kg", kgPerUnit: 1 });
+    expect(unitFromErp("SACO 40KG")).toMatchObject({ unit: "saco", kgPerUnit: 40 });
+    expect(unitFromErp("QQ 45,36 KG")).toMatchObject({ unit: "saco", kgPerUnit: 45.36 });
+    expect(unitFromErp("SACO")).toMatchObject({ unit: "saco", kgPerUnit: 25, unitName: "SACO" });
   });
 });
