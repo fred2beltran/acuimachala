@@ -6,7 +6,7 @@ import { RecordForm } from "@/components/RecordFields";
 import { SubmitButton } from "@/components/SubmitButton";
 import { fmt } from "@/lib/data";
 import { fmtDate, fmtDateTime } from "@/lib/format";
-import { docLabel, EXPENSE_CATEGORIES, FIELDS, RECORD_LABEL, type RecordContext, type RecordKind } from "@/lib/registro";
+import { COST_STAGES, docLabel, EXPENSE_CATEGORIES, FIELDS, RECORD_LABEL, type RecordContext, type RecordKind } from "@/lib/registro";
 import type { WaterRanges } from "@/lib/kpis";
 import { restoreRecord, updateRecord, voidRecord } from "../../actions";
 
@@ -14,6 +14,7 @@ type Row = Record<string, any>;
 export type AllRecords = Record<"feedings" | "water" | "samplings" | "harvests" | "expenses", Row[]>;
 const SOURCE: Record<RecordKind, keyof AllRecords> = { feedings: "feedings", water_readings: "water", samplings: "samplings", harvests: "harvests", expenses: "expenses" };
 const CATEGORY = Object.fromEntries(EXPENSE_CATEGORIES);
+const STAGE: Record<string, string> = Object.fromEntries(COST_STAGES.filter(([v]) => v));
 const TYPE: Record<string, string> = { raleo: "Raleo", final: "Final" };
 const EDIT_DAYS = 2;
 
@@ -61,6 +62,7 @@ function columns(kind: RecordKind, ranges: WaterRanges): Col[] {
       return [
         { h: "Fecha", v: (r) => fmtDate(r.date) },
         { h: "Categoría", v: (r) => CATEGORY[r.category] ?? r.category },
+        { h: "Etapa", v: (r) => STAGE[r.phase_code] ?? "Auto" },
         { h: "USD", num: true, v: (r) => fmt(r.amount, 2) },
         { h: "Proveedor", wrap: true, v: (r) => r.supplier ?? "" },
         { h: "Factura", v: (r) => r.invoice_number ?? "" },

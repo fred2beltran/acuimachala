@@ -15,6 +15,11 @@ export const RECORD_LABEL: Record<RecordKind, string> = { feedings: "Alimentaci�
 /** ALI-000123; sin número (registro anterior a la migración 0011), vacío. */
 export const docLabel = (kind: RecordKind, n: number | null | undefined) => (n == null ? "" : `${DOC_PREFIX[kind]}-${String(n).padStart(6, "0")}`);
 
+/** Etapas de la corrida en Costos (centros .10 a .90, migración 0009). */
+export const COST_STAGES: [string, string][] = [
+  ["", "Automática"], ["10", "10 · Preparación"], ["20", "20 · Siembra"], ["30", "30 · Engorde"],
+  ["40", "40 · Cosecha"], ["50", "50 · Cierre de corrida"], ["90", "90 · Ajustes autorizados"],
+];
 export const EXPENSE_CATEGORIES: [string, string][] = [["energia", "Energía"], ["insumos", "Insumos (químicos, probióticos, cal)"], ["mano_obra", "Mano de obra"], ["combustible", "Combustible"], ["otros", "Otros"]];
 
 export type FieldSpec = {
@@ -210,6 +215,10 @@ export const FIELDS: Record<RecordKind, FieldSpec[]> = {
     { name: "date", label: "Fecha", type: "date", required: true },
     { name: "category", label: "Categoría", type: "select", required: true, options: EXPENSE_CATEGORIES },
     {
+      name: "phase_code", label: "Etapa de la corrida", type: "select", options: COST_STAGES,
+      hint: "Centro de costos donde se carga. Automática: Preparación si es antes de la siembra; si no, Engorde.",
+    },
+    {
       name: "amount", label: "Monto total", unit: "USD", type: "number", step: "0.01", required: true, min: 0.01,
       placeholder: "Ej. 180", hint: "Total pagado, con IVA si no se recupera.",
     },
@@ -229,7 +238,7 @@ export const NEW_COLUMNS = [
   "bags", "feed_type", "protein_pct", "rations", "method", "warehouse_doc",
   "secchi_cm", "ammonia_mg_l", "nitrite_mg_l", "alkalinity_mg_l",
   "harvest_type", "presentation", "remission_guide",
-  "supplier", "invoice_number", "quantity", "unit",
+  "supplier", "invoice_number", "quantity", "unit", "phase_code",
 ] as const;
 const BASE_NOTES: Partial<Record<RecordKind, boolean>> = { samplings: true }; // samplings.notes existe desde 0001
 export const withoutDetail = (row: Record<string, unknown>, kind?: RecordKind) =>

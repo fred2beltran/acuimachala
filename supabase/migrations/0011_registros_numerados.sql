@@ -243,6 +243,7 @@ create policy expenses_update on public.expenses for update using (public.is_adm
 
 -- -------------------------------------------------------------------------------------
 -- Costos: un registro anulado sale del libro; el número viaja como documento al ERP.
+-- El costo va a la etapa de la corrida (0009); la 0012 agrega la etapa elegida en el gasto.
 -- -------------------------------------------------------------------------------------
 create or replace function public.cost_on_feeding() returns trigger
 language plpgsql security definer set search_path = public as $$
@@ -253,7 +254,7 @@ begin
     end if;
     return null;
   end if;
-  perform public.cost_sync_source(new.company_id, 'feeding', new.id, public.cost_ensure_cycle(new.cycle_id),
+  perform public.cost_sync_source(new.company_id, 'feeding', new.id, public.cost_stage(new.cycle_id, '30'),
     'ALIM', new.date, new.kg, 'kg', case when new.voided_at is null then new.cost else 0 end,
     case when new.doc_number is not null then 'ALI-' || lpad(new.doc_number::text, 6, '0') end, new.brand);
   return null;
@@ -268,7 +269,7 @@ begin
     end if;
     return null;
   end if;
-  perform public.cost_sync_source(new.company_id, 'expense', new.id, public.cost_ensure_cycle(new.cycle_id),
+  perform public.cost_sync_source(new.company_id, 'expense', new.id, public.cost_stage(new.cycle_id, '30'),
     public.cost_expense_element(new.category), new.date, new.quantity, new.unit,
     case when new.voided_at is null then new.amount else 0 end,
     coalesce(nullif(trim(new.invoice_number), ''), case when new.doc_number is not null then 'GAS-' || lpad(new.doc_number::text, 6, '0') end),

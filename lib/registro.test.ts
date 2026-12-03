@@ -91,6 +91,9 @@ describe("formularios completos", () => {
     expect(buildRecord("expenses", { date: "2026-12-01", amount: "50" }, ctx).error).toMatch(/categoría/);
     const r = buildRecord("expenses", { date: "2026-09-20", category: "insumos", amount: "180", supplier: "Agripac", invoice_number: "001-001-1" }, ctx);
     expect(r.row).toMatchObject({ category: "insumos", amount: 180, supplier: "Agripac" });
+    expect(r.row).not.toHaveProperty("phase_code"); // automática
+    expect(buildRecord("expenses", { date: "2026-12-01", category: "energia", amount: "50", phase_code: "40" }, ctx).row).toMatchObject({ phase_code: "40" });
+    expect(buildRecord("expenses", { date: "2026-12-01", category: "energia", amount: "50", phase_code: "35" }, ctx).error).toMatch(/opción/);
   });
   it("al crear omite columnas nuevas vacías; al editar las manda vacías", () => {
     expect(buildRecord("feedings", { date: "2026-12-03", kg: "200" }, ctx).row).not.toHaveProperty("bags");
