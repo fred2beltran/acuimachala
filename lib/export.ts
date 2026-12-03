@@ -138,6 +138,7 @@ export function cycleSheets(company: string, raw: Raw, k: CycleKpis): Sheet[] {
     sheet("Gastos", [
       { header: "Fecha", key: "date", width: 12, date: true, numFmt: DATE },
       { header: "Categoría", key: "category", width: 16 },
+      { header: "Etapa", key: "phase_code", width: 8 },
       { header: "Monto (USD)", key: "amount", width: 12, numFmt: N2 },
       { header: "Cantidad", key: "quantity", width: 10, numFmt: N2 },
       { header: "Unidad", key: "unit", width: 10 },

@@ -57,3 +57,7 @@ Los mismos límites imposibles están en la base de datos (migración 0010) para
 - Cada corrección, anulación o reactivación queda en `record_history` (quién, cuándo, valor anterior y nuevo) y se ve en el panel del registro.
 - El número de alimentación y de gasto (o la factura del gasto) viaja como documento al libro de Costos y al ERP.
 - En el Historial del ciclo, el número de cada fila abre el registro en el panel lateral para verlo, corregirlo o anularlo. El Excel del ciclo trae todos los campos, el número y el estado.
+
+## Costos por etapa (migración 0012)
+
+Desde la estructura de 5 niveles (0009), la corrida agrupa sus etapas y los costos se cargan en una etapa. El alimento va a Engorde (30). El gasto va a la etapa elegida en el formulario; si se deja en "Automática", va a Preparación (10) cuando la fecha es anterior a la siembra y a Engorde (30) en los demás casos. La larva sigue yendo a Siembra (20).
