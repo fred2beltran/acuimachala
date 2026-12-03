@@ -55,19 +55,41 @@ export async function loadCycleData(supabase: Awaited<ReturnType<typeof supabase
   ]);
   if (cycle.error || !cycle.data) return null;
   const c = cycle.data;
-  const data: CycleData = {
-    cycle: c,
-    hectares: Number(c.ponds.hectares),
+  // Todo lo leído (con los anulados, para el historial y el Excel) y lo vigente (para indicadores y gráficos).
+  const all = {
     feedings: (feedings.data ?? []).map(num),
     samplings: (samplings.data ?? []).map(num),
     harvests: (harvests.data ?? []).map(num),
     expenses: (expenses.data ?? []).map(num),
+    water: (water.data ?? []).map(num),
   };
-  return { raw: { cycle: c, feedings: feedings.data ?? [], samplings: samplings.data ?? [], harvests: harvests.data ?? [], expenses: expenses.data ?? [], water: (water.data ?? []).map(num) }, data };
+  // Los registros anulados (migración 0011) no cuentan en los indicadores.
+  const act = {
+    feedings: all.feedings.filter(active),
+    samplings: all.samplings.filter(active),
+    harvests: all.harvests.filter(active),
+    expenses: all.expenses.filter(active),
+    water: all.water.filter(active),
+  };
+  const data: CycleData = {
+    cycle: c,
+    hectares: Number(c.ponds.hectares),
+    feedings: act.feedings,
+    samplings: act.samplings,
+    harvests: act.harvests,
+    expenses: act.expenses,
+  };
+  return { raw: { cycle: c, ...act, all }, data };
 }
 
+const active = (r: { voided_at?: string | null }) => !r.voided_at;
+
 // Postgres devuelve numeric como texto; lo pasamos a número.
-const NUMERIC = ["kg", "cost", "avg_weight_g", "pounds", "price_per_lb", "amount", "oxygen_mg_l", "ph", "temp_c", "salinity_ppt", "water_exchange_pct"];
+const NUMERIC = [
+  "kg", "cost", "avg_weight_g", "pounds", "price_per_lb", "amount", "oxygen_mg_l", "ph", "temp_c", "salinity_ppt", "water_exchange_pct",
+  "sample_weight_g", "cast_area_m2", "bags", "protein_pct", "secchi_cm", "ammonia_mg_l", "nitrite_mg_l", "alkalinity_mg_l",
+  "molting_pct", "full_gut_pct", "quantity",
+];
 function num<T extends Record<string, unknown>>(row: T): any {
   const out: Record<string, unknown> = { ...row };
   for (const k of NUMERIC) if (out[k] != null) out[k] = Number(out[k]);

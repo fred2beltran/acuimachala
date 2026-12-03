@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildRecord, isMissingColumn, samplingDerived, withoutDetail, type RecordContext } from "./registro";
+import { buildRecord, docLabel, isMissingColumn, samplingDerived, withoutDetail, type RecordContext } from "./registro";
 
 const ctx: RecordContext = { today: "2026-12-03", stockingDate: "2026-10-01", larvaeStocked: 1_000_000, hectares: 10, lastWeightG: 10, lastSamplingDate: "2026-11-26" };
 
@@ -77,5 +77,31 @@ describe("migración pendiente", () => {
     expect(isMissingColumn({ code: "PGRST204", message: "Could not find the 'cast_count' column" })).toBe(true);
     expect(isMissingColumn({ code: "23514", message: "check" })).toBe(false);
     expect(withoutDetail({ avg_weight_g: 1, sample_count: 3 })).toEqual({ avg_weight_g: 1 });
+  });
+});
+
+describe("formularios completos", () => {
+  it("calcula los kg con los sacos y avisa si no cuadran", () => {
+    expect(buildRecord("feedings", { date: "2026-12-03", bags: "10" }, ctx).row).toMatchObject({ kg: 250, bags: 10 });
+    expect(buildRecord("feedings", { date: "2026-12-03", bags: "10", kg: "400" }, ctx).warnings[0]).toMatch(/sacos/);
+    expect(buildRecord("feedings", { date: "2026-12-03", method: "lanzado" }, ctx).error).toMatch(/opción/);
+  });
+  it("gastos: monto y categoría obligatorios, pueden ser de antes de la siembra", () => {
+    expect(buildRecord("expenses", { date: "2026-12-01", category: "energia" }, ctx).error).toMatch(/monto/);
+    expect(buildRecord("expenses", { date: "2026-12-01", amount: "50" }, ctx).error).toMatch(/categoría/);
+    const r = buildRecord("expenses", { date: "2026-09-20", category: "insumos", amount: "180", supplier: "Agripac", invoice_number: "001-001-1" }, ctx);
+    expect(r.row).toMatchObject({ category: "insumos", amount: 180, supplier: "Agripac" });
+  });
+  it("al crear omite columnas nuevas vacías; al editar las manda vacías", () => {
+    expect(buildRecord("feedings", { date: "2026-12-03", kg: "200" }, ctx).row).not.toHaveProperty("bags");
+    expect(buildRecord("feedings", { date: "2026-12-03", kg: "200" }, ctx, { update: true }).row).toMatchObject({ bags: null, notes: null });
+  });
+  it("sin la migración 0011 quita las columnas nuevas (y notas donde no existían)", () => {
+    expect(withoutDetail({ kg: 1, bags: 2, notes: "x" }, "feedings")).toEqual({ kg: 1 });
+    expect(withoutDetail({ avg_weight_g: 1, molting_pct: 2, notes: "x" }, "samplings")).toEqual({ avg_weight_g: 1, notes: "x" });
+  });
+  it("número de documento", () => {
+    expect(docLabel("feedings", 123)).toBe("ALI-000123");
+    expect(docLabel("expenses", null)).toBe("");
   });
 });

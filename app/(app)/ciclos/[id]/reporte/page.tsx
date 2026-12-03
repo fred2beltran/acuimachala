@@ -29,7 +29,12 @@ export default async function ReportePage({ params }: { params: Promise<{ id: st
   const membership = memberships.find((m) => m.company_id === raw.cycle.company_id) ?? active;
   const k = computeCycleKpis(data, today());
   const ranges = rangesOf(membership.companies);
-  const [, ...detail] = cycleSheets(membership.companies.name, raw, k);
+  // En el reporte impreso van solo los registros vigentes y las columnas que tienen algún dato.
+  const [, ...sheets] = cycleSheets(membership.companies.name, { ...raw, all: undefined }, k);
+  const detail = sheets.map((s) => ({
+    ...s,
+    columns: s.columns.filter((c) => c.key !== "estado" && s.rows.some((r) => r[c.key] != null && r[c.key] !== "")),
+  }));
 
   return (
     <article className="report">
