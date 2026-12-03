@@ -177,4 +177,22 @@ begin
   return jsonb_build_object('id', p_id, 'doc_number', hdr.doc_number, 'lines', n);
 end $$;
 
+-- Alimento a la etapa 30 Engorde de la corrida (igual que 0012). Se repite aquí porque en la base
+-- quedó la versión anterior, que mandaba el costo al centro de la corrida (que agrupa las etapas) y
+-- confirmar el descargo fallaba con «El centro … agrupa a otros; registra el costo en un centro hijo».
+create or replace function public.cost_on_feeding() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'DELETE' then
+    if exists (select 1 from public.companies where id = old.company_id) then
+      perform public.cost_sync_source(old.company_id, 'feeding', old.id, null, 'ALIM', old.date, null, null, 0);
+    end if;
+    return null;
+  end if;
+  perform public.cost_sync_source(new.company_id, 'feeding', new.id, public.cost_stage(new.cycle_id, '30'),
+    'ALIM', new.date, new.kg, 'kg', case when new.voided_at is null then new.cost else 0 end,
+    case when new.doc_number is not null then 'ALI-' || lpad(new.doc_number::text, 6, '0') end, new.brand);
+  return null;
+end $$;
+
 notify pgrst, 'reload schema';
