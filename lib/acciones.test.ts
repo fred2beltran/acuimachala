@@ -1,0 +1,86 @@
+import { describe, expect, it } from "vitest";
+import { addDays, bulkTotals, checkFeedLine, dayIn, feedDropWarning, feedRef, parseAccion, pendingCounts, stageOf } from "./acciones";
+
+describe("parseAccion", () => {
+  it("acepta las acciones conocidas y por defecto es alimento", () => {
+    expect(parseAccion("agua")).toBe("agua");
+    expect(parseAccion("muestreos")).toBe("muestreos");
+    expect(parseAccion("otra")).toBe("alimento");
+    expect(parseAccion(null)).toBe("alimento");
+  });
+});
+
+describe("stageOf", () => {
+  it("preparación antes de sembrar, engorde después, cosecha con raleo", () => {
+    expect(stageOf("2026-12-10", "2026-12-03", false)).toBe("10");
+    expect(stageOf("2026-10-01", "2026-12-03", false)).toBe("30");
+    expect(stageOf("2026-10-01", "2026-12-03", true)).toBe("40");
+  });
+});
+
+describe("fechas", () => {
+  it("dayIn usa la hora de Ecuador", () => {
+    // 03:00 UTC del 4 dic = 22:00 del 3 dic en Guayaquil.
+    expect(dayIn(new Date("2026-12-04T03:00:00Z"))).toBe("2026-12-03");
+  });
+  it("addDays cruza meses", () => {
+    expect(addDays("2026-12-01", -1)).toBe("2026-11-30");
+    expect(addDays("2026-12-31", 1)).toBe("2027-01-01");
+  });
+});
+
+describe("feedRef", () => {
+  it("suma el día de ayer y promedia los días con registro de la última semana", () => {
+    const r = feedRef([
+      { date: "2026-12-02", kg: 300, bags: 12 },
+      { date: "2026-12-02", kg: 200, bags: 8 },
+      { date: "2026-11-30", kg: 500 },
+      { date: "2026-11-20", kg: 9999 },
+    ], "2026-12-03");
+    expect(r.yesterday?.kg).toBe(500);
+    expect(r.yesterday?.bags).toBe(20);
+    expect(r.avg7).toBe(500);
+  });
+  it("sin registros no hay referencia", () => {
+    expect(feedRef([], "2026-12-03")).toEqual({ yesterday: null, avg7: null });
+  });
+});
+
+describe("pendingCounts", () => {
+  it("cuenta solo piscinas sembradas sin registro", () => {
+    const cycles = [{ id: "a", stocking_date: "2026-10-01" }, { id: "b", stocking_date: "2026-10-01" }, { id: "c", stocking_date: "2026-12-20" }];
+    expect(pendingCounts(cycles, { feedToday: ["a"], waterToday: [], sampledWeek: ["a", "b"] }, "2026-12-03"))
+      .toEqual({ alimento: 1, agua: 2, muestreos: 0 });
+  });
+});
+
+describe("checkFeedLine", () => {
+  const ctx = { stockingDate: "2026-10-01", hectares: 5, today: "2026-12-03" };
+  const common = { date: "2026-12-03", brand: "Nicovita", price_kg: "0,9" };
+  it("una fila vacía no se guarda", () => {
+    expect(checkFeedLine({}, common, ctx).status).toBe("vacio");
+    expect(checkFeedLine({ rations: "4" }, common, ctx).status).toBe("error");
+  });
+  it("convierte sacos a kg, aplica lo común y calcula el costo", () => {
+    const c = checkFeedLine({ bags: "20", rations: "4" }, common, ctx);
+    expect(c.status).toBe("listo");
+    expect(c.result?.row).toMatchObject({ kg: 500, bags: 20, rations: 4, brand: "Nicovita", date: "2026-12-03", cost: 450 });
+  });
+  it("marca error lo imposible y aviso la caída frente a la semana", () => {
+    expect(checkFeedLine({ bags: "2000" }, common, ctx).status).toBe("error");
+    const c = checkFeedLine({ kg: "200" }, common, ctx, 500);
+    expect(c.status).toBe("aviso");
+    expect(c.warnings.join(" ")).toMatch(/60 % menos/);
+  });
+  it("totales solo de filas que se guardan", () => {
+    const rows = [checkFeedLine({ bags: "20" }, common, ctx), checkFeedLine({}, common, ctx), checkFeedLine({ bags: "2000" }, common, ctx)].map((check) => ({ check }));
+    expect(bulkTotals(rows)).toMatchObject({ count: 1, kg: 500, bags: 20 });
+  });
+});
+
+describe("feedDropWarning", () => {
+  it("avisa solo con cambios grandes", () => {
+    expect(feedDropWarning(480, 500)).toBeNull();
+    expect(feedDropWarning(1000, 500)).toMatch(/más/);
+  });
+});

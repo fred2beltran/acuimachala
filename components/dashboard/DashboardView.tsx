@@ -73,7 +73,7 @@ export function DashboardView({ company, day, rows, ranges, isAdmin, ok, estado,
         </div>
         <div className="page-actions">
           <a href="/exportar" className="btn btn-ghost btn-sm">Exportar Excel</a>
-          <Link href="/campo" prefetch={false} className="btn btn-sm"><IconField size={18} /><span>Registrar<span className="hide-sm"> en campo</span></span></Link>
+          <Link href="/registrar" prefetch={false} className="btn btn-sm"><IconField size={18} /><span>Registrar</span></Link>
         </div>
       </header>
       <Flash ok={ok} />
@@ -84,7 +84,7 @@ export function DashboardView({ company, day, rows, ranges, isAdmin, ok, estado,
           <ol className="steps">
             <li>{isAdmin ? <Link href="/piscinas">Crea tus piscinas</Link> : "Pide al administrador que cree las piscinas"} con su área en hectáreas.</li>
             <li>Registra la <b>siembra</b> de cada piscina (fecha y larvas).</li>
-            <li>Cada día, usa <Link href="/campo" prefetch={false}>Campo</Link> en el celular para anotar alimento, agua y muestreos, con o sin señal.</li>
+            <li>Cada día, usa <Link href="/registrar" prefetch={false}>Registrar</Link> en el celular para anotar alimento, agua y muestreos, con o sin señal.</li>
           </ol>
         </section>
       ) : (
@@ -208,7 +208,7 @@ export function DashboardView({ company, day, rows, ranges, isAdmin, ok, estado,
           <p className="muted small">Sembrada el {fmtDate(selected.stocking)} · {selected.k.daysOfCulture} días · {fmt(selected.hectares, 2)} ha</p>
 
           <div className="drawer-actions">
-            <Link href={`/campo?ciclo=${selected.id}`} prefetch={false} className="btn"><IconField size={18} />Registrar</Link>
+            <Link href={`/registrar?accion=alimento&ciclo=${selected.id}`} prefetch={false} className="btn"><IconField size={18} />Registrar</Link>
             <Link href={`/ciclos/${selected.id}`} className="btn btn-ghost">Ver ciclo completo</Link>
           </div>
 

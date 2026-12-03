@@ -33,7 +33,7 @@ const INTEGRATION = [
 
 const FAQ = [
   { q: "¿Necesito instalar algo?", a: "No. Se abre en el navegador del celular o la computadora. En el celular puedes agregarla a la pantalla de inicio y se usa como una app." },
-  { q: "¿Funciona en la camaronera sin internet?", a: "Sí, la pantalla de Campo guarda los registros en el teléfono y los envía cuando vuelve la señal. Para ver reportes y gráficos sí se necesita conexión." },
+  { q: "¿Funciona en la camaronera sin internet?", a: "Sí, la pantalla Registrar guarda los registros en el teléfono y los envía cuando vuelve la señal. Para ver reportes y gráficos sí se necesita conexión." },
   { q: "¿Se puede conectar con nuestro ERP?", a: "Sí. Los datos viven en una base PostgreSQL con API REST, y todo el historial se exporta a Excel. Se puede leer desde un ERP, un sistema contable o una herramienta de reportes." },
   { q: "¿Se puede adaptar a nuestra operación?", a: "Sí. Es un solo sistema, propio, que se ajusta a los procesos de la camaronera: rangos de agua, roles del equipo, reportes y nuevos módulos." },
 ];

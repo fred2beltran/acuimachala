@@ -115,7 +115,7 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
         <div className="page-actions">
           <a href={`/ciclos/${id}/excel`} className="btn btn-ghost btn-sm">Excel</a>
           <Link href={`/ciclos/${id}/reporte`} className="btn btn-ghost btn-sm">Reporte</Link>
-          {open && <Link href={`/campo?ciclo=${id}`} prefetch={false} className="btn btn-sm"><IconField size={18} /><span>Registrar<span className="hide-sm"> en campo</span></span></Link>}
+          {open && <Link href={`/registrar?accion=alimento&ciclo=${id}`} prefetch={false} className="btn btn-sm"><IconField size={18} /><span>Registrar</span></Link>}
         </div>
       </header>
 
@@ -207,7 +207,7 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
                       <Sparkline values={waterSeries(raw.water.slice(0, 30), "oxygen_mg_l").map((p) => p.y)} width={480} height={48} reference={ranges.oxygenMin} className="spark-lg" />
                     </div>
                   </>
-                ) : <p className="muted small">Sin lecturas de agua todavía.{open && <> Regístralas en <Link href={`/campo?ciclo=${id}`} prefetch={false}>Campo</Link>.</>}</p>}
+                ) : <p className="muted small">Sin lecturas de agua todavía.{open && <> Regístralas en <Link href={`/registrar?accion=agua&ciclo=${id}`} prefetch={false}>Registrar › Agua</Link>.</>}</p>}
               </div>
             </section>
           </div>
@@ -241,7 +241,7 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
         <>
           <section className="panel" aria-labelledby="diario">
             <header className="panel-head"><h2 id="diario">Registro diario</h2></header>
-            <p className="panel-note">En el muelle o sin señal, usa <Link href={`/campo?ciclo=${id}`} prefetch={false}>Campo</Link>: guarda en el teléfono y envía al volver la conexión.</p>
+            <p className="panel-note">En el muelle o sin señal, usa <Link href={`/registrar?accion=alimento&ciclo=${id}`} prefetch={false}>Registrar</Link>: guarda en el teléfono y envía al volver la conexión.</p>
             <div className="panel-body">
             <details open={isOpen("feedings", true)}>
               <summary>Alimentación</summary>
