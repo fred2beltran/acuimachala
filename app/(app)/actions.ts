@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { COMPANY_COOKIE, requireCompany } from "@/lib/data";
+import { buildRecord, isMissingColumn, withoutDetail, type RecordKind } from "@/lib/registro";
 
 const str = (f: FormData, k: string) => {
   const v = f.get(k);
@@ -90,31 +91,33 @@ export async function addRecord(kind: Kind, cycleId: string, f: FormData) {
   const path = `/ciclos/${cycleId}`;
   // El registro va a la empresa dueña del ciclo, no a la empresa activa del menú:
   // quien pertenece a dos empresas (p. ej. la suya y la demo) puede abrir ciclos de ambas.
-  const { data: cycle } = await supabase.from("cycles").select("company_id").eq("id", cycleId).maybeSingle();
+  const { data: cycle } = await supabase
+    .from("cycles")
+    .select("company_id, stocking_date, larvae_stocked, ponds(hectares)")
+    .eq("id", cycleId)
+    .maybeSingle();
   const where = `&tab=registrar&form=${kind}`;
   if (!cycle) fail(path, "No se encontró el ciclo", where);
   const base = { company_id: cycle.company_id, cycle_id: cycleId };
-  const rows: Record<Kind, Record<string, unknown>> = {
-    feedings: { date: str(f, "date"), kg: n(f, "kg"), brand: str(f, "brand"), cost: n(f, "cost") ?? 0 },
-    water_readings: {
-      taken_at: str(f, "taken_at") ? new Date(str(f, "taken_at")!).toISOString() : undefined,
-      oxygen_mg_l: n(f, "oxygen_mg_l"),
-      ph: n(f, "ph"),
-      temp_c: n(f, "temp_c"),
-      salinity_ppt: n(f, "salinity_ppt"),
-      water_exchange_pct: n(f, "water_exchange_pct"),
-    },
-    samplings: {
-      date: str(f, "date"),
-      avg_weight_g: n(f, "avg_weight_g"),
-      estimated_population: n(f, "estimated_population"),
-      mortality_count: n(f, "mortality_count") ?? 0,
-      notes: str(f, "notes"),
-    },
-    harvests: { date: str(f, "date"), pounds: n(f, "pounds"), avg_weight_g: n(f, "avg_weight_g"), price_per_lb: n(f, "price_per_lb") ?? 0, buyer: str(f, "buyer") },
-    expenses: { date: str(f, "date"), category: str(f, "category"), amount: n(f, "amount"), note: str(f, "note") },
-  };
-  const { error } = await supabase.from(kind).insert({ ...base, ...rows[kind] });
+  let row: Record<string, unknown>;
+  if (kind === "expenses") {
+    row = { date: str(f, "date"), category: str(f, "category"), amount: n(f, "amount"), note: str(f, "note") };
+  } else {
+    // Misma validación que en el formulario (lib/registro.ts): aquí solo frenan los errores;
+    // los avisos ya se confirmaron en el navegador.
+    const values = Object.fromEntries([...f.entries()].map(([k, v]) => [k, String(v)]));
+    const pond = cycle.ponds as unknown as { hectares: number | string } | null;
+    const built = buildRecord(kind as RecordKind, values, {
+      stockingDate: cycle.stocking_date,
+      larvaeStocked: Number(cycle.larvae_stocked),
+      hectares: pond ? Number(pond.hectares) : undefined,
+    });
+    if (!built.row) fail(path, built.error ?? "Revisa los datos", where);
+    row = built.row;
+  }
+  let { error } = await supabase.from(kind).insert({ ...base, ...row });
+  // Si la migración 0010 (detalle del muestreo) aún no se ejecutó, se guarda sin esas columnas.
+  if (error && kind === "samplings" && isMissingColumn(error)) ({ error } = await supabase.from(kind).insert({ ...base, ...withoutDetail(row) }));
   if (error) fail(path, friendly(error), where);
   revalidatePath(path);
   revalidatePath("/");

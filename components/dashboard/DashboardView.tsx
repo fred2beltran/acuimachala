@@ -93,7 +93,7 @@ export function DashboardView({ company, day, rows, ranges, isAdmin, ok, estado,
             <article className="tile tile-wide">
               <p className="tile-label">Biomasa en pie</p>
               <p className="tile-value">{fmt(totals.biomassLb)}<span className="unit">lb</span></p>
-              <p className="tile-foot">{fmt(totals.ha, 1)} ha en producción · supervivencia media {fmt(totals.survivalPct, 1)} %</p>
+              <p className="tile-foot">{fmt(totals.ha, 1)} ha en producción · supervivencia {totals.survivalPct == null ? "sin conteos" : `${fmt(totals.survivalPct, 1)} %`}</p>
             </article>
             <article className="tile">
               <p className="tile-label">FCR de la finca</p>
@@ -184,7 +184,7 @@ export function DashboardView({ company, day, rows, ranges, isAdmin, ok, estado,
                         <span className="with-spark"><Sparkline values={r.weight.map((p) => p.y)} width={56} height={20} className="hide-sm" />{fmt(r.k.avgWeightG, 1)} g</span>
                       </td>
                       <td className="num hide-sm">{fmt(r.k.weeklyGrowthG, 2)}</td>
-                      <td className="num hide-sm">{fmt(r.k.survivalPct, 1)} %</td>
+                      <td className="num hide-sm">{r.k.survivalPct == null ? "sin conteo" : `${fmt(r.k.survivalPct, 1)} %`}</td>
                       <td className="num">{fmt(r.k.fcr, 2)}</td>
                       <td className="num hide-sm">{fmt(r.k.costPerLb, 2)}</td>
                       <td className="num hide-sm">{fmt(r.k.biomassLb)} lb</td>
@@ -216,7 +216,7 @@ export function DashboardView({ company, day, rows, ranges, isAdmin, ok, estado,
           <dl className="metric-grid">
             <Metric label="Peso promedio" value={`${fmt(selected.k.avgWeightG, 1)} g`} />
             <Metric label="Crecimiento" value={`${fmt(selected.k.weeklyGrowthG, 2)} g/sem`} />
-            <Metric label="Supervivencia" value={`${fmt(selected.k.survivalPct, 1)} %`} />
+            <Metric label="Supervivencia" value={selected.k.survivalPct == null ? "sin conteo" : `${fmt(selected.k.survivalPct, 1)} %`} />
             <Metric label="Biomasa" value={`${fmt(selected.k.biomassLb)} lb`} />
             <Metric label="Alimento" value={`${fmt(selected.k.feedKg)} kg`} />
             <Metric label="FCR" value={fmt(selected.k.fcr, 2)} />

@@ -152,6 +152,7 @@ La densidad es de dashboard: separación de 12 px entre tiles y celdas de 10 a 1
 | Aviso de estado | `.notice.rojo / .amarillo` | Estado y motivos de una piscina, arriba del ciclo |
 | Tabla de registros | `table.data`, `td.cell-bad` | Misma densidad que `.ponds`, sin fila clicable; lo fuera de rango en rojo |
 | Formulario en panel | `.form-stack`, `.form-row` | Campos apilados dentro del panel lateral, en pares cuando caben |
+| Registro de producción | `components/RecordFields.tsx` (`RecordFields`, `RecordForm`), `.record-form`, `.field-label`, `.field-hint`, `.field-group`, `.field-calc`, `.field-check` | Campos, unidades, ejemplos, ayudas y límites salen de `lib/registro.ts`. Etiqueta, casilla y ayuda alineadas con subgrid. Errores en rojo (no se guarda) y avisos en ámbar (se confirma) |
 | Árbol de costos | `table.data.cost-tree`, `.tree-name` (`style="--depth: n"`), `tr.is-group` | Sangría por nivel con `--space-5`; los agrupadores en negrita sobre `--slate-50` |
 | Botones, `.btn-ghost`, `.btn-sm`, `.icon-btn`, `button.secondary` | Primario teal; uno por zona |
 

@@ -33,14 +33,29 @@ export type CycleData = {
 
 export type CycleKpis = {
   daysOfCulture: number;
+  /** Larvas sembradas. */
+  stocked: number;
+  /** Densidad de siembra (animales por m²). */
+  densityPerM2: number | null;
+  /** Animales en la piscina hoy (ciclo abierto) o animales cosechados (ciclo cerrado). */
   population: number;
-  survivalPct: number;
+  /**
+   * De dónde sale la población:
+   * - "conteo": último muestreo de población (atarraya), menos lo raleado después;
+   * - "siembra": no hay conteo, se usa lo sembrado (biomasa y FCR quedan como máximo posible);
+   * - "cosecha": ciclo cerrado, animales cosechados (libras ÷ peso medio).
+   */
+  populationSource: "conteo" | "siembra" | "cosecha";
+  /** null si no hay conteo de población: sin conteo no se puede saber. */
+  survivalPct: number | null;
   avgWeightG: number | null;
   biomassLb: number;
   feedKg: number;
   fcr: number | null;
   weeklyGrowthG: number | null;
   harvestedLb: number;
+  /** Libras producidas por hectárea (en pie + cosechado; en ciclo cerrado, cosechado). */
+  yieldLbHa: number | null;
   revenue: number;
   totalCost: number;
   costPerLb: number | null;
@@ -57,41 +72,76 @@ export function daysBetween(from: string, to: string): number {
   return Math.max(0, Math.round((b - a) / 86_400_000));
 }
 
+/**
+ * Indicadores del ciclo, con las fórmulas de uso común en camarón (L. vannamei):
+ * - Supervivencia = animales vivos (o cosechados) ÷ larvas sembradas.
+ * - Biomasa = población × peso promedio.
+ * - FCR (conversión alimenticia) = kg de alimento ÷ kg de biomasa ganada (producida − sembrada).
+ * - Crecimiento semanal = diferencia de peso entre los dos últimos muestreos ÷ días × 7.
+ * El detalle está en docs/indicadores-produccion.md.
+ */
 export function computeCycleKpis(d: CycleData, today: string): CycleKpis {
   const { cycle } = d;
   const end = cycle.closed_at ?? today;
   const daysOfCulture = daysBetween(cycle.stocking_date, end);
+  const stocked = Number(cycle.larvae_stocked) || 0;
 
   const samplings = byDate(d.samplings);
   const last = samplings.at(-1);
   const prev = samplings.at(-2);
-
-  // Población: la última estimación de muestreo; sin estimación, la siembra.
   const lastEstimate = [...samplings].reverse().find((s) => s.estimated_population != null);
-  const population = lastEstimate?.estimated_population ?? cycle.larvae_stocked;
 
-  // Animales ya cosechados (raleos y cosecha final), cuando la cosecha trae peso medio.
-  const animals = (hs: Harvest[]) =>
-    sum(hs.filter((h) => Number(h.avg_weight_g) > 0), (h) => (h.pounds * GRAMS_PER_LB) / Number(h.avg_weight_g));
-  const weighed = d.harvests.length > 0 && d.harvests.every((h) => Number(h.avg_weight_g) > 0);
-  // Supervivencia: los que siguen en la piscina (último conteo) más los que salieron en raleos
-  // hechos hasta ese conteo; en un ciclo cerrado, todo lo cosechado.
-  const survivors =
-    cycle.closed_at && weighed
-      ? animals(d.harvests)
-      : population + (lastEstimate ? animals(d.harvests.filter((h) => h.date <= (lastEstimate as Sampling).date)) : 0);
-  const survivalPct = cycle.larvae_stocked > 0 ? (survivors / cycle.larvae_stocked) * 100 : 0;
+  // Peso con que se cuentan los animales de una cosecha: el de la cosecha; si no lo trae,
+  // el del último muestreo hasta esa fecha (o el primero, si la cosecha fue antes de muestrear).
+  const weightAt = (h: Harvest) => {
+    if (Number(h.avg_weight_g) > 0) return Number(h.avg_weight_g);
+    const s = [...samplings].reverse().find((x) => x.date <= h.date) ?? samplings[0];
+    return s ? Number(s.avg_weight_g) : 0;
+  };
+  const animals = (hs: Harvest[]) => sum(hs, (h) => (weightAt(h) > 0 ? (h.pounds * GRAMS_PER_LB) / weightAt(h) : 0));
+  const countable = d.harvests.length > 0 && d.harvests.every((h) => weightAt(h) > 0);
 
-  const avgWeightG = last ? Number(last.avg_weight_g) : null;
+  let population: number;
+  let populationSource: CycleKpis["populationSource"];
+  let survivors: number | null;
+  if (cycle.closed_at && countable) {
+    // Ciclo cerrado: lo que salió de la piscina, en animales.
+    population = animals(d.harvests);
+    populationSource = "cosecha";
+    survivors = population;
+  } else if (lastEstimate) {
+    // Último conteo menos los raleos posteriores (el conteo ya no incluye los raleos anteriores).
+    const est = Number(lastEstimate.estimated_population);
+    const before = animals(d.harvests.filter((h) => h.date <= lastEstimate.date));
+    const after = animals(d.harvests.filter((h) => h.date > lastEstimate.date));
+    population = Math.max(0, est - after);
+    populationSource = "conteo";
+    survivors = est + before;
+  } else {
+    // Sin conteo: se parte de lo sembrado. Es el máximo posible, no una estimación.
+    population = Math.max(0, stocked - animals(d.harvests));
+    populationSource = "siembra";
+    survivors = null;
+  }
+  const survivalPct = survivors != null && stocked > 0 ? (survivors / stocked) * 100 : null;
+
   const harvestedLb = sum(d.harvests, (h) => h.pounds);
   const revenue = sum(d.harvests, (h) => h.pounds * h.price_per_lb);
 
+  // Peso promedio: en un ciclo cerrado, el de lo cosechado (ponderado); si no, el último muestreo.
+  const avgWeightG =
+    cycle.closed_at && countable && population > 0
+      ? (harvestedLb * GRAMS_PER_LB) / population
+      : last
+        ? Number(last.avg_weight_g)
+        : null;
+
   // Biomasa en pie; si el ciclo está cerrado, lo que cuenta es lo cosechado.
-  const standingLb = avgWeightG != null ? (population * avgWeightG) / GRAMS_PER_LB : 0;
+  const standingLb = !cycle.closed_at && last ? (population * Number(last.avg_weight_g)) / GRAMS_PER_LB : 0;
   const biomassLb = cycle.closed_at ? harvestedLb : standingLb;
 
   const feedKg = sum(d.feedings, (f) => f.kg);
-  const initialKg = (cycle.larvae_stocked * Number(cycle.stocking_weight_g)) / 1000;
+  const initialKg = (stocked * Number(cycle.stocking_weight_g || 0)) / 1000;
   // Producido: en un ciclo abierto, lo que está en pie más lo que ya salió en raleos.
   const producedLb = cycle.closed_at ? harvestedLb : standingLb + harvestedLb;
   const finalKg = producedLb * (GRAMS_PER_LB / 1000);
@@ -109,7 +159,10 @@ export function computeCycleKpis(d: CycleData, today: string): CycleKpis {
 
   return {
     daysOfCulture,
+    stocked,
+    densityPerM2: d.hectares > 0 && stocked > 0 ? stocked / (d.hectares * 10_000) : null,
     population,
+    populationSource,
     survivalPct,
     avgWeightG,
     biomassLb,
@@ -117,6 +170,7 @@ export function computeCycleKpis(d: CycleData, today: string): CycleKpis {
     fcr,
     weeklyGrowthG,
     harvestedLb,
+    yieldLbHa: d.hectares > 0 && producedLb > 0 ? producedLb / d.hectares : null,
     revenue,
     totalCost,
     costPerLb,
