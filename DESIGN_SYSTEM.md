@@ -146,7 +146,7 @@ La densidad es de dashboard: separación de 12 px entre tiles y celdas de 10 a 1
 | Chips de filtro | `.chips` (`aria-current`) | Filtran por la dirección (`?estado=`) |
 | Tabla de piscinas | `table.ponds`, `.row-link`, `.hide-sm` | Toda la fila es clicable, con foco visible en la fila. En el celular se ocultan las columnas secundarias |
 | Estado | `.status.rojo / .amarillo / .verde / .neutral`, `.dot.*` | Siempre con texto |
-| Panel lateral | `components/Drawer.tsx`, `.drawer*` | Se abre por la dirección (`?piscina=`). Esc o el fondo lo cierran, mantiene el foco dentro y lo devuelve al cerrar. En el celular es una hoja de abajo |
+| Panel lateral | `components/Drawer.tsx`, `.drawer*` | Se abre por la dirección (en el Inicio, `?ver=`; `?piscina=` es el filtro). Esc o el fondo lo cierran, mantiene el foco dentro y lo devuelve al cerrar. En el celular es una hoja de abajo |
 | Cuadrícula de métricas | `.metric-grid`, `.metric`, `.is-bad` | Valor fuera de rango en rojo y con texto para lector de pantalla |
 | Métrica / variación | `components/Metric.tsx` (`Metric`, `Delta`) | Compartidos por el Inicio y el Ciclo. `sub` muestra el rango aceptado |
 | Aviso de estado | `.notice.rojo / .amarillo` | Estado y motivos de una piscina, arriba del ciclo |
@@ -158,6 +158,8 @@ La densidad es de dashboard: separación de 12 px entre tiles y celdas de 10 a 1
 | Árbol de costos | `table.data.cost-tree`, `.tree-name` (`style="--depth: n"`), `tr.is-group` | Sangría por nivel con `--space-5`; los agrupadores en negrita sobre `--slate-50` |
 | Menú por acción | `components/AppNav.tsx`, `.app-shell`, `.sidebar`, `.side-group`, `.side-link`, `.side-count`, `.sheet-actions` | Desde 900 px: barra lateral en azul Pacífico con Registrar, Seguimiento y Administración; el contador dice cuántas piscinas no tienen registro (hoy o en la semana). En el celular: Tablero, Registrar (hoja con las acciones), Piscinas y Más |
 | Registro por acción | `app/(app)/registrar`, `.filter-bar`, `.seg-switch`, `.record-ctx`, `.stage-chip`, `.bulk-common`, `table.bulk-table`, `.bulk-msgs`, `.bulk-foot` | Acción → filtros (camaronera, etapa, piscina) → Una piscina o Varias piscinas. En la tabla, fila en rojo (no se guarda) o ámbar (se confirma) con el motivo debajo. En 639 px o menos cada fila es una tarjeta |
+| Registros de hoy | `.today-list`, `.today-icon`, `.meter` | Por acción: "x de N" en texto, barra en océano, "Faltan n" o "Completo" y botón Registrar solo si falta algo. Solo cuenta piscinas sembradas |
+| Curva de crecimiento | `components/GrowthChart.tsx`, `figure.chart.growth-chart`, `.chart-legend`, `.series-ref` | Peso (g) frente a días de cultivo. La corrida actual en océano con puntos; la referencia punteada en gris, con su nombre en la leyenda. "Ver datos" con la tabla |
 | Botones, `.btn-ghost`, `.btn-sm`, `.icon-btn`, `button.secondary` | Primario teal; uno por zona |
 
 ## 4. Patrones
@@ -181,7 +183,7 @@ La densidad es de dashboard: separación de 12 px entre tiles y celdas de 10 a 1
 
 ## 6. Pantallas migradas
 
-1. **Inicio:** bento, Requiere atención, Control de piscinas y panel lateral.
+1. **Inicio (Tablero):** filtros por camaronera y piscina (GET, todo el tablero se recalcula), bento, Registros de hoy junto a la Curva de crecimiento (de la piscina filtrada o la que más atención pide, contra la mejor corrida anterior de esa piscina o de la finca), Requiere atención, Control de piscinas y panel lateral (`?ver=`), que también muestra la curva.
 2. **Piscinas:** tabla `.ponds` con filtros (`?ver=cultivo|libres`), días de cultivo y una acción por fila (Registrar o Sembrar). "Nueva piscina" y "Nueva siembra" abren el panel lateral (`?nuevo=piscina|siembra`, `&piscina=` deja la piscina elegida). Si el formulario falla, el panel se vuelve a abrir con el aviso.
 3. **Ciclo:** cabecera con el semáforo y acciones (Excel, Reporte, Registrar en campo), aviso con los motivos, bento de 4 tiles (biomasa, peso con curva, FCR, costo por libra) y paneles Producción, Agua (con rangos) y Dinero. Registrar y Historial usan paneles; en Historial lo fuera de rango sale en rojo.
 4. **Equipo:** personas con acceso en tabla (en el celular, cada persona es una tarjeta con su rol), invitar en un panel al lado y las invitaciones pendientes aparte. Quitar y Cancelar usan el botón de peligro sin relleno (`button.danger-ghost`).

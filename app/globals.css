@@ -867,3 +867,29 @@ table.bulk-table td.cell-bad input { border-color: var(--error); background: var
 .panel-note-end { padding-bottom: var(--space-4); }
 .filter-check { align-self: end; min-height: 44px; align-items: center; }
 table.bulk-table thead th { text-transform: none; letter-spacing: 0; }
+
+/* =====================================================================
+   Tablero: registros de hoy y curva de crecimiento (components/dashboard, GrowthChart)
+   ===================================================================== */
+.dash-pair { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); margin-bottom: var(--space-4); }
+.dash-pair > .panel { margin-bottom: 0; }
+@media (min-width: 1100px) { .dash-pair { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); } }
+.today-list { list-style: none; margin: 0; padding: 0; }
+.today-list li { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--line); }
+.today-list li:first-child { border-top: 0; }
+.today-icon { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: var(--radius); background: var(--accent-soft); color: var(--accent); }
+.today-main { flex: 1; min-width: 0; }
+.today-line { margin: 0 0 var(--space-1); display: flex; align-items: baseline; gap: 4px; font-size: var(--text-sm); }
+.today-count { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
+.today-sub { margin: var(--space-1) 0 0; font-size: var(--text-xs); color: var(--muted); }
+.meter { height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.meter > span { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
+figure.chart.growth-chart { border: 0; padding: 0; }
+figure.chart.growth-chart svg { cursor: default; }
+.chart-legend { list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: 0 0 var(--space-2); padding: 0; font-size: var(--text-xs); color: var(--muted); }
+.chart-legend li { display: flex; align-items: center; gap: 6px; }
+.chart-legend .key { width: 18px; height: 0; border-top: 2px solid var(--accent); }
+.chart-legend .key-ref { border-top: 2px dashed var(--muted); }
+.chart .series-ref { fill: none; stroke: var(--muted); stroke-width: 2; stroke-dasharray: 6 4; }
+.drawer .growth-chart { margin: var(--space-2) 0 var(--space-3); }
+.filter-bar .btn { white-space: nowrap; }
