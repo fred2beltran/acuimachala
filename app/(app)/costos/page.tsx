@@ -8,8 +8,9 @@ import { fmt, requireCompany, today } from "@/lib/data";
 import { fmtDate } from "@/lib/format";
 import { KIND_LABEL, SOURCE_LABEL, centerRole, parsePeriod, periodEnd, periodLabel, postableCenters, rollupTree, type CenterKind } from "@/lib/costos";
 import { costsReady, loadCenters, loadElements, loadFarms, loadSums, periodStatus } from "@/lib/costos-data";
-import { addMovement, createCenter, createFarm, deleteCenter, deleteMovement, fillErpCodes, importErpStructure, saveLevels, updateCenter } from "./actions";
+import { addMovement, assignPonds, createCenter, createFarm, deleteCenter, deleteMovement, fillErpCodes, importErpStructure, saveLevels, updateCenter } from "./actions";
 import { CostosHead, MissingMigration } from "./CostosHead";
+import { CenterPicker, type PickNode } from "./CenterPicker";
 
 export const metadata: Metadata = { title: "Costos" };
 
@@ -49,6 +50,23 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
   const root = rows.find((r) => r.center.parent_id == null);
   const pending = allRows.filter((r) => SHARED.includes(r.center.kind)).reduce((a, r) => a + r.own.period, 0);
   const postable = postableCenters(allRows);
+  // Para registrar un costo: se baja por camaronera › piscina › corrida › etapa hasta un centro sin hijos.
+  const LEVEL = ["Empresa", "Camaronera", "Piscina o centro de servicio", "Corrida o preparación", "Etapa de la corrida"];
+  const pickable = new Set(postable.map((c) => c.id));
+  for (const c of [...postable]) {
+    let p = c.parent_id ? allRows.find((r) => r.center.id === c.parent_id)?.center : undefined;
+    while (p && !pickable.has(p.id)) { pickable.add(p.id); p = p.parent_id ? allRows.find((r) => r.center.id === p!.parent_id)?.center : undefined; }
+  }
+  const pickNodes: PickNode[] = allRows.filter((r) => pickable.has(r.center.id)).map(({ center: c }) => ({
+    id: c.id,
+    parent_id: c.parent_id ?? null,
+    level: LEVEL[c.depth] ?? "Centro",
+    label: c.farm_id || c.kind === "etapa" ? `${c.code} · ${c.name}` : c.pond_id || c.cycle_id ? c.name : `${c.name} (${c.code})`,
+  }));
+  // Piscinas que la migración dejó en «00 Camaronera por asignar».
+  const unassignedFarm = farmNodes.find((f) => f.center.code === "00");
+  const unassigned = unassignedFarm ? allRows.filter((r) => r.center.parent_id === unassignedFarm.center.id && r.center.pond_id) : [];
+  const realFarms = farms.filter((x) => x.code !== "00");
   const levelName = new Map((levels.data ?? []).map((l) => [l.depth, l.name]));
   const maxDepth = Math.max(0, ...centers.map((c) => c.depth));
   const editing = sp.editar ? centers.find((c) => c.id === sp.editar) : undefined;
@@ -225,7 +243,25 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
           <label>Nombre<input name="name" placeholder="Camaronera 12" /></label>
           <div className="form-end"><SubmitButton pending="Creando…">Agregar camaronera</SubmitButton></div>
         </form>
-        <p className="panel-foot">Cada piscina pertenece a una camaronera. Las piscinas sin camaronera quedan en «00 Camaronera por asignar» hasta que las muevas.</p>
+        {unassigned.length > 0 && realFarms.length > 0 && (
+          <form action={assignPonds} className="panel-body form-stack">
+            <input type="hidden" name="volver" value={here} />
+            <h3>Piscinas por asignar ({unassigned.length})</h3>
+            <p className="muted small-note">Estas piscinas aún están en «00 Camaronera por asignar». Elige la camaronera de cada una: se mueven con sus corridas, etapas y costos, y su código cambia solo.</p>
+            <div className="form-grid">
+              {unassigned.map((r) => (
+                <label key={r.center.id}>{r.center.name}
+                  <select name={`piscina_${r.center.pond_id}`} defaultValue="">
+                    <option value="">Dejar por asignar</option>
+                    {realFarms.map((x) => <option key={x.id} value={x.id}>{x.code} · {x.name}</option>)}
+                  </select>
+                </label>
+              ))}
+            </div>
+            <div><SubmitButton pending="Moviendo…">Asignar piscinas</SubmitButton></div>
+          </form>
+        )}
+        <p className="panel-foot">Cada piscina pertenece a una camaronera. Las piscinas sin camaronera quedan en «00 Camaronera por asignar» hasta que las asignes.</p>
       </section>
 
       <section className="panel" aria-labelledby="erp-estructura">
@@ -280,7 +316,7 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
               <label>Hectáreas<input name="hectares" type="number" inputMode="decimal" step="0.01" min="0.01" /></label>
               <label>Código en el ERP<input name="erp_code" autoComplete="off" /></label>
             </div>
-            <p className="muted small-note">Para centros de administración y servicios de una camaronera (901 a 905 en el ERP): reciben costos compartidos que luego se prorratean a las corridas. Las camaroneras se agregan en su panel; piscinas, corridas y etapas se crean solas.</p>
+            <p className="muted small-note">Solo para centros de administración y servicios de una camaronera (901 a 905 en el ERP): reciben costos compartidos que luego se prorratean a las corridas. Las piscinas no se crean aquí: se crean en Piscinas, y sus corridas y etapas se crean solas al sembrar. Para cargar un costo a una piscina o corrida usa «Registrar costo».</p>
             <SubmitButton>Crear centro</SubmitButton>
           </form>
         </Drawer>
@@ -291,11 +327,7 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
           <Flash ok={undefined} error={sp.error} />
           <form action={addMovement} className="form-stack">
             <input type="hidden" name="volver" value={`${here}&nuevo=costo`} />
-            <label>Centro de costo
-              <select name="cost_center_id" required>
-                {postable.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.path})</option>)}
-              </select>
-            </label>
+            <CenterPicker nodes={pickNodes} name="cost_center_id" />
             <label>Elemento de costo
               <select name="cost_element_id" required>
                 {elements.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
@@ -313,7 +345,7 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
               <label>Factura o comprobante<input name="document_ref" /></label>
               <label>Nota<input name="note" /></label>
             </div>
-            <p className="muted small-note">Registra aquí lo que no viene de un ciclo: combustible de bombeo, nómina de campo, depreciación, preparación de piscinas. En una corrida elige su etapa (por ejemplo .40 Cosecha). Un monto negativo es una devolución o corrección.</p>
+            <p className="muted small-note">Registra aquí lo que no viene de un ciclo: combustible de bombeo, nómina de campo, depreciación, preparación de piscinas. En una corrida elige su etapa (por ejemplo 40 Cosecha); si la piscina aún no tiene corrida, el costo va a «Preparación antes de sembrar». Las corridas aparecen cuando se siembra la piscina (Piscinas › Iniciar ciclo). Un monto negativo es una devolución o corrección.</p>
             <SubmitButton>Registrar</SubmitButton>
           </form>
         </Drawer>

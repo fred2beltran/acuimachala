@@ -106,6 +106,21 @@ export async function updateCenter(f: FormData) {
   done(path.replace(/[?&]editar=[^&]*/, ""), "Centro actualizado");
 }
 
+/** Asigna varias piscinas a su camaronera de una vez (campos piscina_<id> = camaronera). */
+export async function assignPonds(f: FormData) {
+  const { db, cid } = await admin();
+  const path = back(f, "/costos");
+  const moves = [...f.entries()]
+    .filter(([k, v]) => k.startsWith("piscina_") && String(v) !== "")
+    .map(([k, v]) => ({ pond: k.slice(8), farm: String(v) }));
+  if (moves.length === 0) fail(path, "Elige la camaronera de al menos una piscina.");
+  for (const m of moves) {
+    const { error } = await db.from("ponds").update({ farm_id: m.farm }).eq("id", m.pond).eq("company_id", cid);
+    if (error) fail(path, error.code === "23505" ? "Esa camaronera ya tiene una piscina con el mismo nombre." : error);
+  }
+  done(path, moves.length === 1 ? "1 piscina asignada" : `${moves.length} piscinas asignadas`);
+}
+
 export async function createFarm(f: FormData) {
   const { db, cid } = await admin();
   const path = back(f, "/costos");
