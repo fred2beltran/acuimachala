@@ -12,7 +12,7 @@
 -- los costos ya registrados en cada corrida a su etapa (según la fase de 0008).
 
 -- 1. Camaroneras ------------------------------------------------------------------------
-create table public.farms (
+create table if not exists public.farms (
   id         uuid primary key default gen_random_uuid(),
   company_id uuid not null references public.companies(id) on delete cascade,
   code       text not null check (code ~ '^[0-9]{1,4}$'),
@@ -20,20 +20,20 @@ create table public.farms (
   created_at timestamptz not null default now(),
   unique (company_id, code)
 );
-create index farms_company on public.farms(company_id);
+create index if not exists farms_company on public.farms(company_id);
 
-alter table public.ponds add column farm_id uuid references public.farms(id);
+alter table public.ponds add column if not exists farm_id uuid references public.farms(id);
 -- Dos camaroneras pueden tener cada una su "Piscina 01".
 alter table public.ponds drop constraint if exists ponds_company_id_name_key;
-create unique index ponds_farm_name on public.ponds(company_id, coalesce(farm_id, '00000000-0000-0000-0000-000000000000'::uuid), name);
+create unique index if not exists ponds_farm_name on public.ponds(company_id, coalesce(farm_id, '00000000-0000-0000-0000-000000000000'::uuid), name);
 
-alter table public.cost_centers add column farm_id uuid references public.farms(id) on delete set null;
-create unique index cost_centers_farm on public.cost_centers(farm_id) where farm_id is not null;
+alter table public.cost_centers add column if not exists farm_id uuid references public.farms(id) on delete set null;
+create unique index if not exists cost_centers_farm on public.cost_centers(farm_id) where farm_id is not null;
 alter table public.cost_centers drop constraint if exists cost_centers_kind_check;
 alter table public.cost_centers add constraint cost_centers_kind_check
   check (kind in ('agrupador','productivo','servicio','administrativo','comun','preparacion','etapa'));
 
-alter table public.allocation_rules add column target_stage text not null default '30';
+alter table public.allocation_rules add column if not exists target_stage text not null default '30';
 
 -- 2. Path = código del ERP --------------------------------------------------------------
 -- Si el código del ERP sigue al path, cambia con él. Durante la reestructuración se permite
@@ -157,6 +157,7 @@ begin
   else update public.cost_centers set code = new.code, name = new.name where farm_id = new.id; end if;
   return null;
 end $$;
+drop trigger if exists farms_cost on public.farms;
 create trigger farms_cost after insert or update of code, name on public.farms
   for each row execute function public.cost_on_farm();
 
@@ -185,6 +186,7 @@ begin
   end if;
   return new;
 end $$;
+drop trigger if exists ponds_default_farm on public.ponds;
 create trigger ponds_default_farm before insert or update of farm_id on public.ponds
   for each row execute function public.ponds_default_farm();
 
@@ -497,11 +499,16 @@ begin
     update public.cost_centers set code = '1', erp_code = '1' where id = root.id;
 
     -- Agrupadores importados como camaroneras (código del ERP "1.NN").
-    for r in select * from public.cost_centers where parent_id = root.id and erp_code ~ '^1\.[0-9]{1,4}$' and kind = 'agrupador' loop
-      insert into public.farms(company_id, code, name) values (co.id, split_part(r.erp_code, '.', 2), r.name)
+    -- Primero el agrupador toma el código "NN"; al crear la camaronera, su trigger lo adopta
+    -- (cost_ensure_farm busca un hijo de la raíz con ese código) en vez de crear otro centro.
+    for r in select * from public.cost_centers where parent_id = root.id and erp_code ~ '^1\.[0-9]{1,4}$'
+             and kind = 'agrupador' and farm_id is null loop
+      fcode := split_part(r.erp_code, '.', 2);
+      if not exists (select 1 from public.cost_centers where parent_id = root.id and code = fcode and id <> r.id) then
+        update public.cost_centers set code = fcode, erp_code = null where id = r.id;
+      end if;
+      insert into public.farms(company_id, code, name) values (co.id, fcode, r.name)
         on conflict (company_id, code) do nothing;
-      select id into fid from public.farms where company_id = co.id and code = split_part(r.erp_code, '.', 2);
-      update public.cost_centers set farm_id = fid, code = split_part(r.erp_code, '.', 2), erp_code = null where id = r.id;
     end loop;
     for r in select id from public.farms where company_id = co.id loop perform public.cost_ensure_farm(r.id); end loop;
 
@@ -545,6 +552,8 @@ end $$;
 
 -- 9. Seguridad --------------------------------------------------------------------------------
 alter table public.farms enable row level security;
+drop policy if exists farms_select on public.farms;
+drop policy if exists farms_write on public.farms;
 create policy farms_select on public.farms for select using (public.is_member(company_id));
 create policy farms_write on public.farms for all using (public.is_admin(company_id)) with check (public.is_admin(company_id));
 grant select, insert, update, delete on public.farms to authenticated;
