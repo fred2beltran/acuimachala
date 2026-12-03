@@ -128,7 +128,7 @@ export function DescargoForm(p: Props) {
   const refreshStock = useCallback(async (warehouseId: string) => {
     if (!warehouseId) return;
     setStockBusy(true);
-    const r = await stockAction(warehouseId);
+    const r = await stockAction(warehouseId).catch(() => ({ ok: false as const, message: "No hubo respuesta del servidor al leer el stock" }));
     setStockBusy(false);
     loadedFor.current = warehouseId;
     if (r.ok) { setItems(r.items); setStockAt(r.at); setStockMsg(null); }
@@ -215,7 +215,7 @@ export function DescargoForm(p: Props) {
     if (!header.warehouse_id && !lines.length) return null;
     setBusy("guardar");
     setSaveState("guardando");
-    const r = await saveIssueAction(id, header, lines);
+    const r = await saveIssueAction(id, header, lines).catch(() => ({ ok: false as const, message: "No hubo respuesta del servidor: revisa la señal y vuelve a guardar" }));
     setBusy("");
     if (!r.ok) {
       setSaveState("error");
@@ -260,7 +260,15 @@ export function DescargoForm(p: Props) {
     if (check.warnings.length && !window.confirm(`Revisa antes de confirmar:\n\n${check.warnings.map((w) => `• ${w}`).join("\n")}\n\n¿Confirmar de todas formas?`)) return;
     setBusy("confirmar");
     setMsg(null);
-    const r = await confirmIssueAction(id, header, lines);
+    let r: Awaited<ReturnType<typeof confirmIssueAction>>;
+    try {
+      r = await confirmIssueAction(id, header, lines);
+    } catch {
+      // El servidor no respondió (señal, tiempo agotado): el botón no debe quedarse en «Confirmando…».
+      setBusy("");
+      setMsg({ text: "No hubo respuesta del servidor al confirmar. Recarga la página: si el descargo aparece Confirmado, ya quedó; si sigue en Borrador, confírmalo de nuevo.", error: true });
+      return;
+    }
     setBusy("");
     if (!r.ok) {
       if (r.id) {

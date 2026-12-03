@@ -12,6 +12,7 @@ import { postIssueAction, voidIssueAction } from "../../actions";
 
 export const metadata: Metadata = { title: "Descargo de alimento" };
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const ACTION_LABEL: Record<string, string> = {
   crear: "Creó el borrador", editar: "Editó el borrador", confirmar: "Confirmó (salida de stock)", anular: "Anuló", contabilizar: "Contabilizó en el ERP",
