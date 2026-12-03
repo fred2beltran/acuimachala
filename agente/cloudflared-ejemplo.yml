@@ -1,0 +1,10 @@
+# Ejemplo de config.yml de cloudflared (túnel administrado por archivo).
+# Agrega SOLO la regla del agente a tu archivo actual, antes de la regla final "http_status:404".
+tunnel: TU-ID-DE-TUNEL
+credentials-file: C:\Users\TU-USUARIO\.cloudflared\TU-ID-DE-TUNEL.json
+
+ingress:
+  # ... tus reglas actuales ...
+  - hostname: agente.tudominio.com
+    service: http://localhost:8787
+  - service: http_status:404

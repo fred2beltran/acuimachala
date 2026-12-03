@@ -60,3 +60,26 @@ describe("red privada y errores", () => {
     expect(describePgError({ code: "3D000" }, "x")).toMatch(/no existe/);
   });
 });
+
+describe("modo agente", () => {
+  const base = { name: "ERP", host: "10.100.46.32", port: "54320", database_name: "minesadco", username: "sisconti", password: "p", ssl_mode: "disable", mode: "agente" };
+  it("pide URL https y clave larga", () => {
+    expect(parseConnectionForm(fd({ ...base, agent_url: "", agent_key: "x".repeat(40) })).errors.join()).toMatch(/URL del agente/);
+    expect(parseConnectionForm(fd({ ...base, agent_url: "http://agente.empresa.ec", agent_key: "x".repeat(40) })).errors.join()).toMatch(/https/);
+    expect(parseConnectionForm(fd({ ...base, agent_url: "https://agente.empresa.ec", agent_key: "corta" })).errors.join()).toMatch(/32/);
+  });
+  it("acepta https, quita la barra final y permite http solo en localhost", () => {
+    const r = parseConnectionForm(fd({ ...base, agent_url: "https://agente.empresa.ec/", agent_key: "x".repeat(40) }));
+    expect(r.errors).toEqual([]);
+    expect(r.value.agent_url).toBe("https://agente.empresa.ec");
+    expect(parseConnectionForm(fd({ ...base, agent_url: "http://localhost:8787", agent_key: "x".repeat(40) })).errors).toEqual([]);
+  });
+  it("en modo directo ignora los datos del agente", () => {
+    const r = parseConnectionForm(fd({ ...base, mode: "directa", agent_url: "nada", agent_key: "x" }));
+    expect(r.errors).toEqual([]);
+    expect(r.value.agent_url).toBe("");
+  });
+  it("por el agente no sugiere la VPN: la IP interna es lo esperado", () => {
+    expect(describePgError({ code: "ETIMEDOUT" }, "10.100.46.32", { viaAgent: true })).toMatch(/equipo del agente/);
+  });
+});

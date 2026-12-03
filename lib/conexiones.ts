@@ -8,7 +8,14 @@ export const SSL_MODES: { value: SslMode; label: string }[] = [
   { value: "no-verify", label: "SSL sin verificar el certificado" },
 ];
 
+export type ConnMode = "directa" | "agente";
+export const CONN_MODES: { value: ConnMode; label: string }[] = [
+  { value: "directa", label: "Directa" },
+  { value: "agente", label: "Por agente (túnel)" },
+];
+
 export type ConnectionInput = {
+  mode: ConnMode;
   name: string;
   host: string;
   port: number;
@@ -17,6 +24,13 @@ export type ConnectionInput = {
   /** Vacía al editar: se mantiene la guardada. */
   password: string;
   ssl_mode: SslMode;
+  /** Solo en modo agente. */
+  agent_url: string;
+  /** Vacía al editar: se mantiene la guardada. */
+  agent_key: string;
+  cf_access_client_id: string;
+  /** Vacío al editar: se mantiene el guardado. */
+  cf_access_secret: string;
 };
 
 // Validación --------------------------------------------------------------------------------
@@ -28,7 +42,9 @@ export function parseConnectionForm(f: FormData): { value: ConnectionInput; erro
   const portText = s("port") || "5432";
   const port = Number(portText);
   const ssl = s("ssl_mode") as SslMode;
+  const mode: ConnMode = s("mode") === "agente" ? "agente" : "directa";
   const value: ConnectionInput = {
+    mode,
     name: s("name"),
     host: s("host").replace(/^\[|\]$/g, ""),
     port,
@@ -36,6 +52,10 @@ export function parseConnectionForm(f: FormData): { value: ConnectionInput; erro
     username: s("username"),
     password: String(f.get("password") ?? ""),
     ssl_mode: SSL_MODES.some((m) => m.value === ssl) ? ssl : "disable",
+    agent_url: mode === "agente" ? s("agent_url").replace(/\/+$/, "") : "",
+    agent_key: mode === "agente" ? s("agent_key") : "",
+    cf_access_client_id: mode === "agente" ? s("cf_access_client_id") : "",
+    cf_access_secret: mode === "agente" ? s("cf_access_secret") : "",
   };
   if (!value.name) errors.push("Escribe un nombre para la conexión");
   if (!value.host) errors.push("Escribe el servidor (IP o nombre)");
@@ -44,7 +64,24 @@ export function parseConnectionForm(f: FormData): { value: ConnectionInput; erro
   if (!value.database_name) errors.push("Escribe el nombre de la base de datos");
   if (!value.username) errors.push("Escribe el usuario");
   if (value.password.length > 512) errors.push("La contraseña es demasiado larga");
+  if (mode === "agente") {
+    const err = agentUrlError(value.agent_url);
+    if (err) errors.push(err);
+    if (value.agent_key && value.agent_key.length < 32) errors.push("La clave del agente tiene 32 caracteres o más");
+    if (value.cf_access_secret && !value.cf_access_client_id) errors.push("Falta el Client ID de Cloudflare Access");
+  }
   return { value, errors };
+}
+
+/** HTTPS obligatorio; http solo para probar en este mismo equipo (localhost). */
+export function agentUrlError(url: string): string | null {
+  if (!url) return "Escribe la URL del agente (p. ej. https://agente.tudominio.com)";
+  let u: URL;
+  try { u = new URL(url); } catch { return "La URL del agente no es válida"; }
+  const local = u.hostname === "localhost" || u.hostname === "127.0.0.1";
+  if (u.protocol !== "https:" && !(u.protocol === "http:" && local)) return "La URL del agente debe empezar con https://";
+  if (u.username || u.password || u.search || u.hash) return "La URL del agente solo lleva la dirección, sin usuario ni parámetros";
+  return null;
 }
 
 /** IP de red privada o local: un servidor en internet (Vercel) no la alcanza. */
@@ -60,11 +97,11 @@ export function isPrivateHost(host: string): boolean {
 }
 
 /** Mensaje claro en español para un error del controlador pg o de la red. */
-export function describePgError(e: unknown, host: string): string {
+export function describePgError(e: unknown, host: string, opts: { viaAgent?: boolean } = {}): string {
   const err = e as { code?: string; message?: string };
   const code = err?.code ?? "";
   const msg = String(err?.message ?? e ?? "");
-  const privateHint = isPrivateHost(host)
+  const privateHint = !opts.viaAgent && isPrivateHost(host)
     ? ` ${host} es una IP de red interna: la app publicada en internet no la alcanza. Funciona desde un equipo de tu red, o con una IP pública, VPN o túnel.`
     : "";
   if (code === "28P01" || code === "28000") return "Usuario o contraseña incorrectos";
@@ -72,7 +109,7 @@ export function describePgError(e: unknown, host: string): string {
   if (code === "ENOTFOUND" || code === "EAI_AGAIN") return `No se encontró el servidor ${host}. Revisa el nombre`;
   if (code === "ECONNREFUSED") return `El servidor rechazó la conexión: revisa el puerto y que PostgreSQL acepte conexiones remotas (listen_addresses y pg_hba.conf).${privateHint}`;
   if (code === "ETIMEDOUT" || code === "EHOSTUNREACH" || code === "ENETUNREACH" || /timeout/i.test(msg))
-    return `No hubo respuesta del servidor a tiempo.${privateHint || " Revisa la IP, el puerto y el cortafuegos."}`;
+    return `No hubo respuesta del servidor a tiempo.${privateHint || (opts.viaAgent ? " Revisa que el equipo del agente llegue a esa IP y puerto (cortafuegos)." : " Revisa la IP, el puerto y el cortafuegos.")}`;
   if (/no pg_hba\.conf entry/i.test(msg)) return "PostgreSQL no permite conexiones desde esta dirección: agrégala en pg_hba.conf";
   if (/does not support SSL|SSL off/i.test(msg)) return "El servidor no acepta SSL: elige «Sin SSL»";
   if (/self[- ]signed|certificate/i.test(msg)) return "El certificado SSL no se pudo verificar: elige «SSL sin verificar el certificado»";

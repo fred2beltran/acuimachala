@@ -3,11 +3,17 @@
 // al editar, el campo va vacío y se mantiene la anterior si no se escribe otra.
 import { useActionState, useState } from "react";
 import { connectionFormAction, type ConnFormState } from "./conexiones-actions";
-import { SSL_MODES, type SslMode } from "@/lib/conexiones";
+import { CONN_MODES, SSL_MODES, type ConnMode, type SslMode } from "@/lib/conexiones";
 
-export type ConnectionView = { id: string; name: string; host: string; port: number; database_name: string; username: string; ssl_mode: SslMode };
+export type ConnectionView = {
+  id: string; name: string; host: string; port: number; database_name: string; username: string; ssl_mode: SslMode;
+  mode?: ConnMode; agent_url?: string | null; cf_access_client_id?: string | null;
+  /** Solo dice si hay un secreto guardado; el valor nunca llega aquí. */
+  has_agent_key?: boolean; has_cf_secret?: boolean;
+};
 
-export function ConnectionForm({ initial }: { initial?: ConnectionView }) {
+/** `agentCols`: la migración 0016 está aplicada y se puede elegir el modo agente. */
+export function ConnectionForm({ initial, agentCols }: { initial?: ConnectionView; agentCols: boolean }) {
   const [state, action, pending] = useActionState<ConnFormState, FormData>(connectionFormAction, null);
   const [intent, setIntent] = useState<"probar" | "guardar">("guardar");
   const [v, setV] = useState({
@@ -18,15 +24,59 @@ export function ConnectionForm({ initial }: { initial?: ConnectionView }) {
     username: initial?.username ?? "",
     password: "",
     ssl_mode: initial?.ssl_mode ?? ("disable" as SslMode),
+    mode: initial?.mode ?? ("directa" as ConnMode),
+    agent_url: initial?.agent_url ?? "",
+    agent_key: "",
+    cf_access_client_id: initial?.cf_access_client_id ?? "",
+    cf_access_secret: "",
   });
-  const set = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setV({ ...v, [k]: e.target.value });
+  const agente = v.mode === "agente";
+  // Si se cambia a modo agente, la clave guardada solo sirve si ya era una conexión por agente.
+  const keepKey = initial?.mode === "agente" && initial.has_agent_key;
+  const keepCf = initial?.mode === "agente" && initial.has_cf_secret && v.cf_access_client_id === (initial.cf_access_client_id ?? "");
+  const set = (k: keyof typeof v) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setV((p) => ({ ...p, [k]: e.target.value }));
 
   return (
     <form action={action} className="form-stack conn-form" autoComplete="off">
       {initial && <input type="hidden" name="id" value={initial.id} />}
+      {agentCols && <input type="hidden" name="has_agent_cols" value="1" />}
       <label>Nombre<input name="name" value={v.name} onChange={set("name")} placeholder="ERP contable" maxLength={80} required /></label>
+      {agentCols && (
+        <fieldset className="conn-mode">
+          <legend>Tipo de conexión</legend>
+          {CONN_MODES.map((m) => (
+            <label key={m.value} className="choice">
+              <input type="radio" name="mode" value={m.value} checked={v.mode === m.value} onChange={set("mode")} />
+              <span>{m.label}</span>
+            </label>
+          ))}
+          <span className="field-hint">
+            {agente
+              ? "La app llama por HTTPS al agente instalado en tu red (vía túnel de Cloudflare) y él se conecta al PostgreSQL."
+              : "La app se conecta directo al PostgreSQL. Desde la app publicada solo sirve si el servidor tiene IP pública."}
+          </span>
+        </fieldset>
+      )}
+      {agente && (
+        <div className="conn-agent form-stack">
+          <label>URL del agente<input name="agent_url" value={v.agent_url} onChange={set("agent_url")} type="url" placeholder="https://agente.tudominio.com" autoCapitalize="none" spellCheck={false} required /></label>
+          <label>Clave del agente
+            <input name="agent_key" type="password" value={v.agent_key} onChange={set("agent_key")} autoComplete="new-password" required={!keepKey} placeholder={keepKey ? "••••••••" : "CLAVE_AGENTE del archivo .env"} />
+            {keepKey && <span className="field-hint">Déjala vacía para mantener la guardada</span>}
+          </label>
+          <div className="form-row">
+            <label>Cloudflare Access: Client ID <span className="unit">opcional</span>
+              <input name="cf_access_client_id" value={v.cf_access_client_id} onChange={set("cf_access_client_id")} autoCapitalize="none" spellCheck={false} />
+            </label>
+            <label>Client Secret
+              <input name="cf_access_secret" type="password" value={v.cf_access_secret} onChange={set("cf_access_secret")} autoComplete="new-password" placeholder={keepCf ? "••••••••" : undefined} disabled={!v.cf_access_client_id} />
+              {keepCf && <span className="field-hint">Vacío mantiene el guardado</span>}
+            </label>
+          </div>
+        </div>
+      )}
       <div className="form-row conn-host">
-        <label>Servidor (IP o nombre)<input name="host" value={v.host} onChange={set("host")} placeholder="10.100.46.32" inputMode="url" autoCapitalize="none" spellCheck={false} required /></label>
+        <label>{agente ? "Servidor PostgreSQL (visto desde el agente)" : "Servidor (IP o nombre)"}<input name="host" value={v.host} onChange={set("host")} placeholder="10.100.46.32" inputMode="url" autoCapitalize="none" spellCheck={false} required /></label>
         <label>Puerto<input name="port" value={v.port} onChange={set("port")} type="number" inputMode="numeric" min={1} max={65535} required /></label>
       </div>
       <label>Base de datos<input name="database_name" value={v.database_name} onChange={set("database_name")} autoCapitalize="none" spellCheck={false} required /></label>

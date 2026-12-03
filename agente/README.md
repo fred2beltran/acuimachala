@@ -1,0 +1,93 @@
+# Agente de conexiones de Acuimachala
+
+La app publicada (Vercel) está en internet y no puede llegar a una IP de tu red interna como `10.100.46.32`. Este agente corre **dentro de tu red**, junto al PostgreSQL del ERP, y se publica por tu **túnel de Cloudflare**. La app le habla por HTTPS y el agente abre la conexión adentro.
+
+```
+Acuimachala (Vercel) ──HTTPS──► Cloudflare ──túnel──► cloudflared ──► agente :8787 ──► PostgreSQL 10.100.46.32:54320
+```
+
+**Seguridad**
+- Cada pedido lleva una clave secreta (`CLAVE_AGENTE`). Sin ella, el agente responde 401.
+- El agente solo conecta a los servidores de `PERMITIR`; el resto de tu red no queda expuesto.
+- Escucha solo en `127.0.0.1`: el único que le llega es cloudflared en el mismo equipo. No abres puertos en el router.
+- Recomendado: poner Cloudflare Access delante con un *service token* (paso 4), así nadie llega ni siquiera a pedir la clave.
+- El agente no guarda ni registra contraseñas.
+
+Necesitas un equipo de la red que esté siempre encendido y que llegue al PostgreSQL (puede ser el mismo donde ya corre cloudflared).
+
+## 1. Configurar
+
+1. Copia la carpeta `agente/` a ese equipo, por ejemplo en `C:\acuimachala-agente`.
+2. Copia `.env.example` como `.env` y completa:
+   - `CLAVE_AGENTE`: genérala con
+     ```powershell
+     node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
+     ```
+   - `PERMITIR=10.100.46.32:54320` (agrega otros `host:puerto` separados por coma si hace falta).
+
+## 2a. Instalar como servicio de Windows
+
+Requiere Node.js 20 o superior (`winget install OpenJS.NodeJS.LTS`).
+
+```powershell
+cd C:\acuimachala-agente
+npm install --omit=dev
+node agente.mjs
+```
+
+Si dice `Agente Acuimachala 1.0.0 escuchando en http://127.0.0.1:8787`, ciérralo (Ctrl+C) y regístralo como servicio con NSSM para que arranque con Windows:
+
+```powershell
+winget install NSSM.NSSM
+nssm install AcuimachalaAgente "C:\Program Files\nodejs\node.exe" "C:\acuimachala-agente\agente.mjs"
+nssm set AcuimachalaAgente AppDirectory C:\acuimachala-agente
+nssm set AcuimachalaAgente Start SERVICE_AUTO_START
+nssm start AcuimachalaAgente
+```
+
+## 2b. O con Docker
+
+```powershell
+cd C:\acuimachala-agente
+docker build -t acuimachala-agente .
+docker run -d --name acuimachala-agente --restart unless-stopped --env-file .env -e ESCUCHAR=0.0.0.0 -p 127.0.0.1:8787:8787 acuimachala-agente
+```
+
+## 3. Publicarlo por el túnel de Cloudflare
+
+**Túnel administrado desde el panel** (Zero Trust → Networks → Tunnels → tu túnel → *Public Hostname* → *Add*):
+- Subdominio: `agente` · Dominio: el tuyo
+- Tipo: `HTTP` · URL: `localhost:8787`
+
+**Túnel con archivo `config.yml`:** agrega la regla de `cloudflared-ejemplo.yml` antes de la regla final `http_status:404` y reinicia cloudflared.
+
+Comprueba desde cualquier navegador: `https://agente.tudominio.com/salud` debe responder `{"ok":true,"agente":"acuimachala",...}`.
+
+## 4. (Recomendado) Cloudflare Access con service token
+
+1. Zero Trust → Access → Service Auth → *Create Service Token*. Copia el **Client ID** y el **Client Secret** (el secreto se muestra una sola vez).
+2. Zero Trust → Access → Applications → *Add* → Self-hosted, dominio `agente.tudominio.com`.
+3. Política con acción **Service Auth** que incluya ese service token.
+
+Con esto, Cloudflare rechaza cualquier pedido que no traiga el token antes de que llegue a tu red. (La comprobación de `/salud` desde el navegador dejará de funcionar; es lo esperado.)
+
+## 5. Registrar la conexión en Acuimachala
+
+Ajustes → Conexiones → Nueva conexión:
+- **Tipo:** Por agente (túnel)
+- **URL del agente:** `https://agente.tudominio.com`
+- **Clave del agente:** la `CLAVE_AGENTE` del paso 1
+- **Cloudflare Access:** Client ID y Client Secret del paso 4 (si lo hiciste)
+- Servidor `10.100.46.32`, puerto `54320`, base, usuario y contraseña del PostgreSQL
+
+Pulsa **Probar conexión**. El servidor y el puerto deben estar en `PERMITIR`.
+
+## Problemas comunes
+
+| Mensaje en la app | Qué revisar |
+|---|---|
+| Clave del agente incorrecta | Que la clave en Ajustes sea igual a `CLAVE_AGENTE` |
+| Cloudflare Access bloqueó el pedido | Client ID / Secret del service token y la política Service Auth |
+| El túnel no responde | Que cloudflared y el servicio del agente estén corriendo |
+| El agente no tiene permitido conectar a … | Agregar `host:puerto` a `PERMITIR` y reiniciar el servicio |
+| No hubo respuesta del servidor | Que el equipo del agente llegue al PostgreSQL (cortafuegos, `pg_hba.conf`) |
