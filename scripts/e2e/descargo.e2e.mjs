@@ -37,6 +37,11 @@ for (let i = 0; i < 5; i++) {
   await page.keyboard.press("Enter");
   await page.keyboard.type("0.2");
   await page.keyboard.press("Enter");
+  // Si la unidad del ERP no es kg, el cursor pasa a kg: se escriben.
+  if ((await page.evaluate(() => document.activeElement?.getAttribute("data-f"))) === "kg") {
+    await page.keyboard.type("5");
+    await page.keyboard.press("Enter");
+  }
 }
 const seconds = (Date.now() - t0) / 1000;
 // Las 5 líneas son del mismo producto y piscina: se suman en una (el sistema lo propone).

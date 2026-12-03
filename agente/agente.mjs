@@ -18,7 +18,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 
-export const VERSION = "1.2.0";
+export const VERSION = "1.3.0";
 
 // Lee .env sin dependencias (las variables ya definidas tienen prioridad).
 const envFile = join(dirname(fileURLToPath(import.meta.url)), ".env");
@@ -78,25 +78,48 @@ async function probar(t) {
 }
 
 // Inventario del ERP (Sisconti/SAE): consulta FIJA y de solo lectura. La app manda solo los
-// parámetros (empresa, sucursal, bodega y, si hace falta, códigos o un texto a buscar); nunca SQL.
+// parámetros (empresa, sucursal, bodega y, si hace falta, los códigos a devolver); nunca SQL.
+// Es la consulta de la empresa tal cual, con empresa, sucursal y bodega como parámetros.
 // La misma consulta está en lib/inventario-erp.ts (modo directo); una prueba revisa que sean iguales.
 export const INVENTARIO_SQL = `
-SELECT p.prod_cod_prod::text AS codigo, p.prod_nom_prod AS producto, p.prod_cod_barra::text AS codigo_barras,
-       l.linp_des_linp AS linea, g.grpr_des_grpr AS grupo, c.cate_nom_cate AS categoria, m.marc_des_marc AS marca,
-       u.unid_nom_unid AS unidad, pb.prbo_cod_bode::text AS bodega, pb.prbo_dis_prod AS stock_actual
-  FROM saeprod p
-  LEFT JOIN saelinp l ON l.linp_cod_linp = p.prod_cod_linp AND l.linp_cod_empr = p.prod_cod_empr
-  LEFT JOIN saegrpr g ON g.grpr_cod_grpr = p.prod_cod_grpr AND g.grpr_cod_empr = p.prod_cod_empr
-  LEFT JOIN saecate c ON c.cate_cod_cate = p.prod_cod_cate AND c.cate_cod_empr = p.prod_cod_empr
-  LEFT JOIN saemarc m ON m.marc_cod_marc = p.prod_cod_marc AND m.marc_cod_empr = p.prod_cod_empr
-  LEFT JOIN saeprbo pb ON pb.prbo_cod_prod = p.prod_cod_prod AND pb.prbo_cod_empr = p.prod_cod_empr
-                      AND pb.prbo_cod_sucu = p.prod_cod_sucu AND pb.prbo_est_prod = '1'
-  LEFT JOIN saeunid u ON u.unid_cod_unid = pb.prbo_cod_unid AND u.unid_cod_empr = pb.prbo_cod_empr
- WHERE p.prod_cod_empr = $1 AND p.prod_cod_sucu = $2 AND pb.prbo_cod_bode = $3
-   AND ($4::text[] IS NULL OR p.prod_cod_prod::text = ANY($4::text[]))
-   AND ($5::text IS NULL OR p.prod_cod_prod::text ILIKE $5 || '%' OR p.prod_nom_prod ILIKE '%' || $5 || '%')
- ORDER BY p.prod_nom_prod
- LIMIT 3000`;
+SELECT
+    pb.prbo_cod_prod   AS codigo,
+    p.prod_nom_prod    AS producto,
+    p.prod_cod_barra   AS codigo_barras,
+    l.linp_des_linp    AS linea,
+    g.grpr_des_grpr    AS grupo,
+    c.cate_nom_cate    AS categoria,
+    m.marc_des_marc    AS marca,
+    u.unid_nom_unid    AS unidad,
+    pb.prbo_cod_bode   AS bodega,
+    pb.prbo_dis_prod   AS stock_actual,
+    pb.prbo_uco_prod   AS costo_promedio_actual
+FROM saeprbo pb
+INNER JOIN saeprod p
+        ON p.prod_cod_prod = pb.prbo_cod_prod
+       AND p.prod_cod_empr = pb.prbo_cod_empr
+       AND p.prod_cod_sucu = pb.prbo_cod_sucu
+LEFT JOIN saelinp l
+       ON l.linp_cod_linp = p.prod_cod_linp
+      AND l.linp_cod_empr = p.prod_cod_empr
+LEFT JOIN saegrpr g
+       ON g.grpr_cod_grpr = p.prod_cod_grpr
+      AND g.grpr_cod_empr = p.prod_cod_empr
+LEFT JOIN saecate c
+       ON c.cate_cod_cate = p.prod_cod_cate
+      AND c.cate_cod_empr = p.prod_cod_empr
+LEFT JOIN saemarc m
+       ON m.marc_cod_marc = p.prod_cod_marc
+      AND m.marc_cod_empr = p.prod_cod_empr
+LEFT JOIN saeunid u
+       ON u.unid_cod_unid = pb.prbo_cod_unid
+      AND u.unid_cod_empr = pb.prbo_cod_empr
+WHERE pb.prbo_cod_empr = $1
+  AND pb.prbo_cod_sucu = $2
+  AND pb.prbo_cod_bode = $3
+  AND pb.prbo_est_prod = '1'
+  AND pb.prbo_dis_prod <> 0
+ORDER BY p.prod_nom_prod`;
 
 /** Valida y normaliza los parámetros del inventario. Devuelve un texto de error o los parámetros. */
 export function inventoryParams(b) {
@@ -109,13 +132,23 @@ export function inventoryParams(b) {
     if (!Array.isArray(b.codigos) || b.codigos.length > 500) return "Lista de códigos inválida (hasta 500)";
     codigos = b.codigos.map(code).filter(Boolean).slice(0, 500);
   }
-  let buscar = b.buscar == null ? null : code(b.buscar).slice(0, 60);
-  // El texto va como parámetro; se escapan los comodines de ILIKE.
-  if (buscar) buscar = buscar.replace(/[\\%_]/g, (c) => "\\" + c); else buscar = null;
-  return { values: [empresa, sucursal, bodega, codigos, buscar] };
+  return { values: [empresa, sucursal, bodega], codigos };
 }
 
-async function inventario(t, values) {
+/** Filas del ERP como JSON: cantidades y costos como números, códigos como texto. Si se piden códigos, solo esos. */
+export function inventoryRows(rows, codigos = null) {
+  const num = (v) => (v == null ? null : Number(v));
+  const txt = (v) => (v == null ? null : String(v).trim() || null);
+  const out = rows.map((x) => ({
+    ...x, codigo: String(x.codigo ?? "").trim(), bodega: txt(x.bodega), codigo_barras: txt(x.codigo_barras),
+    stock_actual: num(x.stock_actual), costo_promedio_actual: num(x.costo_promedio_actual),
+  }));
+  if (!codigos) return out;
+  const want = new Set(codigos);
+  return out.filter((x) => want.has(x.codigo));
+}
+
+async function inventario(t, values, codigos = null) {
   const client = new pg.Client({
     host: t.host, port: t.port, database: t.database, user: t.user, password: t.password, ssl: sslOption(t.ssl_mode),
     connectionTimeoutMillis: 8000, query_timeout: 15000, statement_timeout: 15000, application_name: "acuimachala-agente",
@@ -126,7 +159,7 @@ async function inventario(t, values) {
     await client.query("BEGIN READ ONLY");
     const r = await client.query(INVENTARIO_SQL, values);
     await client.query("COMMIT");
-    return { ok: true, items: r.rows.map((x) => ({ ...x, stock_actual: x.stock_actual == null ? null : Number(x.stock_actual) })) };
+    return { ok: true, items: inventoryRows(r.rows, codigos) };
   } catch (e) {
     return { ok: false, code: e?.code ?? "", message: String(e?.message ?? e).slice(0, 300) };
   } finally {
@@ -184,7 +217,7 @@ export function createAgent({ clave = CLAVE, permitir = PERMITIR, test = probar,
         if (err) return send(res, ...err);
         const p = inventoryParams(b);
         if (typeof p === "string") return send(res, 400, { ok: false, error: "datos", message: p });
-        return send(res, 200, await inventory(t, p.values));
+        return send(res, 200, await inventory(t, p.values, p.codigos));
       }
       return send(res, 404, { ok: false, error: "ruta", message: "Ruta desconocida" });
     } catch (e) {

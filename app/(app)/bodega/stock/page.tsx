@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 const n = (v: number | null, d = 3) => (v == null ? "—" : v.toLocaleString("es-EC", { maximumFractionDigits: d }));
 
-/** Stock de una bodega: lo del ERP, lo confirmado aquí que el ERP aún no descontó y lo disponible. */
+/** Stock de una bodega tal como lo da el ERP (sin saldo 0): disponible, unidad y costo promedio. */
 export default async function StockPage({ searchParams }: { searchParams: Promise<{ bodega?: string; q?: string }> }) {
   const sp = await searchParams;
   const { supabase: db, membership } = await requireCompany();
@@ -47,7 +47,7 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
             <div className="table-wrap">
               <table className="data">
                 <thead>
-                  <tr><th>Código</th><th>Producto</th><th>Código de barras</th><th>Línea · categoría</th><th>UM</th><th className="num">ERP</th><th className="num">Confirmado sin ERP</th><th className="num">Disponible</th><th className="num">Último costo USD</th></tr>
+                  <tr><th>Código</th><th>Producto</th><th>Código de barras</th><th>Línea · categoría</th><th>Unidad</th><th className="num">Disponible</th><th className="num">Costo promedio USD</th></tr>
                 </thead>
                 <tbody>
                   {items.map((i) => {
@@ -58,10 +58,8 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
                         <td>{i.name}</td>
                         <td className="small">{i.barcode ?? ""}</td>
                         <td className="small">{[i.line, i.category].filter(Boolean).join(" · ")}</td>
-                        <td>{i.unitName}{i.unit === "saco" && <span className="cell-sub">{n(i.kgPerUnit, 2)} kg</span>}</td>
-                        <td className="num">{n(i.erpStock)}</td>
-                        <td className="num">{i.committed ? n(i.committed) : ""}</td>
-                        <td className="num"><b>{n(av)}</b>{av != null && av <= 0 && <> <span className="status amarillo">Sin stock</span></>}</td>
+                        <td>{i.unitName}</td>
+                        <td className="num"><b>{n(av)}</b>{av != null && av < 0 && <> <span className="status rojo">Negativo</span></>}</td>
                         <td className="num">{i.unitCost == null ? "—" : i.unitCost.toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}</td>
                       </tr>
                     );

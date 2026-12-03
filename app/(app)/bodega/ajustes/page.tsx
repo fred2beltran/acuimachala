@@ -46,8 +46,8 @@ export default async function BodegaAjustesPage({ searchParams }: { searchParams
       <section className="panel">
         <div className="panel-head"><h2>Conexión con el inventario del ERP</h2></div>
         <p className="panel-note">
-          La app lee los productos (código, nombre, código de barras, unidad) y su stock con una consulta fija de solo lectura (saeprod, saeprbo, saeunid…), filtrada por empresa, sucursal y bodega. Los productos se crean y cambian en el ERP.
-          Las conexiones se crean en <Link href="/ajustes#conexiones">Ajustes › Conexiones</Link>; por agente hace falta la versión 1.2.
+          La app lee los productos (código, nombre, código de barras, unidad), su stock disponible y su costo promedio con una consulta fija de solo lectura (saeprbo, saeprod, saeunid…), tal cual,, filtrada por empresa, sucursal y bodega. Los productos se crean y cambian en el ERP.
+          Las conexiones se crean en <Link href="/ajustes#conexiones">Ajustes › Conexiones</Link>; por agente hace falta la versión 1.3.
         </p>
         <form action={saveSettings} className="form-stack panel-body">
           <div className="form-row">
@@ -63,8 +63,8 @@ export default async function BodegaAjustesPage({ searchParams }: { searchParams
             </label>
           </div>
           <div className="form-row">
-            <label>Empresa en el ERP (prod_cod_empr)<input name="erp_company" defaultValue={st?.erp_company ?? "1"} required maxLength={20} /></label>
-            <label>Sucursal en el ERP (prod_cod_sucu)<input name="erp_branch" defaultValue={st?.erp_branch ?? "1"} required maxLength={20} /></label>
+            <label>Empresa en el ERP (prbo_cod_empr)<input name="erp_company" defaultValue={st?.erp_company ?? "1"} required maxLength={20} /></label>
+            <label>Sucursal en el ERP (prbo_cod_sucu)<input name="erp_branch" defaultValue={st?.erp_branch ?? "1"} required maxLength={20} /></label>
           </div>
           <div><SubmitButton>Guardar</SubmitButton></div>
         </form>
