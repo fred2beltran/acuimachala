@@ -1,0 +1,537 @@
+"use client";
+// Descargo de alimento en una sola pantalla: cabecera, grilla con escáner y totales.
+// Teclado: Enter agrega (en el escáner) o pasa al siguiente campo; Tab navega; Supr en un campo vacío
+// borra la línea; Ctrl+S guarda el borrador; Ctrl+Enter confirma. Autoguardado cada 30 s.
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import {
+  available, checkIssue, CONSUMPTION_TYPES, findDuplicate, issueLabel, lineFromItem, lineKg, lineSubtotal, matchItems, mergeLines, num,
+  scanLookup, STATUS_LABEL, STATUS_TONE, type IssueHeader, type IssueLine, type IssueStatus, type StockItem,
+} from "@/lib/bodega";
+import { fmtDateTime } from "@/lib/format";
+import { confirmIssueAction, saveIssueAction, stockAction } from "./actions";
+
+export type CycleOption = { id: string; pond: string; farm_id: string | null; label: string };
+export type Option = { id: string; label: string };
+
+type Props = {
+  companyId: string;
+  userId: string;
+  userLabel: string;
+  isAdmin: boolean;
+  today: string;
+  issue: { id: string; doc_number: number; status: IssueStatus; created_by: string | null; requested_by_label: string } | null;
+  initialHeader: IssueHeader;
+  initialLines: IssueLine[];
+  warehouses: (Option & { farm_id: string | null })[];
+  farms: Option[];
+  cycles: CycleOption[];
+  closedPeriods: string[];
+  initialStock: { items: StockItem[]; at: string } | { error: string } | null;
+  limitUsd: number | null;
+};
+
+type SaveState = "limpio" | "cambios" | "guardando" | "guardado" | "error";
+type Msg = { text: string; error?: boolean; list?: string[] } | null;
+
+const AUTOSAVE_MS = 30_000;
+const fmtN = (n: number, d = 2) => n.toLocaleString("es-EC", { minimumFractionDigits: 0, maximumFractionDigits: d });
+const fmtUsd = (n: number) => n.toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const uuid = () =>
+  typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (+c ^ (Math.random() * 16) >> (+c / 4)).toString(16));
+
+function load<T>(k: string): T | null {
+  try { const s = localStorage.getItem(k); return s ? (JSON.parse(s) as T) : null; } catch { return null; }
+}
+function store(k: string, v: unknown) {
+  try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch { /* memoria llena o modo privado */ }
+}
+
+export function DescargoForm(p: Props) {
+  const router = useRouter();
+  const prefKey = `acui.descargo.pref.${p.companyId}.${p.userId}`;
+  const draftKey = (id: string | null) => `acui.descargo.copia.${p.companyId}.${p.userId}.${id ?? "nuevo"}`;
+
+  const [id, setId] = useState<string | null>(p.issue?.id ?? null);
+  const [docNumber, setDocNumber] = useState<number | null>(p.issue?.doc_number ?? null);
+  const status: IssueStatus = p.issue?.status ?? "borrador";
+  const canEdit = status === "borrador" && (!p.issue || p.isAdmin || p.issue.created_by === p.userId);
+
+  const [header, setHeader] = useState<IssueHeader>(p.initialHeader);
+  const [lines, setLines] = useState<IssueLine[]>(p.initialLines);
+  const [cycleText, setCycleText] = useState<Record<string, string>>({});
+  const [items, setItems] = useState<StockItem[] | null>(p.initialStock && "items" in p.initialStock ? p.initialStock.items : null);
+  const [stockAt, setStockAt] = useState<string | null>(p.initialStock && "at" in p.initialStock ? p.initialStock.at : null);
+  const [stockMsg, setStockMsg] = useState<string | null>(p.initialStock && "error" in p.initialStock ? p.initialStock.error : null);
+  const [stockBusy, setStockBusy] = useState(false);
+  const [scan, setScan] = useState("");
+  const [hi, setHi] = useState(0);
+  const [saveState, setSaveState] = useState<SaveState>("limpio");
+  const [savedAt, setSavedAt] = useState<string | null>(null);
+  const [msg, setMsg] = useState<Msg>(null);
+  const [busy, setBusy] = useState<"" | "guardar" | "confirmar">("");
+  const [tried, setTried] = useState(false);
+  const scanRef = useRef<HTMLInputElement>(null);
+  const dirty = useRef(false);
+  const started = useRef(false);
+  const loadedFor = useRef<string | null>(p.initialStock && "items" in p.initialStock ? p.initialHeader.warehouse_id : null);
+
+  const cycleById = useMemo(() => new Map(p.cycles.map((c) => [c.id, c])), [p.cycles]);
+  const cycleByLabel = useMemo(() => new Map(p.cycles.map((c) => [c.label.toLowerCase(), c])), [p.cycles]);
+  const itemMap = useMemo(() => new Map((items ?? []).map((i) => [i.code, i])), [items]);
+  const openCycles = useMemo(() => new Set(p.cycles.map((c) => c.id)), [p.cycles]);
+  const check = useMemo(
+    () => checkIssue(header, lines, itemMap, { today: p.today, isAdmin: p.isAdmin, limitUsd: p.limitUsd, closedPeriods: p.closedPeriods, openCycles }),
+    [header, lines, itemMap, p.today, p.isAdmin, p.limitUsd, p.closedPeriods, openCycles],
+  );
+  const suggestions = useMemo(() => (items && scan.trim() ? matchItems(items, scan) : []), [items, scan]);
+
+  // Al abrir: recupera la copia del equipo (si es más nueva) y la última selección del usuario.
+  useEffect(() => {
+    if (!canEdit) { started.current = true; return; }
+    const copy = load<{ header: IssueHeader; lines: IssueLine[]; at: string }>(draftKey(p.issue?.id ?? null));
+    if (copy && (JSON.stringify(copy.lines) !== JSON.stringify(p.initialLines) || JSON.stringify(copy.header) !== JSON.stringify(p.initialHeader))) {
+      setHeader(copy.header);
+      setLines(copy.lines);
+      dirty.current = true;
+      setSaveState("cambios");
+      setMsg({ text: `Se recuperó lo que escribiste en este equipo el ${fmtDateTime(copy.at)}. Guárdalo para no perderlo.` });
+    } else if (!p.issue) {
+      const pref = load<Partial<IssueHeader>>(prefKey);
+      if (pref) setHeader((h) => ({
+        ...h,
+        warehouse_id: h.warehouse_id || (p.warehouses.some((w) => w.id === pref.warehouse_id) ? pref.warehouse_id! : ""),
+        farm_id: h.farm_id || (p.farms.some((f) => f.id === pref.farm_id) ? pref.farm_id! : ""),
+        area: h.area || pref.area || "",
+        consumption_type: pref.consumption_type ?? h.consumption_type,
+      }));
+    }
+    started.current = true;
+    scanRef.current?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Texto de la piscina de cada línea.
+  useEffect(() => {
+    setCycleText((t) => {
+      const next = { ...t };
+      for (const l of lines) if (next[l.key] === undefined) next[l.key] = l.cycle_id ? cycleById.get(l.cycle_id)?.label ?? "" : "";
+      return next;
+    });
+  }, [lines, cycleById]);
+
+  const refreshStock = useCallback(async (warehouseId: string) => {
+    if (!warehouseId) return;
+    setStockBusy(true);
+    const r = await stockAction(warehouseId);
+    setStockBusy(false);
+    loadedFor.current = warehouseId;
+    if (r.ok) { setItems(r.items); setStockAt(r.at); setStockMsg(null); }
+    else { setItems(null); setStockMsg(r.message); }
+  }, []);
+
+  useEffect(() => {
+    if (canEdit && header.warehouse_id && loadedFor.current !== header.warehouse_id) refreshStock(header.warehouse_id);
+  }, [header.warehouse_id, canEdit, refreshStock]);
+
+  // Cada cambio: copia en el equipo y marca pendiente de guardar.
+  useEffect(() => {
+    if (!started.current || !canEdit || !dirty.current) return;
+    store(draftKey(id), { header, lines, at: new Date().toISOString() });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [header, lines]);
+
+  const touch = () => { dirty.current = true; setSaveState("cambios"); setMsg((m) => (m?.list ? null : m)); };
+  const setH = <K extends keyof IssueHeader>(k: K, v: IssueHeader[K]) => { touch(); setHeader((h) => ({ ...h, [k]: v })); };
+  const setLine = (key: string, patch: Partial<IssueLine>) => { touch(); setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l))); };
+  const removeLine = (key: string) => { touch(); setLines((ls) => ls.filter((l) => l.key !== key)); scanRef.current?.focus(); };
+  // Foco inmediato (sin esperar un cuadro): el escáner y el teclado rápido no deben adelantarse.
+  const focusField = (key: string, f: string) => {
+    const el = document.querySelector<HTMLInputElement>(`[data-line="${key}"][data-f="${f}"]`);
+    el?.focus(); el?.select?.();
+  };
+
+  function addItem(it: StockItem) {
+    const prev = lines[lines.length - 1];
+    const lastCycle = prev?.cycle_id || load<{ cycle_id?: string }>(prefKey)?.cycle_id || "";
+    const line = lineFromItem(it, uuid(), openCycles.has(lastCycle) ? lastCycle : "");
+    touch();
+    flushSync(() => {
+      setLines((ls) => [...ls, line]);
+      setCycleText((t) => ({ ...t, [line.key]: line.cycle_id ? cycleById.get(line.cycle_id)?.label ?? "" : "" }));
+      setScan("");
+      setHi(0);
+    });
+    focusField(line.key, "cycle");
+  }
+
+  function onScanKey(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key === "ArrowDown") { e.preventDefault(); setHi((h) => Math.min(h + 1, Math.max(suggestions.length - 1, 0))); return; }
+    if (e.key === "ArrowUp") { e.preventDefault(); setHi((h) => Math.max(h - 1, 0)); return; }
+    if (e.key === "Escape") { setScan(""); return; }
+    if (e.key !== "Enter" || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    if (!scan.trim()) return;
+    if (!items) return setMsg({ text: stockMsg ?? "Elige la bodega para buscar productos.", error: true });
+    const exact = scanLookup(items, scan);
+    const pick = exact ?? suggestions[hi];
+    if (pick) addItem(pick);
+    else setMsg({ text: `No se encontró «${scan.trim()}» en la bodega.`, error: true });
+  }
+
+  function setCycleFromText(key: string, text: string) {
+    setCycleText((t) => ({ ...t, [key]: text }));
+    const c = cycleByLabel.get(text.trim().toLowerCase()) ?? p.cycles.find((x) => x.pond.toLowerCase() === text.trim().toLowerCase());
+    setLine(key, { cycle_id: c?.id ?? "" });
+    if (c) store(prefKey, { ...(load<object>(prefKey) ?? {}), cycle_id: c.id });
+  }
+
+  /** Teclas dentro de la grilla: Enter avanza; Supr en un campo vacío borra la línea. */
+  function onCellKey(e: React.KeyboardEvent<HTMLInputElement>, key: string, f: "cycle" | "qty" | "kg" | "cost") {
+    if (e.key === "Delete" && !e.currentTarget.value) { e.preventDefault(); removeLine(key); return; }
+    if (e.key !== "Enter" || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    if (f === "cycle") focusField(key, "qty");
+    else scanRef.current?.focus();
+  }
+
+  const save = useCallback(async (reason: "manual" | "auto") => {
+    if (!canEdit || busy) return null;
+    if (!header.warehouse_id && !lines.length) return null;
+    setBusy("guardar");
+    setSaveState("guardando");
+    const r = await saveIssueAction(id, header, lines);
+    setBusy("");
+    if (!r.ok) {
+      setSaveState("error");
+      if (reason === "manual") setMsg({ text: r.message, error: true });
+      return null;
+    }
+    dirty.current = false;
+    store(draftKey(id), null);
+    store(draftKey(r.id), null);
+    if (!id) window.history.replaceState(null, "", `/bodega/descargo/${r.id}`);
+    setId(r.id);
+    setDocNumber(r.doc_number);
+    setSavedAt(r.saved_at);
+    setSaveState("guardado");
+    store(prefKey, { ...(load<object>(prefKey) ?? {}), warehouse_id: header.warehouse_id, farm_id: header.farm_id, area: header.area, consumption_type: header.consumption_type });
+    if (reason === "manual") setMsg({ text: `Borrador ${issueLabel(r.doc_number)} guardado. No afecta el stock.` });
+    return r;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canEdit, busy, id, header, lines]);
+
+  // Autoguardado cada 30 s si hay cambios.
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  useEffect(() => {
+    if (!canEdit) return;
+    const t = window.setInterval(() => { if (dirty.current) saveRef.current("auto"); }, AUTOSAVE_MS);
+    return () => window.clearInterval(t);
+  }, [canEdit]);
+
+  async function confirm() {
+    if (!canEdit || busy) return;
+    setTried(true);
+    if (check.blocking.length) {
+      setMsg({ text: "Corrige antes de confirmar:", error: true, list: check.blocking });
+      const bad = lines.find((l) => check.lines[l.key]?.errors.length);
+      if (bad) {
+        const f = check.lines[bad.key].field;
+        focusField(bad.key, f.cycle ? "cycle" : f.qty || f.item ? "qty" : f.kg ? "kg" : "cost");
+      }
+      return;
+    }
+    if (check.warnings.length && !window.confirm(`Revisa antes de confirmar:\n\n${check.warnings.map((w) => `• ${w}`).join("\n")}\n\n¿Confirmar de todas formas?`)) return;
+    setBusy("confirmar");
+    setMsg(null);
+    const r = await confirmIssueAction(id, header, lines);
+    setBusy("");
+    if (!r.ok) {
+      if (r.id) {
+        if (!id) window.history.replaceState(null, "", `/bodega/descargo/${r.id}`);
+        setId(r.id); setDocNumber(r.doc_number ?? null); dirty.current = false; setSaveState("guardado"); setSavedAt(new Date().toISOString());
+        store(draftKey(null), null);
+      }
+      if (r.items) { setItems(r.items); setStockAt(new Date().toISOString()); }
+      setMsg({ text: r.message, error: true });
+      return;
+    }
+    store(draftKey(id), null);
+    store(draftKey(r.id), null);
+    store(draftKey(null), null);
+    dirty.current = false;
+    router.replace(`/bodega/descargo/${r.id}?ok=${encodeURIComponent(`${issueLabel(r.doc_number)} confirmado: ${r.lines} registro${r.lines === 1 ? "" : "s"} de alimento y salida en el kardex`)}`);
+    router.refresh();
+  }
+
+  async function saveAndNew() {
+    const r = await save("manual");
+    if (!r) return;
+    router.push(`/bodega/descargo/nuevo?n=${Date.now()}`);
+    router.refresh();
+  }
+
+  function cancel() {
+    if (dirty.current && !window.confirm("Hay cambios sin guardar. ¿Salir sin guardarlos? (Quedan en este equipo.)")) return;
+    router.push("/bodega");
+  }
+
+  // Atajos globales.
+  const confirmRef = useRef(confirm);
+  confirmRef.current = confirm;
+  useEffect(() => {
+    if (!canEdit) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); saveRef.current("manual"); }
+      else if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); confirmRef.current(); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [canEdit]);
+
+  // Avisa al cerrar la pestaña con cambios sin guardar (igual quedan en el equipo).
+  useEffect(() => {
+    const onUnload = (e: BeforeUnloadEvent) => { if (dirty.current) e.preventDefault(); };
+    window.addEventListener("beforeunload", onUnload);
+    return () => window.removeEventListener("beforeunload", onUnload);
+  }, []);
+
+  const showErr = (key: string, f: "item" | "cycle" | "qty" | "kg" | "cost") => {
+    const err = check.lines[key]?.field[f === "cost" ? "unit_cost" : f];
+    // Los faltantes se marcan al intentar confirmar; el stock y los rangos, en vivo.
+    if (!err || (!tried && /^(Escribe|Elige|Faltan)/.test(err))) return undefined;
+    return err;
+  };
+
+  const usedByItem = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const l of lines) m.set(l.item_code, (m.get(l.item_code) ?? 0) + (num(l.qty) ?? 0));
+    return m;
+  }, [lines]);
+
+  const t = check.totals;
+  const saveLabel = saveState === "guardando" ? "Guardando…"
+    : saveState === "guardado" && savedAt ? `Guardado a las ${new Date(savedAt).toLocaleTimeString("es-EC", { hour: "2-digit", minute: "2-digit" })}`
+    : saveState === "cambios" ? "Cambios sin guardar"
+    : saveState === "error" ? "No se pudo guardar: reintenta con Ctrl+S"
+    : id ? "Sin cambios" : "Nuevo";
+
+  return (
+    <div className="issue">
+      <div className="page-head">
+        <div>
+          <p className="crumbs"><Link href="/bodega">Bodega</Link> › Descargo de alimento</p>
+          <div className="title-with-status">
+            <h1>{issueLabel(docNumber)}</h1>
+            <span className={`status ${STATUS_TONE[status]}`}>{STATUS_LABEL[status]}</span>
+            {canEdit && <span className={`save-state is-${saveState}`} role="status" aria-live="polite">{saveLabel}</span>}
+          </div>
+          <p className="page-sub">Solicitante: {p.issue?.requested_by_label ?? p.userLabel}</p>
+        </div>
+      </div>
+
+      {msg && (
+        <div className={`flash ${msg.error ? "flash-error" : "flash-ok"}`} role={msg.error ? "alert" : "status"}>
+          {msg.text}
+          {msg.list && <ul className="issue-errors">{msg.list.map((m) => <li key={m}>{m}</li>)}</ul>}
+        </div>
+      )}
+
+      <section className="panel">
+        <fieldset className="bulk-common issue-head" disabled={!canEdit}>
+          <legend className="sr-only">Cabecera</legend>
+          <label>N° documento<input value={issueLabel(docNumber)} readOnly tabIndex={-1} /></label>
+          <label>Fecha
+            <input type="date" value={header.date} aria-invalid={!!check.header.date || undefined} onChange={(e) => setH("date", e.target.value)} />
+            {check.header.date && <span className="field-error">{check.header.date}</span>}
+          </label>
+          <label>Bodega origen
+            <select value={header.warehouse_id} aria-invalid={(tried && !!check.header.warehouse_id) || undefined}
+              onChange={(e) => {
+                const w = p.warehouses.find((x) => x.id === e.target.value);
+                setH("warehouse_id", e.target.value);
+                if (w?.farm_id && !header.farm_id) setH("farm_id", w.farm_id);
+              }}>
+              <option value="">Elegir…</option>
+              {p.warehouses.map((w) => <option key={w.id} value={w.id}>{w.label}</option>)}
+            </select>
+            {tried && check.header.warehouse_id && <span className="field-error">{check.header.warehouse_id}</span>}
+          </label>
+          <label>Centro de costo
+            <select value={header.farm_id} onChange={(e) => setH("farm_id", e.target.value)}>
+              <option value="">Según la piscina de cada línea</option>
+              {p.farms.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+            </select>
+          </label>
+          <label>Área o departamento<input value={header.area} placeholder="Ej. Producción" onChange={(e) => setH("area", e.target.value)} /></label>
+          <label>Tipo de consumo
+            <select value={header.consumption_type} onChange={(e) => setH("consumption_type", e.target.value as IssueHeader["consumption_type"])}>
+              {CONSUMPTION_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </label>
+          <label>Referencia u OT<input value={header.reference} placeholder="Opcional" onChange={(e) => setH("reference", e.target.value)} /></label>
+          <label className="issue-notes">Observaciones<input value={header.notes} placeholder="Opcional" onChange={(e) => setH("notes", e.target.value)} /></label>
+        </fieldset>
+
+        {canEdit && (
+          <div className="scan-box">
+            <label className="scan-label" htmlFor="scan">Escanear o buscar producto <span className="help">código, código de barras o nombre · Enter agrega</span></label>
+            <div className="scan-row">
+              <input
+                id="scan" ref={scanRef} value={scan} autoComplete="off" spellCheck={false} enterKeyHint="enter"
+                placeholder={items ? `${items.length} productos en la bodega` : header.warehouse_id ? "Cargando stock del ERP…" : "Elige la bodega primero"}
+                role="combobox" aria-expanded={suggestions.length > 0} aria-controls="scan-list" aria-autocomplete="list"
+                aria-activedescendant={suggestions[hi] ? `opt-${suggestions[hi].code}` : undefined}
+                onChange={(e) => { setScan(e.target.value); setHi(0); }} onKeyDown={onScanKey}
+              />
+              <button type="button" className="secondary" disabled={!header.warehouse_id || stockBusy} onClick={() => refreshStock(header.warehouse_id)}>
+                {stockBusy ? <><span className="spinner" aria-hidden="true" />Leyendo…</> : "Actualizar stock"}
+              </button>
+            </div>
+            {suggestions.length > 0 && (
+              <ul id="scan-list" role="listbox" className="scan-list">
+                {suggestions.map((s, i) => {
+                  const av = available(s);
+                  return (
+                    <li key={s.code} id={`opt-${s.code}`} role="option" aria-selected={i === hi} className={i === hi ? "is-active" : ""}
+                      onMouseDown={(e) => { e.preventDefault(); addItem(s); }}>
+                      <span className="scan-code">{s.code}</span>
+                      <span className="scan-name">{s.name}{s.category && <span className="cell-sub">{[s.line, s.category].filter(Boolean).join(" · ")}</span>}</span>
+                      <span className="scan-stock">{av == null ? "sin stock en ERP" : `${fmtN(av, 3)} ${s.unit === "saco" ? "sacos" : "kg"}`}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            <p className="scan-meta">
+              {stockMsg ? <span className="error">{stockMsg}</span>
+                : stockAt ? <>Stock del ERP leído {fmtDateTime(stockAt)}. «Disponible» resta lo confirmado aquí que el ERP aún no descontó.</>
+                : null}
+            </p>
+          </div>
+        )}
+
+        <div className="panel-head">
+          <h2>Detalle</h2><span className="count">{t.count}</span>
+          <datalist id="piscinas">{p.cycles.map((c) => <option key={c.id} value={c.label} />)}</datalist>
+        </div>
+        {lines.length === 0 ? (
+          <p className="panel-body muted">{canEdit ? "Escanea o busca un producto para agregar la primera línea." : "Sin líneas."}</p>
+        ) : (
+          <div className="bulk-scroll">
+            <table className="data bulk-table issue-table">
+              <thead>
+                <tr>
+                  <th>#</th><th>Producto</th><th>Piscina</th><th className="num">Cantidad</th><th className="num">kg</th>
+                  <th className="num">Costo unit. USD</th><th className="num">Subtotal USD</th><th className="num">Disponible</th>{canEdit && <th><span className="sr-only">Quitar</span></th>}
+                </tr>
+              </thead>
+              <tbody>
+                {lines.map((l, idx) => {
+                  const c = check.lines[l.key];
+                  const it = itemMap.get(l.item_code);
+                  const av = it ? available(it) : null;
+                  const left = av == null ? null : av - (usedByItem.get(l.item_code) ?? 0);
+                  const errs = (["item", "cycle", "qty", "kg", "cost"] as const).map((f) => showErr(l.key, f)).filter(Boolean) as string[];
+                  const dup = findDuplicate(lines.slice(0, idx), l.item_code, l.cycle_id);
+                  const kgCalc = lineKg({ ...l, kg: "" });
+                  const unitLabel = l.unit === "saco" ? `sacos de ${fmtN(l.kg_per_unit)} kg` : "kg";
+                  return (
+                    <tr key={l.key} className={errs.length ? "is-bad" : c?.warnings.length ? "is-warn" : ""}>
+                      <td data-l="#" className="num">{idx + 1}</td>
+                      <th scope="row">
+                        {l.item_name}
+                        <span className="row-note">{l.item_code} · {unitLabel}</span>
+                        {(errs.length > 0 || (c?.warnings.length ?? 0) > 0) && (
+                          <span className={`row-msg ${errs.length ? "error" : "warn"}`}>
+                            {[...errs, ...(c?.warnings ?? [])].join(" · ")}
+                            {dup && canEdit && (
+                              <button type="button" className="link-btn" onClick={() => {
+                                touch();
+                                setLines((ls) => ls.filter((x) => x.key !== l.key).map((x) => (x.key === dup.key ? mergeLines(x, l) : x)));
+                              }}>Sumar a la línea {lines.indexOf(dup) + 1}</button>
+                            )}
+                          </span>
+                        )}
+                      </th>
+                      <td data-l="Piscina">
+                        {canEdit ? (
+                          <input list="piscinas" className="issue-pond" data-line={l.key} data-f="cycle" aria-label={`Piscina de la línea ${idx + 1}`}
+                            value={cycleText[l.key] ?? ""} placeholder="Piscina" aria-invalid={!!showErr(l.key, "cycle") || undefined}
+                            onChange={(e) => setCycleFromText(l.key, e.target.value)} onKeyDown={(e) => onCellKey(e, l.key, "cycle")} />
+                        ) : (cycleById.get(l.cycle_id)?.label ?? "—")}
+                      </td>
+                      <td data-l="Cantidad" className="num">
+                        {canEdit ? (
+                          <input inputMode="decimal" data-line={l.key} data-f="qty" aria-label={`Cantidad de la línea ${idx + 1} en ${unitLabel}`}
+                            value={l.qty} aria-invalid={!!showErr(l.key, "qty") || undefined}
+                            onChange={(e) => setLine(l.key, { qty: e.target.value })} onKeyDown={(e) => onCellKey(e, l.key, "qty")} />
+                        ) : fmtN(num(l.qty) ?? 0, 3)}
+                      </td>
+                      <td data-l="kg" className="num">
+                        {canEdit ? (
+                          <input inputMode="decimal" data-line={l.key} data-f="kg" aria-label={`Kilos de la línea ${idx + 1}`}
+                            value={l.kg} placeholder={kgCalc != null ? fmtN(kgCalc) : ""} aria-invalid={!!showErr(l.key, "kg") || undefined}
+                            onChange={(e) => setLine(l.key, { kg: e.target.value })} onKeyDown={(e) => onCellKey(e, l.key, "kg")} />
+                        ) : fmtN(lineKg(l) ?? 0)}
+                      </td>
+                      <td data-l="Costo unit." className="num">
+                        {canEdit ? (
+                          <input inputMode="decimal" data-line={l.key} data-f="cost" aria-label={`Costo unitario de la línea ${idx + 1}`}
+                            value={l.unit_cost} aria-invalid={!!showErr(l.key, "cost") || undefined}
+                            onChange={(e) => setLine(l.key, { unit_cost: e.target.value })} onKeyDown={(e) => onCellKey(e, l.key, "cost")} />
+                        ) : fmtUsd(num(l.unit_cost) ?? 0)}
+                      </td>
+                      <td data-l="Subtotal" className="num calc">{fmtUsd(lineSubtotal(l))}</td>
+                      <td data-l="Disponible" className={`num calc${left != null && left < -0.0005 ? " error" : ""}`}>
+                        {canEdit ? (left == null ? "—" : fmtN(left, 3)) : ""}
+                      </td>
+                      {canEdit && (
+                        <td className="row-actions">
+                          <button type="button" className="icon-btn" aria-label={`Quitar la línea ${idx + 1}`} title="Quitar (Supr en un campo vacío)" onClick={() => removeLine(l.key)}>✕</button>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        <div className="bulk-foot issue-foot">
+          <span>
+            {t.count} línea{t.count === 1 ? "" : "s"} · <b>{fmtN(t.kg)} kg</b> · Total <b>USD {fmtUsd(t.usd)}</b>
+            {p.limitUsd != null && !p.isAdmin && <span className="muted"> · tu tope USD {fmtUsd(p.limitUsd)}</span>}
+          </span>
+          {canEdit ? (
+            <div className="issue-actions">
+              <button type="button" className="secondary btn-lg" disabled={!!busy} onClick={cancel}>Cancelar</button>
+              <button type="button" className="secondary btn-lg" disabled={!!busy} onClick={() => save("manual")}>
+                {busy === "guardar" ? <><span className="spinner" aria-hidden="true" />Guardando…</> : <>Guardar borrador <kbd>Ctrl+S</kbd></>}
+              </button>
+              <button type="button" className="secondary btn-lg" disabled={!!busy} onClick={saveAndNew}>Guardar y nuevo</button>
+              {id && <Link className="btn btn-ghost btn-lg" href={`/bodega/descargo/${id}/imprimir`} target="_blank">Imprimir o PDF</Link>}
+              <button type="button" className="btn-lg" disabled={!!busy || !items} onClick={confirm}>
+                {busy === "confirmar" ? <><span className="spinner" aria-hidden="true" />Confirmando…</> : <>Confirmar descargo <kbd>Ctrl+Enter</kbd></>}
+              </button>
+            </div>
+          ) : (
+            <div className="issue-actions">
+              {id && <Link className="btn btn-ghost" href={`/bodega/descargo/${id}/imprimir`} target="_blank">Imprimir o PDF</Link>}
+              <Link className="btn" href="/bodega/descargo/nuevo">Nuevo descargo</Link>
+            </div>
+          )}
+        </div>
+        {canEdit && check.warnings.length > 0 && (
+          <ul className="bulk-msgs" aria-live="polite">{check.warnings.map((w) => <li key={w} className="warn">{w}</li>)}</ul>
+        )}
+      </section>
+    </div>
+  );
+}

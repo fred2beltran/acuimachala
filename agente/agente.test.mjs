@@ -1,8 +1,10 @@
 // Pruebas del agente y de la llamada que hace la app (lib/conexiones-agente.ts), de punta a punta
 // por HTTP en este equipo. La conexión a PostgreSQL se simula.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createAgent, keyMatches, parseAllowList } from "./agente.mjs";
+import { createAgent, INVENTARIO_SQL, inventoryParams, keyMatches, parseAllowList } from "./agente.mjs";
 import { testViaAgent, describeAgentResponse } from "../lib/conexiones-agente";
+import { INVENTARIO_SQL as APP_SQL, readInventory } from "../lib/inventario-erp";
+import { encryptSecret } from "../lib/conexiones-cifrado";
 
 const CLAVE = "clave-del-agente-de-prueba-0123456789abcdef";
 const seen = [];
@@ -11,10 +13,15 @@ const fakeTest = async (t) => {
   if (t.password === "mala") return { ok: false, code: "28P01", message: "password authentication failed" };
   return { ok: true, version: "16.4" };
 };
+const invSeen = [];
+const fakeInventory = async (t, values) => {
+  invSeen.push({ t, values });
+  return { ok: true, items: [{ codigo: "BAL35", producto: "Balanceado 35%", linea: "ALIMENTO", grupo: null, categoria: null, marca: null, bodega: values[2], stock_actual: 80 }] };
+};
 let server, url;
 
 beforeAll(async () => {
-  server = createAgent({ clave: CLAVE, permitir: parseAllowList("10.100.46.32:54320"), test: fakeTest });
+  server = createAgent({ clave: CLAVE, permitir: parseAllowList("10.100.46.32:54320"), test: fakeTest, inventory: fakeInventory });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   url = `http://127.0.0.1:${server.address().port}`;
 });
@@ -65,5 +72,41 @@ describe("respuestas de Cloudflare", () => {
     expect(describeAgentResponse(403, null, "x").message).toMatch(/Cloudflare Access/);
     expect(describeAgentResponse(530, null, "x").message).toMatch(/túnel no responde/);
     expect(describeAgentResponse(502, null, "x").message).toMatch(/túnel no responde/);
+  });
+});
+
+describe("inventario", () => {
+  it("la consulta del agente y la de la app son la misma", () => {
+    expect(INVENTARIO_SQL).toBe(APP_SQL);
+    expect(INVENTARIO_SQL).toMatch(/\$1 AND p\.prod_cod_sucu = \$2 AND pb\.prbo_cod_bode = \$3/);
+  });
+
+  it("valida los parámetros y escapa los comodines del texto", () => {
+    expect(inventoryParams({ empresa: "1", sucursal: "1", bodega: "1" })).toEqual({ values: ["1", "1", "1", null, null] });
+    expect(inventoryParams({ empresa: "1; drop table x", sucursal: "1", bodega: "1" })).toMatch(/códigos cortos/);
+    expect(inventoryParams({ empresa: "1", sucursal: "1", bodega: "1", codigos: "BAL" })).toMatch(/códigos/);
+    expect(inventoryParams({ empresa: "1", sucursal: "1", bodega: "1", buscar: "35%_x" }).values[4]).toBe(String.raw`35\%\_x`);
+  });
+
+  it("la app lee el inventario por el agente (sin mandar SQL)", async () => {
+    const secret = "x".repeat(40);
+    process.env.CONEXIONES_CLAVE = secret;
+    const conn = {
+      erp_company: "1", erp_branch: "1", confirm_limit_usd: null, mode: "agente", host: "10.100.46.32", port: 54320, database_name: "minesadco",
+      username: "sisconti", password_enc: encryptSecret("buena", secret), ssl_mode: "disable", agent_url: url, agent_key_enc: encryptSecret(CLAVE, secret),
+      cf_access_client_id: null, cf_access_secret_enc: null,
+    };
+    const r = await readInventory(conn, { empresa: "1", sucursal: "1", bodega: "3", codigos: ["BAL35"] });
+    expect(r).toEqual({ ok: true, items: [expect.objectContaining({ codigo: "BAL35", stock_actual: 80, bodega: "3" })] });
+    expect(invSeen.at(-1).values).toEqual(["1", "1", "3", ["BAL35"], null]);
+    expect(invSeen.at(-1).t).toMatchObject({ host: "10.100.46.32", port: 54320, password: "buena" });
+  });
+
+  it("no consulta servidores fuera de PERMITIR", async () => {
+    const r = await fetch(`${url}/v1/inventario`, {
+      method: "POST", headers: { authorization: `Bearer ${CLAVE}`, "content-type": "application/json" },
+      body: JSON.stringify({ host: "10.0.0.9", port: 5432, database: "x", user: "y", empresa: "1", sucursal: "1", bodega: "1" }),
+    });
+    expect(r.status).toBe(403);
   });
 });

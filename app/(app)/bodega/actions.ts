@@ -1,0 +1,78 @@
+"use server";
+// Descargo de alimento: borrador, confirmar (con stock del ERP leído en ese momento), anular,
+// contabilizar y consultar stock. Las reglas finales las aplica la base (migración 0018).
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { requireCompany } from "@/lib/data";
+import { toPayload, type IssueHeader, type IssueLine, type StockItem } from "@/lib/bodega";
+import { loadWarehouseStock } from "@/lib/inventario-erp";
+
+export type SaveResult = { ok: true; id: string; doc_number: number; saved_at: string } | { ok: false; message: string };
+export type ConfirmResult = { ok: true; id: string; doc_number: number; lines: number } | { ok: false; message: string; id?: string; doc_number?: number; items?: StockItem[] };
+export type StockResult = { ok: true; items: StockItem[]; at: string } | { ok: false; message: string };
+
+const dbMessage = (e: { code?: string; message: string }) =>
+  e.code === "PGRST202" || e.code === "42883" || e.code === "42P01" ? "Falta ejecutar la migración 0018_descargo_alimento.sql en Supabase" : e.message;
+
+async function save(id: string | null, header: IssueHeader, lines: IssueLine[]): Promise<SaveResult> {
+  const { supabase, membership } = await requireCompany();
+  const { data, error } = await supabase.rpc("save_feed_issue", { p: toPayload(id, membership.company_id, header, lines) });
+  if (error) return { ok: false, message: dbMessage(error) };
+  const d = data as { id: string; doc_number: number; saved_at: string };
+  return { ok: true, id: d.id, doc_number: d.doc_number, saved_at: d.saved_at };
+}
+
+/** Guardar borrador (Ctrl+S y autoguardado): no toca el stock. */
+export async function saveIssueAction(id: string | null, header: IssueHeader, lines: IssueLine[]): Promise<SaveResult> {
+  return save(id, header, lines);
+}
+
+/** Stock de la bodega (ERP − comprometido), con lo ajustado en la app. */
+export async function stockAction(warehouseId: string): Promise<StockResult> {
+  const { supabase, membership } = await requireCompany();
+  if (!warehouseId) return { ok: false, message: "Elige la bodega" };
+  const r = await loadWarehouseStock(supabase, membership.company_id, warehouseId);
+  return r.ok ? { ok: true, items: r.items, at: new Date().toISOString() } : { ok: false, message: r.message };
+}
+
+/**
+ * Confirmar (Ctrl+Enter): guarda, lee el stock del ERP de esos productos y confirma en una transacción.
+ * TODO(aprobado): sin aprobación de varios niveles; lo que pasa el tope de campo lo confirma la administración.
+ * TODO(erp): el egreso se registra en el ERP aparte y se anota al contabilizar; generarlo desde aquí cuando
+ * se defina la interfaz de escritura del ERP.
+ */
+export async function confirmIssueAction(id: string | null, header: IssueHeader, lines: IssueLine[]): Promise<ConfirmResult> {
+  const saved = await save(id, header, lines);
+  if (!saved.ok) return saved;
+  const { supabase, membership } = await requireCompany();
+  const codes = [...new Set(lines.filter((l) => l.item_code).map((l) => l.item_code))];
+  const stock = await loadWarehouseStock(supabase, membership.company_id, header.warehouse_id, codes);
+  if (!stock.ok) return { ok: false, message: `Se guardó como borrador, pero no se pudo leer el stock del ERP: ${stock.message}`, id: saved.id, doc_number: saved.doc_number };
+  const snapshot = Object.fromEntries(stock.items.filter((i) => i.erpStock != null).map((i) => [i.code, i.erpStock]));
+  const { data, error } = await supabase.rpc("confirm_feed_issue", { p_id: saved.id, p_stock: snapshot });
+  revalidatePath("/bodega");
+  if (error) return { ok: false, message: dbMessage(error), id: saved.id, doc_number: saved.doc_number, items: stock.items };
+  const d = data as { id: string; doc_number: number; lines: number };
+  revalidatePath("/registrar");
+  return { ok: true, ...d };
+}
+
+const back = (id: string, kind: "ok" | "error", msg: string): never => redirect(`/bodega/descargo/${id}?${kind}=${encodeURIComponent(msg)}`);
+
+export async function voidIssueAction(f: FormData) {
+  const { supabase } = await requireCompany();
+  const id = String(f.get("id") ?? "");
+  const { error } = await supabase.rpc("void_feed_issue", { p_id: id, p_reason: String(f.get("reason") ?? "") });
+  if (error) back(id, "error", dbMessage(error));
+  revalidatePath("/bodega");
+  back(id, "ok", "Descargo anulado");
+}
+
+export async function postIssueAction(f: FormData) {
+  const { supabase } = await requireCompany();
+  const id = String(f.get("id") ?? "");
+  const { error } = await supabase.rpc("post_feed_issue", { p_id: id, p_erp_doc: String(f.get("erp_doc") ?? "") });
+  if (error) back(id, "error", dbMessage(error));
+  revalidatePath("/bodega");
+  back(id, "ok", "Descargo contabilizado");
+}

@@ -1,0 +1,77 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { requireCompany } from "@/lib/data";
+import { CONSUMPTION_TYPES, issueLabel, STATUS_LABEL, type IssueStatus } from "@/lib/bodega";
+import { fmtDate, fmtDateTime } from "@/lib/format";
+import { APP_NAME } from "@/lib/brand";
+import { PrintButton } from "@/components/PrintButton";
+
+export const metadata: Metadata = { title: "Imprimir descargo" };
+export const dynamic = "force-dynamic";
+
+const n = (v: unknown, d = 2) => (v == null ? "" : Number(v).toLocaleString("es-EC", { minimumFractionDigits: d, maximumFractionDigits: d }));
+const q = (v: unknown) => (v == null ? "" : Number(v).toLocaleString("es-EC", { maximumFractionDigits: 3 }));
+
+/** Comprobante del descargo para imprimir o guardar en PDF (desde el navegador). */
+export default async function ImprimirDescargo({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
+  const { supabase: db, membership } = await requireCompany();
+  const cid = membership.company_id;
+  const [issueRes, linesRes, members] = await Promise.all([
+    db.from("feed_issues").select("*, warehouses(name, erp_code), farms(code, name)").eq("id", id).eq("company_id", cid).maybeSingle(),
+    db.from("feed_issue_lines").select("*, cycles(ponds(name))").eq("issue_id", id).order("line_no"),
+    db.rpc("company_members", { cid }),
+  ]);
+  const i = issueRes.data as Record<string, any> | null;
+  if (!i) notFound();
+  const lines = (linesRes.data ?? []) as Record<string, any>[];
+  const who = new Map(((members.data ?? []) as { user_id: string; email: string }[]).map((m) => [m.user_id, m.email]));
+  const type = CONSUMPTION_TYPES.find(([v]) => v === i.consumption_type)?.[1] ?? i.consumption_type;
+  const kg = lines.reduce((s, l) => s + Number(l.kg ?? 0), 0);
+
+  return (
+    <article className="report issue-print">
+      <div className="no-print report-actions">
+        <Link href={`/bodega/descargo/${id}`}>← Volver al descargo</Link>
+        <PrintButton />
+      </div>
+      <header>
+        <p className="muted">{APP_NAME} · {membership.companies.name} · impreso el {fmtDateTime(new Date().toISOString())}</p>
+        <h1>Descargo de alimento {issueLabel(i.doc_number)} <span className="muted">· {STATUS_LABEL[i.status as IssueStatus]}</span></h1>
+      </header>
+      <dl className="issue-facts">
+        <dt>Fecha</dt><dd>{fmtDate(i.date)}</dd>
+        <dt>Bodega</dt><dd>{i.warehouses ? `${i.warehouses.name} (${i.warehouses.erp_code})` : "—"}</dd>
+        <dt>Centro de costo</dt><dd>{i.farms ? `${i.farms.code} · ${i.farms.name}` : "Piscina de cada línea"}</dd>
+        <dt>Área</dt><dd>{i.area ?? "—"}</dd>
+        <dt>Tipo de consumo</dt><dd>{type}</dd>
+        <dt>Referencia u OT</dt><dd>{i.reference ?? "—"}</dd>
+        <dt>Solicitante</dt><dd>{who.get(i.requested_by) ?? "—"}</dd>
+        {i.confirmed_at && <><dt>Confirmado</dt><dd>{fmtDateTime(i.confirmed_at)} · {who.get(i.confirmed_by) ?? "—"}</dd></>}
+        {i.erp_doc && <><dt>Egreso ERP</dt><dd>{i.erp_doc}</dd></>}
+        {i.void_reason && <><dt>Anulado</dt><dd>{i.void_reason}</dd></>}
+        {i.notes && <><dt>Observaciones</dt><dd>{i.notes}</dd></>}
+      </dl>
+      <section className="report-table">
+        <table className="data">
+          <thead><tr><th>#</th><th>Código</th><th>Producto</th><th>Piscina</th><th className="num">Cantidad</th><th>UM</th><th className="num">kg</th><th className="num">Costo unit.</th><th className="num">Subtotal USD</th></tr></thead>
+          <tbody>
+            {lines.map((l) => (
+              <tr key={l.id}>
+                <td>{l.line_no}</td><td>{l.item_code}</td><td>{l.item_name}</td><td>{l.cycles?.ponds?.name ?? "—"}</td>
+                <td className="num">{q(l.qty)}</td><td>{l.unit}</td><td className="num">{q(l.kg)}</td><td className="num">{n(l.unit_cost, 4)}</td><td className="num">{n(l.subtotal)}</td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot><tr><th colSpan={6}>Total</th><th className="num">{q(kg)}</th><th /><th className="num">{n(i.total)}</th></tr></tfoot>
+        </table>
+      </section>
+      <div className="issue-signs">
+        <p>Entregado por (bodega)</p>
+        <p>Recibido por</p>
+      </div>
+    </article>
+  );
+}

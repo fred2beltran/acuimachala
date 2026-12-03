@@ -6,7 +6,7 @@ import { accionHref, parseAccion, type Accion } from "@/lib/acciones";
 import { load, QUEUE_EVENT, QUEUE_KEY } from "@/lib/offline-queue";
 import { BrandLogo } from "./BrandLogo";
 import {
-  IconAdmin, IconCosts, IconFeed, IconHarvest, IconHistory, IconHome, IconMoney, IconMore, IconPlus, IconPonds, IconSample, IconSeed, IconSettings, IconTeam, IconWater,
+  IconAdmin, IconCosts, IconFeed, IconHarvest, IconHistory, IconHome, IconMoney, IconMore, IconPlus, IconPonds, IconSample, IconSeed, IconSettings, IconTeam, IconWarehouse, IconWater,
 } from "./icons";
 import { ThemeToggle } from "./ThemeToggle";
 
@@ -50,6 +50,7 @@ export function AppNav({ company, isAdmin, isOwner, signOut, pendingByAction }: 
     { key: "alimento", href: accionHref("alimento"), label: "Alimento", icon: <IconFeed />, count: pend("alimento"), prefetch: false },
     { key: "muestreos", href: accionHref("muestreos"), label: "Muestreos", icon: <IconSample />, count: pend("muestreos"), prefetch: false },
     { key: "agua", href: accionHref("agua"), label: "Agua", icon: <IconWater />, count: pend("agua"), prefetch: false },
+    { key: "bodega", href: "/bodega", label: "Descargo de bodega", icon: <IconWarehouse /> },
     ...(isAdmin ? [
       { key: "cosechas", href: accionHref("cosechas"), label: "Cosechas", icon: <IconHarvest />, prefetch: false },
       { key: "siembras", href: "/piscinas?nuevo=siembra", label: "Siembras", icon: <IconSeed /> },

@@ -18,7 +18,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 
-export const VERSION = "1.0.0";
+export const VERSION = "1.1.0";
 
 // Lee .env sin dependencias (las variables ya definidas tienen prioridad).
 const envFile = join(dirname(fileURLToPath(import.meta.url)), ".env");
@@ -77,13 +77,69 @@ async function probar(t) {
   }
 }
 
+// Inventario del ERP (Sisconti/SAE): consulta FIJA y de solo lectura. La app manda solo los
+// parámetros (empresa, sucursal, bodega y, si hace falta, códigos o un texto a buscar); nunca SQL.
+// La misma consulta está en lib/inventario-erp.ts (modo directo); una prueba revisa que sean iguales.
+export const INVENTARIO_SQL = `
+SELECT p.prod_cod_prod::text AS codigo, p.prod_nom_prod AS producto, l.linp_des_linp AS linea,
+       g.grpr_des_grpr AS grupo, c.cate_nom_cate AS categoria, m.marc_des_marc AS marca,
+       pb.prbo_cod_bode::text AS bodega, pb.prbo_dis_prod AS stock_actual
+  FROM saeprod p
+  LEFT JOIN saelinp l ON l.linp_cod_linp = p.prod_cod_linp AND l.linp_cod_empr = p.prod_cod_empr
+  LEFT JOIN saegrpr g ON g.grpr_cod_grpr = p.prod_cod_grpr AND g.grpr_cod_empr = p.prod_cod_empr
+  LEFT JOIN saecate c ON c.cate_cod_cate = p.prod_cod_cate AND c.cate_cod_empr = p.prod_cod_empr
+  LEFT JOIN saemarc m ON m.marc_cod_marc = p.prod_cod_marc AND m.marc_cod_empr = p.prod_cod_empr
+  LEFT JOIN saeprbo pb ON pb.prbo_cod_prod = p.prod_cod_prod AND pb.prbo_cod_empr = p.prod_cod_empr
+                      AND pb.prbo_cod_sucu = p.prod_cod_sucu AND pb.prbo_est_prod = '1'
+ WHERE p.prod_cod_empr = $1 AND p.prod_cod_sucu = $2 AND pb.prbo_cod_bode = $3
+   AND ($4::text[] IS NULL OR p.prod_cod_prod::text = ANY($4::text[]))
+   AND ($5::text IS NULL OR p.prod_cod_prod::text ILIKE $5 || '%' OR p.prod_nom_prod ILIKE '%' || $5 || '%')
+ ORDER BY p.prod_nom_prod
+ LIMIT 3000`;
+
+/** Valida y normaliza los parámetros del inventario. Devuelve un texto de error o los parámetros. */
+export function inventoryParams(b) {
+  const code = (v) => String(v ?? "").trim();
+  const empresa = code(b.empresa), sucursal = code(b.sucursal), bodega = code(b.bodega);
+  const ok = (v) => /^[A-Za-z0-9._-]{1,20}$/.test(v);
+  if (!ok(empresa) || !ok(sucursal) || !ok(bodega)) return "Empresa, sucursal y bodega deben ser códigos cortos";
+  let codigos = null;
+  if (b.codigos != null) {
+    if (!Array.isArray(b.codigos) || b.codigos.length > 500) return "Lista de códigos inválida (hasta 500)";
+    codigos = b.codigos.map(code).filter(Boolean).slice(0, 500);
+  }
+  let buscar = b.buscar == null ? null : code(b.buscar).slice(0, 60);
+  // El texto va como parámetro; se escapan los comodines de ILIKE.
+  if (buscar) buscar = buscar.replace(/[\\%_]/g, (c) => "\\" + c); else buscar = null;
+  return { values: [empresa, sucursal, bodega, codigos, buscar] };
+}
+
+async function inventario(t, values) {
+  const client = new pg.Client({
+    host: t.host, port: t.port, database: t.database, user: t.user, password: t.password, ssl: sslOption(t.ssl_mode),
+    connectionTimeoutMillis: 8000, query_timeout: 15000, statement_timeout: 15000, application_name: "acuimachala-agente",
+  });
+  client.on("error", () => {});
+  try {
+    await client.connect();
+    await client.query("BEGIN READ ONLY");
+    const r = await client.query(INVENTARIO_SQL, values);
+    await client.query("COMMIT");
+    return { ok: true, items: r.rows.map((x) => ({ ...x, stock_actual: x.stock_actual == null ? null : Number(x.stock_actual) })) };
+  } catch (e) {
+    return { ok: false, code: e?.code ?? "", message: String(e?.message ?? e).slice(0, 300) };
+  } finally {
+    await client.end().catch(() => {});
+  }
+}
+
 function send(res, status, body) {
   const text = JSON.stringify(body);
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
   res.end(text);
 }
 
-async function readBody(req, limit = 16 * 1024) {
+async function readBody(req, limit = 64 * 1024) {
   let size = 0;
   const chunks = [];
   for await (const c of req) {
@@ -98,7 +154,18 @@ async function readBody(req, limit = 16 * 1024) {
   }
 }
 
-export function createAgent({ clave = CLAVE, permitir = PERMITIR, test = probar } = {}) {
+/** Datos de conexión comunes a /v1/probar y /v1/inventario. Devuelve [error, destino]. */
+function target(b, permitir) {
+  const host = String(b.host ?? "").trim().toLowerCase();
+  const port = Number(b.port);
+  if (!host || !Number.isInteger(port) || port < 1 || port > 65535 || !b.database || !b.user)
+    return [[400, { ok: false, error: "datos", message: "Faltan datos de la conexión" }]];
+  if (!permitir.has(`${host}:${port}`))
+    return [[403, { ok: false, error: "no-permitido", message: `El agente no tiene permitido conectar a ${host}:${port}. Agrégalo en PERMITIR` }]];
+  return [null, { host, port, database: String(b.database), user: String(b.user), password: String(b.password ?? ""), ssl_mode: String(b.ssl_mode ?? "disable") }];
+}
+
+export function createAgent({ clave = CLAVE, permitir = PERMITIR, test = probar, inventory = inventario } = {}) {
   return createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://agente");
     try {
@@ -106,14 +173,17 @@ export function createAgent({ clave = CLAVE, permitir = PERMITIR, test = probar 
       if (!keyMatches(req.headers.authorization, clave)) return send(res, 401, { ok: false, error: "clave", message: "Clave del agente incorrecta" });
       if (req.method === "POST" && url.pathname === "/v1/probar") {
         const b = await readBody(req);
-        const host = String(b.host ?? "").trim().toLowerCase();
-        const port = Number(b.port);
-        if (!host || !Number.isInteger(port) || port < 1 || port > 65535 || !b.database || !b.user)
-          return send(res, 400, { ok: false, error: "datos", message: "Faltan datos de la conexión" });
-        if (!permitir.has(`${host}:${port}`))
-          return send(res, 403, { ok: false, error: "no-permitido", message: `El agente no tiene permitido conectar a ${host}:${port}. Agrégalo en PERMITIR` });
-        const r = await test({ host, port, database: String(b.database), user: String(b.user), password: String(b.password ?? ""), ssl_mode: String(b.ssl_mode ?? "disable") });
-        return send(res, 200, r);
+        const [err, t] = target(b, permitir);
+        if (err) return send(res, ...err);
+        return send(res, 200, await test(t));
+      }
+      if (req.method === "POST" && url.pathname === "/v1/inventario") {
+        const b = await readBody(req);
+        const [err, t] = target(b, permitir);
+        if (err) return send(res, ...err);
+        const p = inventoryParams(b);
+        if (typeof p === "string") return send(res, 400, { ok: false, error: "datos", message: p });
+        return send(res, 200, await inventory(t, p.values));
       }
       return send(res, 404, { ok: false, error: "ruta", message: "Ruta desconocida" });
     } catch (e) {
