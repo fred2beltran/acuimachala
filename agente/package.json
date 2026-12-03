@@ -1,0 +1,11 @@
+{
+  "name": "acuimachala-agente",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Agente de conexiones de Acuimachala: puente HTTPS entre la app y el PostgreSQL de la red interna",
+  "type": "module",
+  "main": "agente.mjs",
+  "engines": { "node": ">=20" },
+  "scripts": { "start": "node agente.mjs" },
+  "dependencies": { "pg": "8.23.1" }
+}

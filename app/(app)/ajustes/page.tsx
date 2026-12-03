@@ -67,13 +67,17 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   // Sin la migración 0014 no hay tabla: se avisa en el panel.
   const refRes = await supabase.from("growth_reference").select("day, weight_g").eq("company_id", membership.company_id).order("day");
   const refPoints: GrowthPoint[] = (refRes.data ?? []).map((x: any) => ({ d: Number(x.day), w: Number(x.weight_g) }));
-  // Conexiones: nunca se lee la contraseña cifrada para pintar la pantalla.
-  const connRes = await supabase
-    .from("db_connections")
-    .select("id, name, host, port, database_name, username, ssl_mode, last_test_at, last_test_ok, last_test_message")
-    .eq("company_id", membership.company_id)
-    .order("name");
-  const conns = (connRes.data ?? []) as (ConnectionView & { last_test_at: string | null; last_test_ok: boolean | null; last_test_message: string | null })[];
+  // Conexiones: la contraseña cifrada no se lee; de la clave del agente y del secreto de
+  // Cloudflare solo se pasa al formulario si existen (sí/no), nunca su valor.
+  const BASE_COLS = "id, name, host, port, database_name, username, ssl_mode, last_test_at, last_test_ok, last_test_message";
+  const connQuery = (cols: string) => supabase.from("db_connections").select(cols).eq("company_id", membership.company_id).order("name");
+  let connRes = await connQuery(BASE_COLS + ", mode, agent_url, agent_key_enc, cf_access_client_id, cf_access_secret_enc");
+  const agentCols = connRes.error?.code !== "42703";
+  if (!agentCols) connRes = await connQuery(BASE_COLS);
+  type ConnRow = ConnectionView & { last_test_at: string | null; last_test_ok: boolean | null; last_test_message: string | null };
+  const conns: ConnRow[] = ((connRes.data ?? []) as any[]).map(({ agent_key_enc, cf_access_secret_enc, ...x }) => ({
+    ...x, mode: x.mode ?? "directa", has_agent_key: !!agent_key_enc, has_cf_secret: !!cf_access_secret_enc,
+  }));
   const hasCipherKey = (process.env.CONEXIONES_CLAVE ?? "").trim().length >= 32;
   const editing = conexion === "nueva" ? null : conns.find((x) => x.id === conexion);
   const okMsg = ok === "curva" ? "Curva de referencia guardada" : ok === "curva-borrada" ? "Curva borrada: el tablero vuelve a usar la mejor corrida anterior" : ok === "1" ? "Cambios guardados" : ok;
@@ -168,7 +172,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                   <tbody>
                     {conns.map((x) => (
                       <tr key={x.id}>
-                        <th scope="row">{x.name}<span className="cell-sub">{x.host}:{x.port} · {x.database_name}{x.ssl_mode !== "disable" ? " · SSL" : ""}</span></th>
+                        <th scope="row">{x.name}<span className="cell-sub">{x.host}:{x.port} · {x.database_name}{x.ssl_mode !== "disable" ? " · SSL" : ""}</span>
+                          {x.mode === "agente" && x.agent_url && <span className="cell-sub">Por agente · {x.agent_url.replace(/^https?:\/\//, "")}</span>}</th>
                         <td className="hide-sm">{x.username}</td>
                         <td className="cell-wrap">
                           {x.last_test_at == null ? <span className="status neutral">Sin probar</span>
@@ -195,9 +200,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
                 </table>
               </div>
             )}
-            {conns.some((x) => isPrivateHost(x.host)) && (
+            {conns.some((x) => x.mode !== "agente" && isPrivateHost(x.host)) && (
               <p className="panel-note panel-note-end">
-                Las IP de red interna (10.x, 172.16–31.x, 192.168.x) solo se alcanzan desde un equipo de esa red. La app publicada en internet necesita una IP pública, una VPN o un túnel hacia el servidor.
+                Las IP de red interna (10.x, 172.16–31.x, 192.168.x) solo se alcanzan desde un equipo de esa red. Para usarlas desde la app publicada, elige el tipo «Por agente (túnel)» e instala el agente en tu red (carpeta <code>agente/</code> del repositorio).
               </p>
             )}
             <div className="panel-actions">
@@ -209,7 +214,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
 
       {!connRes.error && (conexion === "nueva" || editing) && (
         <Drawer title={editing ? `Editar ${editing.name}` : "Nueva conexión"} closeHref="/ajustes#conexiones">
-          <ConnectionForm key={editing?.id ?? "nueva"} initial={editing ?? undefined} />
+          <ConnectionForm key={editing?.id ?? "nueva"} initial={editing ?? undefined} agentCols={agentCols} />
         </Drawer>
       )}
     </>
