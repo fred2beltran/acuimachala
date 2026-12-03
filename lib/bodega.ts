@@ -169,6 +169,8 @@ export type CheckOptions = {
   closedPeriods?: string[];
   /** Corridas abiertas (id). */
   openCycles?: Set<string>;
+  /** Camaronera de cada corrida (id → farm_id), para revisar que la piscina sea de la camaronera elegida. */
+  cycleFarm?: Map<string, string | null>;
 };
 
 const addDay = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -205,6 +207,7 @@ export function checkIssue(h: IssueHeader, lines: IssueLine[], items: Map<string
     const cost = num(l.unit_cost);
     if (!l.cycle_id) c.field.cycle = "Elige la piscina";
     else if (o.openCycles && !o.openCycles.has(l.cycle_id)) c.field.cycle = "La corrida ya está cerrada";
+    else if (h.farm_id && o.cycleFarm && o.cycleFarm.get(l.cycle_id) !== h.farm_id) c.field.cycle = "La piscina no es de la camaronera elegida";
     if (q == null) c.field.qty = "Escribe la cantidad";
     else if (q <= 0) c.field.qty = "La cantidad debe ser mayor que 0";
     if (l.unit !== "kg" && (kg == null || kg <= 0)) c.field.kg = `Escribe los kg de ${l.unit_name}`;

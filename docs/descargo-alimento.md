@@ -24,6 +24,8 @@ Los **productos no se crean ni se editan en la app**: código, nombre, código d
 - El alimento que viene de un descargo no se edita suelto en el historial: se corrige anulando el descargo.
 - **Auditoría**: crear, editar, confirmar (con el stock del ERP usado), contabilizar y anular quedan en `record_history`; la administración la ve al pie de cada descargo.
 
+- **Camaronera y centro de costo**: se sigue la estructura de Costos: empresa (1) › camaronera (1.12) › piscina (1.12.001) › corrida (1.12.001.2601) › etapa (1.12.001.2601.30). Al elegir la camaronera, la piscina solo ofrece sus piscinas con corrida activa, y cada línea muestra el centro de costo donde cae el alimento: la etapa 30 Engorde de esa corrida.
+
 Estados: **Borrador → Confirmado → Contabilizado**, o **Anulado** con motivo.
 
 ## Atajos de teclado

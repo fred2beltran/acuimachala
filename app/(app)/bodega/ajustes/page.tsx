@@ -72,7 +72,7 @@ export default async function BodegaAjustesPage({ searchParams }: { searchParams
 
       <section className="panel" id="bodegas">
         <div className="panel-head"><h2>Bodegas</h2><span className="count">{warehouses.length}</span></div>
-        <p className="panel-note">El código es el de la bodega en el ERP (prbo_cod_bode). La camaronera se propone como centro de costo del descargo.</p>
+        <p className="panel-note">El código es el de la bodega en el ERP (prbo_cod_bode). La camaronera de la bodega se propone en el descargo; el costo de cada línea va a la etapa Engorde de la corrida de su piscina.</p>
         <div className="table-wrap">
           <table className="data">
             <thead><tr><th>Código ERP</th><th>Nombre</th><th>Camaronera</th><th>Activa</th><th><span className="sr-only">Guardar</span></th></tr></thead>

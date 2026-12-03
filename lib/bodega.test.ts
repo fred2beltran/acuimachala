@@ -129,3 +129,12 @@ describe("datos al servidor", () => {
     expect(unitFromErp("SACO")).toEqual({ unit: "saco", unitName: "SACO" });
   });
 });
+
+describe("camaronera", () => {
+  it("la piscina debe ser de la camaronera elegida", () => {
+    const cycleFarm = new Map([["c1", "f12"], ["c2", "f22"]]);
+    expect(checkIssue({ ...H, farm_id: "f12" }, [line()], map, { ...OPTS, cycleFarm }).blocking).toEqual([]);
+    expect(checkIssue({ ...H, farm_id: "f22" }, [line()], map, { ...OPTS, cycleFarm }).blocking[0]).toMatch(/no es de la camaronera elegida/);
+    expect(checkIssue(H, [line()], map, { ...OPTS, cycleFarm }).blocking).toEqual([]);
+  });
+});
