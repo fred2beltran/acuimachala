@@ -27,7 +27,7 @@ export default async function DescargoPage({ params, searchParams }: { params: P
   const isNew = id === "nuevo";
   if (!isNew && !/^[0-9a-f-]{36}$/i.test(id)) notFound();
 
-  const [whRes, farmsRes, cyclesRes, membersRes, periodsRes, issueRes, linesRes, histRes] = await Promise.all([
+  const [whRes, farmsRes, cyclesRes, membersRes, periodsRes, issueRes, linesRes, histRes, centersRes] = await Promise.all([
     db.from("warehouses").select("id, name, erp_code, farm_id, active").eq("company_id", cid).order("name"),
     db.from("farms").select("id, code, name").eq("company_id", cid).order("code"),
     db.from("cycles").select("id, closed_at, ponds(name, farm_id)").eq("company_id", cid),
@@ -36,6 +36,8 @@ export default async function DescargoPage({ params, searchParams }: { params: P
     isNew ? Promise.resolve({ data: null, error: null }) : db.from("feed_issues").select("*").eq("id", id).eq("company_id", cid).maybeSingle(),
     isNew ? Promise.resolve({ data: [], error: null }) : db.from("feed_issue_lines").select("*").eq("issue_id", id).order("line_no"),
     isNew || !isAdmin ? Promise.resolve({ data: [], error: null }) : db.from("record_history").select("id, action, changed_by, changed_at, new_data").eq("record_id", id).order("changed_at", { ascending: false }).limit(100),
+    // Corrida (cycle_id) y su etapa 30 Engorde, que es el centro de costo del alimento.
+    db.from("cost_centers").select("id, parent_id, code, path, name, kind, cycle_id").eq("company_id", cid),
   ]);
 
   if (whRes.error?.code === "42P01") {
@@ -50,10 +52,20 @@ export default async function DescargoPage({ params, searchParams }: { params: P
     .filter((w) => w.active || w.id === issue?.warehouse_id)
     .map((w) => ({ id: w.id, label: `${w.name} (${w.erp_code})`, farm_id: w.farm_id }));
   const allCycles = (cyclesRes.data ?? []) as unknown as { id: string; closed_at: string | null; ponds: { name: string; farm_id: string | null } | null }[];
+  type Center = { id: string; parent_id: string | null; code: string; path: string; name: string; kind: string; cycle_id: string | null };
+  const centers = (centersRes.data ?? []) as Center[];
+  const corridaOf = new Map(centers.filter((c) => c.cycle_id).map((c) => [c.cycle_id!, c]));
+  const stageOf = new Map(centers.filter((c) => c.kind === "etapa" && c.code === "30" && c.parent_id).map((c) => [c.parent_id!, c]));
   const toOption = (c: (typeof allCycles)[number]): CycleOption => {
     const pond = c.ponds?.name ?? "?";
     const farm = c.ponds?.farm_id ? farmLabel.get(c.ponds.farm_id) : undefined;
-    return { id: c.id, pond, farm_id: c.ponds?.farm_id ?? null, label: farms.length > 1 && farm ? `${pond} · ${farm.split(" · ")[1] ?? farm}` : pond };
+    const corrida = corridaOf.get(c.id);
+    const stage = corrida ? stageOf.get(corrida.id) : undefined;
+    return {
+      id: c.id, pond, farm_id: c.ponds?.farm_id ?? null, label: farms.length > 1 && farm ? `${pond} · ${farm.split(" · ")[1] ?? farm}` : pond,
+      corrida: corrida ? `${corrida.path} ${corrida.name}` : null,
+      center: stage ? `${stage.path} ${stage.name}` : corrida ? `${corrida.path}.30 Engorde` : null,
+    };
   };
   const cycles = allCycles.filter((c) => !c.closed_at).map(toOption).sort((a, b) => a.label.localeCompare(b.label, "es", { numeric: true }));
   const lineCycles = allCycles.filter((c) => c.closed_at).map(toOption);

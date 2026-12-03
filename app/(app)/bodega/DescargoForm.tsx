@@ -13,7 +13,8 @@ import {
 import { fmtDateTime } from "@/lib/format";
 import { confirmIssueAction, saveIssueAction, stockAction } from "./actions";
 
-export type CycleOption = { id: string; pond: string; farm_id: string | null; label: string };
+/** Corrida activa de una piscina: corrida (1.12.001.2601 …) y su etapa Engorde, el centro de costo del alimento. */
+export type CycleOption = { id: string; pond: string; farm_id: string | null; label: string; corrida?: string | null; center?: string | null };
 export type Option = { id: string; label: string };
 
 type Props = {
@@ -85,9 +86,12 @@ export function DescargoForm(p: Props) {
   const cycleByLabel = useMemo(() => new Map(p.cycles.map((c) => [c.label.toLowerCase(), c])), [p.cycles]);
   const itemMap = useMemo(() => new Map((items ?? []).map((i) => [i.code, i])), [items]);
   const openCycles = useMemo(() => new Set(p.cycles.map((c) => c.id)), [p.cycles]);
+  // Elegida la camaronera, solo sus piscinas con corrida activa.
+  const farmCycles = useMemo(() => (header.farm_id ? p.cycles.filter((c) => c.farm_id === header.farm_id) : p.cycles), [p.cycles, header.farm_id]);
+  const cycleFarm = useMemo(() => new Map(p.cycles.map((c) => [c.id, c.farm_id])), [p.cycles]);
   const check = useMemo(
-    () => checkIssue(header, lines, itemMap, { today: p.today, isAdmin: p.isAdmin, limitUsd: p.limitUsd, closedPeriods: p.closedPeriods, openCycles }),
-    [header, lines, itemMap, p.today, p.isAdmin, p.limitUsd, p.closedPeriods, openCycles],
+    () => checkIssue(header, lines, itemMap, { today: p.today, isAdmin: p.isAdmin, limitUsd: p.limitUsd, closedPeriods: p.closedPeriods, openCycles, cycleFarm }),
+    [header, lines, itemMap, p.today, p.isAdmin, p.limitUsd, p.closedPeriods, openCycles, cycleFarm],
   );
   const suggestions = useMemo(() => (items && scan.trim() ? matchItems(items, scan) : []), [items, scan]);
 
@@ -167,7 +171,7 @@ export function DescargoForm(p: Props) {
   function addItem(it: StockItem) {
     const prev = lines[lines.length - 1];
     const lastCycle = prev?.cycle_id || load<{ cycle_id?: string }>(prefKey)?.cycle_id || "";
-    const line = lineFromItem(it, uuid(), openCycles.has(lastCycle) ? lastCycle : "");
+    const line = lineFromItem(it, uuid(), farmCycles.some((c) => c.id === lastCycle) ? lastCycle : "");
     touch();
     flushSync(() => {
       setLines((ls) => [...ls, line]);
@@ -194,7 +198,7 @@ export function DescargoForm(p: Props) {
 
   function setCycleFromText(key: string, text: string) {
     setCycleText((t) => ({ ...t, [key]: text }));
-    const c = cycleByLabel.get(text.trim().toLowerCase()) ?? p.cycles.find((x) => x.pond.toLowerCase() === text.trim().toLowerCase());
+    const c = cycleByLabel.get(text.trim().toLowerCase()) ?? farmCycles.find((x) => x.pond.toLowerCase() === text.trim().toLowerCase());
     setLine(key, { cycle_id: c?.id ?? "" });
     if (c) store(prefKey, { ...(load<object>(prefKey) ?? {}), cycle_id: c.id });
   }
@@ -381,9 +385,9 @@ export function DescargoForm(p: Props) {
             </select>
             {tried && check.header.warehouse_id && <span className="field-error">{check.header.warehouse_id}</span>}
           </label>
-          <label>Centro de costo
+          <label>Camaronera
             <select value={header.farm_id} onChange={(e) => setH("farm_id", e.target.value)}>
-              <option value="">Según la piscina de cada línea</option>
+              <option value="">Todas</option>
               {p.farms.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
             </select>
           </label>
@@ -437,7 +441,7 @@ export function DescargoForm(p: Props) {
 
         <div className="panel-head">
           <h2>Detalle</h2><span className="count">{t.count}</span>
-          <datalist id="piscinas">{p.cycles.map((c) => <option key={c.id} value={c.label} />)}</datalist>
+          <datalist id="piscinas">{farmCycles.map((c) => <option key={c.id} value={c.label}>{c.corrida ?? ""}</option>)}</datalist>
         </div>
         {lines.length === 0 ? (
           <p className="panel-body muted">{canEdit ? "Escanea o busca un producto para agregar la primera línea." : "Sin líneas."}</p>
@@ -484,6 +488,9 @@ export function DescargoForm(p: Props) {
                             value={cycleText[l.key] ?? ""} placeholder="Piscina" aria-invalid={!!showErr(l.key, "cycle") || undefined}
                             onChange={(e) => setCycleFromText(l.key, e.target.value)} onKeyDown={(e) => onCellKey(e, l.key, "cycle")} />
                         ) : (cycleById.get(l.cycle_id)?.label ?? "—")}
+                        {cycleById.get(l.cycle_id)?.center && (
+                          <span className="cell-sub" title={`Corrida ${cycleById.get(l.cycle_id)?.corrida ?? ""}`}>{cycleById.get(l.cycle_id)?.center}</span>
+                        )}
                       </td>
                       <td data-l="Cantidad" className="num">
                         {canEdit ? (

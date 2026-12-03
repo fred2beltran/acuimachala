@@ -44,7 +44,7 @@ export default async function ImprimirDescargo({ params }: { params: Promise<{ i
       <dl className="issue-facts">
         <dt>Fecha</dt><dd>{fmtDate(i.date)}</dd>
         <dt>Bodega</dt><dd>{i.warehouses ? `${i.warehouses.name} (${i.warehouses.erp_code})` : "—"}</dd>
-        <dt>Centro de costo</dt><dd>{i.farms ? `${i.farms.code} · ${i.farms.name}` : "Piscina de cada línea"}</dd>
+        <dt>Camaronera</dt><dd>{i.farms ? `${i.farms.code} · ${i.farms.name}` : "Todas"}</dd>
         <dt>Área</dt><dd>{i.area ?? "—"}</dd>
         <dt>Tipo de consumo</dt><dd>{type}</dd>
         <dt>Referencia u OT</dt><dd>{i.reference ?? "—"}</dd>
