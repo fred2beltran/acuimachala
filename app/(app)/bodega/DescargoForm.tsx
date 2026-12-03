@@ -13,8 +13,8 @@ import {
 import { fmtDateTime } from "@/lib/format";
 import { confirmIssueAction, saveIssueAction, stockAction } from "./actions";
 
-/** Corrida activa de una piscina: corrida (1.12.001.2601 …) y su etapa Engorde, el centro de costo del alimento. */
-export type CycleOption = { id: string; pond: string; farm_id: string | null; label: string; corrida?: string | null; center?: string | null };
+/** Corrida activa de una piscina (1.12.001.2601 …) y sus etapas, que son los centros de costo (1.12.001.2601.30 Engorde…). */
+export type CycleOption = { id: string; pond: string; farm_id: string | null; label: string; corrida?: string | null; stages?: { code: string; label: string }[] };
 export type Option = { id: string; label: string };
 
 type Props = {
@@ -450,7 +450,7 @@ export function DescargoForm(p: Props) {
             <table className="data bulk-table issue-table">
               <thead>
                 <tr>
-                  <th>#</th><th>Producto</th><th>Piscina</th><th className="num">Cantidad</th><th className="num">kg</th>
+                  <th>#</th><th>Producto</th><th>Piscina</th><th>Centro de costo</th><th className="num">Cantidad</th><th className="num">kg</th>
                   <th className="num">Costo unit. USD</th><th className="num">Subtotal USD</th><th className="num">Disponible</th>{canEdit && <th><span className="sr-only">Quitar</span></th>}
                 </tr>
               </thead>
@@ -488,9 +488,22 @@ export function DescargoForm(p: Props) {
                             value={cycleText[l.key] ?? ""} placeholder="Piscina" aria-invalid={!!showErr(l.key, "cycle") || undefined}
                             onChange={(e) => setCycleFromText(l.key, e.target.value)} onKeyDown={(e) => onCellKey(e, l.key, "cycle")} />
                         ) : (cycleById.get(l.cycle_id)?.label ?? "—")}
-                        {cycleById.get(l.cycle_id)?.center && (
-                          <span className="cell-sub" title={`Corrida ${cycleById.get(l.cycle_id)?.corrida ?? ""}`}>{cycleById.get(l.cycle_id)?.center}</span>
-                        )}
+                        {cycleById.get(l.cycle_id)?.corrida && <span className="cell-sub">Corrida {cycleById.get(l.cycle_id)?.corrida}</span>}
+                      </td>
+                      <td data-l="Centro de costo">
+                        {(() => {
+                          const stages = cycleById.get(l.cycle_id)?.stages ?? [];
+                          const current = stages.find((s) => s.code === l.phase_code);
+                          if (!canEdit) return current?.label ?? l.phase_code;
+                          if (!l.cycle_id) return <span className="muted">Elige la piscina</span>;
+                          return (
+                            <select className="issue-stage" data-line={l.key} data-f="stage" aria-label={`Centro de costo de la línea ${idx + 1}`}
+                              value={l.phase_code} onChange={(e) => setLine(l.key, { phase_code: e.target.value })}>
+                              {!current && <option value={l.phase_code}>{l.phase_code}</option>}
+                              {stages.map((s) => <option key={s.code} value={s.code}>{s.label}</option>)}
+                            </select>
+                          );
+                        })()}
                       </td>
                       <td data-l="Cantidad" className="num">
                         {canEdit ? (

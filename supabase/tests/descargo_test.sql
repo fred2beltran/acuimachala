@@ -63,7 +63,7 @@ end $$;
 -- Segundo descargo: el disponible es el stock del ERP tal cual (10 < 15 no alcanza).
 set role authenticated;
 select (save_feed_issue(jsonb_build_object('company_id', :'company_a', 'warehouse_id', :'wh', 'date', current_date,
-  'lines', jsonb_build_array(jsonb_build_object('item_code', 'BAL35', 'item_name', 'Balanceado 35%', 'cycle_id', :'cycle_a', 'qty', 15, 'kg', 375, 'unit_cost', 30))))->>'id') as issue2 \gset
+  'lines', jsonb_build_array(jsonb_build_object('item_code', 'BAL35', 'item_name', 'Balanceado 35%', 'cycle_id', :'cycle_a', 'phase_code', '10', 'qty', 15, 'kg', 375, 'unit_cost', 30))))->>'id') as issue2 \gset
 \set ON_ERROR_STOP off
 select confirm_feed_issue(:'issue2', '{"BAL35": 10}');
 \set ON_ERROR_STOP on
@@ -100,6 +100,9 @@ do $$ begin
     raise exception 'FALLO: quedó alimento vivo del anulado'; end if;
   if (select sum(qty) from stock_movements) <> -15 then raise exception 'FALLO: kardex tras anular'; end if;
   if (select status from feed_issues where doc_number = 2) <> 'contabilizado' then raise exception 'FALLO: contabilizar'; end if;
+  if not exists (select 1 from cost_movements m join cost_centers c on c.id = m.cost_center_id join feedings f on f.id = m.source_id join feed_issue_lines l on l.id = f.issue_line_id
+                  where m.source_type = 'feeding' and l.issue_id = (select id from feed_issues where doc_number = 2) and c.kind = 'etapa' and c.code = '10' and m.amount = 450) then
+    raise exception 'FALLO: costo en la etapa elegida (10)'; end if;
   if (select string_agg(action, ',' order by id) from record_history where table_name = 'feed_issues') <> 'crear,confirmar,crear,anular,confirmar,contabilizar' then
     raise exception 'FALLO: historial (%)', (select string_agg(action, ',' order by id) from record_history where table_name = 'feed_issues'); end if;
 end $$;
