@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { requireCompany } from "@/lib/data";
 import ExcelJS from "exceljs";
-import { buildJournalLines, movementsFor, parseErpStructure, periodLabel, type JournalKind } from "@/lib/costos";
+import { buildJournalLines, movementsFor, parseErpStructure, periodLabel, pondNameFor, pondNumber, type JournalKind } from "@/lib/costos";
 import { loadCenters, loadElements, loadMappings, loadPeriodMovements } from "@/lib/costos-data";
 import { ERP_KEY_COOKIE, generateErpKey } from "@/lib/erp-key";
 
@@ -349,20 +349,20 @@ export async function revokeApiKey(f: FormData) {
 
 // Estructura del ERP ---------------------------------------------------------------------
 /** Filas [código, nombre] de un Excel (primera hoja) o CSV con esas dos columnas. */
-async function readCodeRows(file: File): Promise<[unknown, unknown][]> {
+async function readCodeRows(file: File): Promise<unknown[][]> {
   const buf = Buffer.from(await file.arrayBuffer());
   if (/\.csv$|\.txt$/i.test(file.name)) {
     return buf.toString("utf8").replace(/^\uFEFF/, "").split(/\r?\n/)
       .map((l) => l.split(/[;,\t]/).map((c) => c.trim().replace(/^"|"$/g, "")))
-      .map((c) => [c[0], c[1]] as [unknown, unknown]);
+      .map((c) => [c[0], c[1], c[2]]);
   }
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buf as unknown as ArrayBuffer);
   const ws = wb.worksheets[0];
-  const rows: [unknown, unknown][] = [];
+  const rows: unknown[][] = [];
   const val = (v: ExcelJS.CellValue) =>
     v && typeof v === "object" ? ("result" in v ? v.result : "richText" in v ? v.richText.map((t) => t.text).join("") : String(v)) : v;
-  ws?.eachRow((r) => rows.push([val(r.getCell(1).value), val(r.getCell(2).value)]));
+  ws?.eachRow((r) => rows.push([val(r.getCell(1).value), val(r.getCell(2).value), val(r.getCell(3).value)]));
   return rows;
 }
 
@@ -388,6 +388,11 @@ export async function importErpStructure(f: FormData) {
   const farms = only ? structure.farms.filter((x) => x.code === only || x.code === `1.${only}`) : structure.farms;
   if (only && farms.length === 0) fail(path, `El archivo no trae la camaronera ${only}.`);
 
+  const makePonds = f.get("crear_piscinas") === "on";
+  const defaultHa = num(f, "hectareas");
+  if (makePonds && farms.some((x) => x.ponds.some((p) => p.hectares == null)) && !(defaultHa && defaultHa > 0)) {
+    fail(path, "Para crear las piscinas indica las hectáreas por defecto (o pon las hectáreas en la tercera columna del Excel).");
+  }
   const { data: existing } = await db.from("farms").select("id, code").eq("company_id", cid);
   const farmIds = new Map((existing ?? []).map((x) => [x.code as string, x.id as string]));
   const { data: centers } = await db.from("cost_centers").select("id, path, farm_id").eq("company_id", cid);
@@ -412,12 +417,26 @@ export async function importErpStructure(f: FormData) {
       created++;
     }
   }
+  let pondsCreated = 0;
+  if (makePonds) {
+    const { data: current } = await db.from("ponds").select("name, farm_id").eq("company_id", cid);
+    for (const farm of farms) {
+      const fid = farmIds.get(farm.code.split(".")[1])!;
+      const taken = new Set((current ?? []).filter((p) => p.farm_id === fid).map((p) => pondNumber(p.name as string)));
+      const rows = farm.ponds.filter((p) => !taken.has(p.number))
+        .map((p) => ({ company_id: cid, farm_id: fid, name: pondNameFor(p.number), hectares: p.hectares ?? defaultHa, status: "preparacion" }));
+      if (rows.length === 0) continue;
+      const { error } = await db.from("ponds").insert(rows);
+      if (error) fail(path, error);
+      pondsCreated += rows.length;
+    }
+  }
   if (structure.phases.length > 0) {
     await db.from("cost_phases").upsert(structure.phases.map((p, i) => ({ company_id: cid, code: p.code, name: p.name, sort_order: (i + 1) * 10 })));
   }
   const ponds = farms.reduce((a, x) => a + x.ponds.length, 0);
-  done(path, `Estructura del ERP importada: ${created} camaroneras y centros nuevos. ` +
-    `Asigna cada piscina a su camaronera (Piscinas o Editar) y toma su código solo. El ERP trae ${ponds} piscinas.`);
+  done(path, `Estructura del ERP importada: ${created} camaroneras y centros nuevos` +
+    (makePonds ? `, ${pondsCreated} piscinas creadas (de ${ponds} en el archivo). Revisa sus hectáreas en Piscinas.` : `. El archivo trae ${ponds} piscinas; marca «Crear las piscinas» para crearlas.`));
 }
 
 export async function fillErpCodes() {

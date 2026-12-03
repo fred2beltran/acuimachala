@@ -259,7 +259,7 @@ export type ErpFarm = {
   code: string;
   name: string;
   services: { code: string; name: string; kind: "administrativo" | "servicio" }[];
-  ponds: { code: string; name: string; number: number }[];
+  ponds: { code: string; name: string; number: number; hectares: number | null }[];
 };
 export type ErpStructure = { root: string | null; rootName: string | null; farms: ErpFarm[]; phases: Phase[]; skipped: number };
 
@@ -270,11 +270,11 @@ export function erpLabel(name: string): string {
 }
 
 /** Lee las filas [código, nombre] del Excel de centros de costos del ERP. */
-export function parseErpStructure(rows: [unknown, unknown][]): ErpStructure {
+export function parseErpStructure(rows: unknown[][]): ErpStructure {
   const out: ErpStructure = { root: null, rootName: null, farms: [], phases: [], skipped: 0 };
   const farms = new Map<string, ErpFarm>();
   const phases = new Map<string, string>();
-  for (const [rawCode, rawName] of rows) {
+  for (const [rawCode, rawName, rawHa] of rows) {
     const code = String(rawCode ?? "").trim();
     const name = String(rawName ?? "").trim();
     if (!/^\d+(\.\d+)*$/.test(code) || !name) { out.skipped++; continue; }
@@ -286,7 +286,10 @@ export function parseErpStructure(rows: [unknown, unknown][]): ErpStructure {
     if (parts.length === 2) farm.name = erpLabel(name);
     else if (parts.length === 3 && parts[2].startsWith("9")) {
       farm.services.push({ code, name: erpLabel(name), kind: parts[2] === "901" ? "administrativo" : "servicio" });
-    } else if (parts.length === 3) farm.ponds.push({ code, name: erpLabel(name), number: Number(parts[2]) });
+    } else if (parts.length === 3) {
+      const ha = Number(String(rawHa ?? "").replace(",", "."));
+      farm.ponds.push({ code, name: erpLabel(name), number: Number(parts[2]), hectares: ha > 0 ? ha : null });
+    }
     else if (parts.length === 5 && !phases.has(parts[4])) phases.set(parts[4], erpLabel(name));
   }
   out.farms = [...farms.values()].map((f) => ({ ...f, name: f.name || `Camaronera ${f.code.split(".")[1]}` }));
@@ -303,3 +306,8 @@ export function centerRole(c: Pick<Center, "parent_id" | "farm_id" | "pond_id" |
   if (c.pond_id && c.kind === "productivo") return "Piscina";
   return KIND_LABEL[c.kind];
 }
+
+/** Nombre de la piscina en la app a partir de su número en el ERP: 1 → "P01". */
+export const pondNameFor = (n: number) => `P${String(n).padStart(2, "0")}`;
+/** Número de una piscina por los dígitos al final de su nombre ("P7" → 7), como en la base. */
+export const pondNumber = (name: string) => Number(/(\d+)\D*$/.exec(name)?.[1] ?? NaN);

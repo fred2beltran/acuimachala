@@ -158,7 +158,7 @@ describe("estructura de centros del ERP", () => {
       { code: "1.12.901", name: "Administracion", kind: "administrativo" },
       { code: "1.12.903", name: "Bombeo y canales", kind: "servicio" },
     ]);
-    expect(s.farms[0].ponds[0]).toEqual({ code: "1.12.001", name: "Piscina 01", number: 1 });
+    expect(s.farms[0].ponds[0]).toEqual({ code: "1.12.001", name: "Piscina 01", number: 1, hectares: null });
     expect(s.phases).toEqual([{ code: "10", name: "Preparacion" }, { code: "90", name: "Ajustes autorizados" }]);
   });
 });
@@ -172,5 +172,16 @@ describe("centerRole", () => {
     expect(centerRole({ parent_id: "p", cycle_id: "c", kind: "productivo" })).toBe("Corrida");
     expect(centerRole({ parent_id: "c", kind: "etapa" })).toBe("Etapa");
     expect(centerRole({ parent_id: "f", kind: "servicio" })).toBe("Servicio");
+  });
+});
+
+describe("piscinas del ERP", () => {
+  it("lee hectáreas de la tercera columna y arma el nombre", async () => {
+    const { parseErpStructure, pondNameFor, pondNumber } = await import("./costos");
+    const s = parseErpStructure([["1.12", "CAMARONERA 12"], ["1.12.007", "CAM 12. PISCINA 07", "8,5"]]);
+    expect(s.farms[0].ponds[0].hectares).toBe(8.5);
+    expect(pondNameFor(7)).toBe("P07");
+    expect(pondNumber("Piscina 12")).toBe(12);
+    expect(pondNumber("P7")).toBe(7);
   });
 });
