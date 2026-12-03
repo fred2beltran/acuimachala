@@ -1,7 +1,7 @@
 // Tablas para exportar a Excel (y reutilizadas en el reporte imprimible).
 // Funciones puras: reciben los datos ya leídos y devuelven hojas con columnas y filas.
 import type { CycleKpis } from "./kpis";
-import { docLabel, type RecordKind } from "./registro";
+import { docLabel, LEGACY_CATEGORIES, PAYMENT_METHODS, type RecordKind } from "./registro";
 
 export type Column = { header: string; key: string; width?: number; numFmt?: string; date?: boolean };
 export type Sheet = { name: string; columns: Column[]; rows: Record<string, unknown>[] };
@@ -12,7 +12,13 @@ const N2 = "#,##0.00";
 const DATE = "dd/mm/yyyy";
 const DATETIME = "dd/mm/yyyy hh:mm";
 
-const CATEGORIES: Record<string, string> = { energia: "Energía", insumos: "Insumos", mano_obra: "Mano de obra", combustible: "Combustible", otros: "Otros" };
+const PAYMENT: Record<string, string> = Object.fromEntries(PAYMENT_METHODS.filter(([v]) => v));
+/** Texto de las columnas con código. */
+const LABELS: Record<string, (v: unknown) => unknown> = {
+  category: (v) => (typeof v === "string" ? LEGACY_CATEGORIES[v] ?? v : v),
+  payment_method: (v) => (typeof v === "string" ? PAYMENT[v] ?? v : v),
+  recurring: (v) => (v === true ? "Sí" : ""),
+};
 
 type Raw = {
   cycle: { stocking_date: string; closed_at: string | null; larvae_stocked: number; hatchery?: string | null; ponds: { name: string; hectares: number | string } };
@@ -75,7 +81,7 @@ export function cycleSheets(company: string, raw: Raw, k: CycleKpis): Sheet[] {
   const sheet = (name: string, columns: Column[], rows: any[], sortKey: string): Sheet => ({
     name,
     columns,
-    rows: [...rows].sort(byKey(sortKey)).map((r) => Object.fromEntries(columns.map((col) => [col.key, col.key === "category" ? CATEGORIES[r[col.key]] ?? r[col.key] : col.numFmt && !col.date ? finite(r[col.key]) : r[col.key] ?? ""]))),
+    rows: [...rows].sort(byKey(sortKey)).map((r) => Object.fromEntries(columns.map((col) => [col.key, LABELS[col.key] ? LABELS[col.key](r[col.key]) ?? "" : col.numFmt && !col.date ? finite(r[col.key]) : r[col.key] ?? ""]))),
   });
   const all = raw.all ?? raw;
   return [
@@ -135,7 +141,7 @@ export function cycleSheets(company: string, raw: Raw, k: CycleKpis): Sheet[] {
       { header: "Notas", key: "notes", width: 30 },
       ...CONTROL,
     ], withDoc("harvests", all.harvests), "date"),
-    sheet("Gastos", [
+    sheet("Costos", [
       { header: "Fecha", key: "date", width: 12, date: true, numFmt: DATE },
       { header: "Categoría", key: "category", width: 16 },
       { header: "Etapa", key: "phase_code", width: 8 },
@@ -143,8 +149,10 @@ export function cycleSheets(company: string, raw: Raw, k: CycleKpis): Sheet[] {
       { header: "Cantidad", key: "quantity", width: 10, numFmt: N2 },
       { header: "Unidad", key: "unit", width: 10 },
       { header: "Proveedor", key: "supplier", width: 18 },
-      { header: "Factura", key: "invoice_number", width: 20 },
-      { header: "Detalle", key: "note", width: 30 },
+      { header: "Forma de pago", key: "payment_method", width: 14 },
+      { header: "N° de factura", key: "invoice_number", width: 20 },
+      { header: "Recurrente", key: "recurring", width: 10 },
+      { header: "Descripción", key: "note", width: 30 },
       ...CONTROL,
     ], withDoc("expenses", all.expenses), "date"),
   ];

@@ -46,7 +46,7 @@ export const BASIS_LABEL: Record<string, string> = {
 export const SOURCE_LABEL: Record<string, string> = {
   feeding: "Alimentación",
   stocking: "Siembra",
-  expense: "Gasto del ciclo",
+  expense: "Costo registrado",
   manual: "Registro manual",
   allocation: "Prorrateo",
   traspaso: "Traspaso de preparación",

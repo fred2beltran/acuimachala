@@ -735,3 +735,37 @@ table.records tr.is-voided td:not(.doc-num):not(.row-actions) { color: var(--mut
 .record-history h3 { margin: 0 0 var(--space-2); font-size: var(--text-sm); }
 .record-history ul { margin: 0; padding-left: var(--space-5); display: grid; gap: var(--space-2); font-size: var(--text-sm); }
 .notice.stack p { min-width: 0; overflow-wrap: anywhere; }
+
+/* ---------- Registrar costo (components/CostForm.tsx) ---------- */
+.cost-form { max-width: 720px; }
+.cost-form .field { display: grid; gap: var(--space-1); min-width: 0; }
+.cost-form textarea { min-height: 88px; resize: vertical; }
+.cost-assign { margin: 0; padding: 0; border: 0; display: grid; gap: var(--space-2); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cost-assign legend { padding: 0; margin-bottom: var(--space-2); font-weight: 600; font-size: var(--text-sm); color: var(--text); }
+.cost-assign .choice { display: flex; gap: var(--space-3); align-items: flex-start; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--card); cursor: pointer; color: var(--text); }
+.cost-assign .choice b { display: block; font-weight: 600; }
+.cost-assign .choice input { width: 20px; min-height: 20px; height: 20px; margin: 2px 0 0; flex: none; accent-color: var(--accent); }
+.cost-assign .choice.is-on { border-color: var(--accent); background: var(--accent-soft); }
+.cost-assign .choice:has(input:disabled) { cursor: not-allowed; opacity: .6; }
+.cost-assign .choice:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cost-assign-fixed { grid-column: 1 / -1; margin: 0; font-size: var(--text-sm); color: var(--text); }
+.cost-prorate { display: grid; gap: var(--space-3); }
+.cost-prorate .notice { margin: 0; font-size: var(--text-sm); }
+.select-add { display: flex; gap: var(--space-2); align-items: center; }
+.select-add select { flex: 1; min-width: 0; }
+.select-add .icon-btn { flex: none; min-height: 44px; width: 44px; border-color: var(--line); }
+.select-add .icon-btn-add { color: var(--accent); border-color: var(--accent); }
+.select-add .icon-btn-add:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
+.add-inline { display: grid; gap: var(--space-3); grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: var(--space-2); padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); }
+.add-inline-actions { grid-column: 1 / -1; display: flex; gap: var(--space-2); }
+.cost-more summary { font-size: var(--text-sm); }
+.cost-more .form-row { margin-top: var(--space-2); }
+.check-row { display: flex; gap: var(--space-3); align-items: flex-start; color: var(--text); }
+.check-row input { width: 20px; min-height: 20px; height: 20px; margin: 2px 0 0; flex: none; accent-color: var(--accent); }
+.check-row .field-hint { display: block; }
+.form-buttons { display: flex; gap: var(--space-2); justify-content: flex-end; }
+.form-buttons > * { min-width: 140px; }
+@media (max-width: 560px) {
+  .cost-assign, .add-inline, .cost-form .form-row { grid-template-columns: 1fr; }
+  .form-buttons > * { flex: 1; min-width: 0; }
+}

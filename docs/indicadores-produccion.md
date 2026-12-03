@@ -17,7 +17,7 @@ Cómo calcula Acuimachala los indicadores de un ciclo (`lib/kpis.ts`) y cómo se
 | FCR (conversión alimenticia) | kg de alimento ÷ (kg producidos − kg sembrados) | kg sembrados = larvas × peso de siembra |
 | Crecimiento semanal | (peso último − peso anterior) ÷ días entre muestreos × 7 | |
 | Rendimiento | libras producidas ÷ hectáreas | |
-| Costo por libra | (larva + alimento + gastos) ÷ libras producidas | |
+| Costo por libra | (larva + alimento + costos del ciclo + costos prorrateados) ÷ libras producidas | los prorrateados son los costos de todos los ciclos activos que el prorrateo le asignó |
 | Totales de la finca | FCR y costo por libra ponderados por lo producido; supervivencia ponderada por larvas sembradas | solo piscinas con conteo |
 
 ## Lo que se corrigió (dic. 2026)
@@ -51,7 +51,7 @@ Los mismos límites imposibles están en la base de datos (migración 0010) para
 
 ## Numeración, edición y anulación (migración 0011)
 
-- Cada registro recibe un número correlativo por empresa y tipo al guardarse: `ALI` alimentación, `AGU` calidad de agua, `MUE` muestreo, `COS` cosecha, `GAS` gasto (por ejemplo `ALI-000123`). Lo asigna la base de datos; no se puede cambiar, repetir ni saltar, ni siquiera con los registros que se envían desde Campo sin señal.
+- Cada registro recibe un número correlativo por empresa y tipo al guardarse: `ALI` alimentación, `AGU` calidad de agua, `MUE` muestreo, `COS` cosecha, `GAS` costo (antes gasto; se conserva el prefijo para no cortar la numeración ni los documentos ya enviados al ERP) (por ejemplo `ALI-000123`). Lo asigna la base de datos; no se puede cambiar, repetir ni saltar, ni siquiera con los registros que se envían desde Campo sin señal.
 - Los registros no se borran: se **anulan** con un motivo. Un registro anulado conserva su número, se ve tachado en el Historial y deja de contar en los indicadores y en Costos. La administración puede reactivarlo.
 - **Quién corrige:** quien hizo el registro, durante 2 días (alimentación, agua y muestreos); la administración, siempre. Cosechas y gastos, solo la administración.
 - Cada corrección, anulación o reactivación queda en `record_history` (quién, cuándo, valor anterior y nuevo) y se ve en el panel del registro.
@@ -61,3 +61,13 @@ Los mismos límites imposibles están en la base de datos (migración 0010) para
 ## Costos por etapa (migración 0012)
 
 Desde la estructura de 5 niveles (0009), la corrida agrupa sus etapas y los costos se cargan en una etapa. El alimento va a Engorde (30). El gasto va a la etapa elegida en el formulario; si se deja en "Automática", va a Preparación (10) cuando la fecha es anterior a la siembra y a Engorde (30) en los demás casos. La larva sigue yendo a Siembra (20).
+
+## Registro de costos (migración 0013)
+
+"Gastos" pasa a llamarse **Costos**. Se registran en Costos › Registro de costos o en la pestaña Registrar del ciclo, con:
+
+- **Asignación del costo.** *Costo para ciclo específico*: va a la etapa elegida de esa corrida (automática como en 0012). *Aplicar a todos los ciclos activos*: es un costo indirecto; va al centro de servicio de la camaronera (901 Administración; 902 Mantenimiento; 903 Bombeo y canales para energía y combustible) y el prorrateo del mes se vuelve a correr solo al guardar, corregir o anular. Si el centro no tiene regla, se crea una por hectáreas-día hacia Engorde (30); si ya tiene una, se usa esa.
+- **Categoría.** 13 base (Aditivos, Aireador, Alimento, Bombeo, Diesel, Labor, Larva, Mantenimiento, Materiales varios, Otro, Trabajador, Transporte, Utilidades) y las propias, que se agregan con "+" eligiendo su tipo de costo y se quitan con la papelera (los costos ya registrados la conservan). La categoría define el elemento del libro de Costos.
+- **Proveedor** (catálogo con "+"; los escritos a mano antes pasan al catálogo), **forma de pago**, **N° de factura** y **¿Recurrente?** (el botón "Copiar recurrentes" los copia al mes siguiente).
+
+El costo por libra del ciclo suma lo que el prorrateo le asignó (`cycle_indirect_cost`).

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildRecord, docLabel, isMissingColumn, samplingDerived, withoutDetail, type RecordContext } from "./registro";
+import { buildRecord, categoryLabel, docLabel, isMissingColumn, samplingDerived, withoutDetail, type RecordContext } from "./registro";
 
 const ctx: RecordContext = { today: "2026-12-03", stockingDate: "2026-10-01", larvaeStocked: 1_000_000, hectares: 10, lastWeightG: 10, lastSamplingDate: "2026-11-26" };
 
@@ -102,6 +102,16 @@ describe("formularios completos", () => {
   it("sin la migración 0011 quita las columnas nuevas (y notas donde no existían)", () => {
     expect(withoutDetail({ kg: 1, bags: 2, notes: "x" }, "feedings")).toEqual({ kg: 1 });
     expect(withoutDetail({ avg_weight_g: 1, molting_pct: 2, notes: "x" }, "samplings")).toEqual({ avg_weight_g: 1, notes: "x" });
+  });
+  it("costos: recurrente, forma de pago y cantidad sin unidad", () => {
+    const r = buildRecord("expenses", { date: "2026-12-01", category: "Diesel", amount: "120", payment_method: "transferencia", recurring: "on", quantity: "40" }, ctx);
+    expect(r.row).toMatchObject({ category: "Diesel", payment_method: "transferencia", recurring: true, quantity: 40 });
+    expect(r.warnings[0]).toMatch(/unidad/);
+    expect(buildRecord("expenses", { date: "2026-12-01", category: "Diesel", amount: "120" }, ctx).row).not.toHaveProperty("recurring");
+    expect(buildRecord("expenses", { date: "2026-12-01", category: "Diesel", amount: "120" }, ctx, { update: true }).row).toMatchObject({ recurring: false, payment_method: null });
+    expect(buildRecord("expenses", { date: "2026-12-01", category: "Diesel", amount: "120", payment_method: "trueque" }, ctx).error).toMatch(/opción/);
+    expect(categoryLabel("mano_obra")).toBe("Mano de obra");
+    expect(categoryLabel("Aireador")).toBe("Aireador");
   });
   it("número de documento", () => {
     expect(docLabel("feedings", 123)).toBe("ALI-000123");

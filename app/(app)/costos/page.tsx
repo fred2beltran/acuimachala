@@ -110,7 +110,8 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
           <h2 id="arbol">Centros de costos</h2>
           <span className="count">{centers.length}</span>
           <div className="page-actions panel-meta">
-            {open && <Link href={`${here}&nuevo=costo`} scroll={false} className="btn btn-ghost btn-sm">Registrar costo</Link>}
+            {open && <Link href={`/costos/registros?${qp}&nuevo=1`} className="btn btn-ghost btn-sm">Registrar costo</Link>}
+            {open && <Link href={`${here}&nuevo=costo`} scroll={false} className="btn btn-ghost btn-sm">Movimiento manual</Link>}
             <Link href={`${here}${showStages ? "" : "&etapas=1"}`} scroll={false} className="btn btn-ghost btn-sm">{showStages ? "Ocultar etapas" : "Ver etapas"}</Link>
             <Link href={`${here}&nuevo=centro`} scroll={false} className="btn btn-sm">Nuevo centro</Link>
           </div>
@@ -323,14 +324,15 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
               <label>Hectáreas<input name="hectares" type="number" inputMode="decimal" step="0.01" min="0.01" /></label>
               <label>Código en el ERP<input name="erp_code" autoComplete="off" /></label>
             </div>
-            <p className="muted small-note">Solo para centros de administración y servicios de una camaronera (901 a 905 en el ERP): reciben costos compartidos que luego se prorratean a las corridas. Las piscinas no se crean aquí: se crean en Piscinas, y sus corridas y etapas se crean solas al sembrar. Para cargar un costo a una piscina o corrida usa «Registrar costo».</p>
+            <p className="muted small-note">Solo para centros de administración y servicios de una camaronera (901 a 905 en el ERP): reciben costos compartidos que luego se prorratean a las corridas. Las piscinas no se crean aquí: se crean en Piscinas, y sus corridas y etapas se crean solas al sembrar. Para cargar un costo a un ciclo o a todos los ciclos activos usa «Registrar costo».</p>
             <SubmitButton>Crear centro</SubmitButton>
           </form>
         </Drawer>
       )}
 
       {sp.nuevo === "costo" && (
-        <Drawer title="Registrar costo" closeHref={here}>
+        <Drawer title="Movimiento manual" closeHref={here}>
+          <p className="muted small-note">Para ajustes contables en un centro elegido a mano. Los costos del día a día van en <Link href={`/costos/registros?${qp}&nuevo=1`}>Registro de costos</Link>.</p>
           <Flash ok={undefined} error={sp.error} />
           <form action={addMovement} className="form-stack">
             <input type="hidden" name="volver" value={`${here}&nuevo=costo`} />

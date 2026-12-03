@@ -23,7 +23,7 @@ const k = computeCycleKpis(data as any, "2026-11-01");
 describe("cycleSheets", () => {
   const sheets = cycleSheets("Camaronera 56", raw as any, k);
   it("arma resumen y una hoja por tipo de registro", () => {
-    expect(sheets.map((s) => s.name)).toEqual(["Resumen", "Alimentación", "Calidad de agua", "Muestreos", "Cosechas", "Gastos"]);
+    expect(sheets.map((s) => s.name)).toEqual(["Resumen", "Alimentación", "Calidad de agua", "Muestreos", "Cosechas", "Costos"]);
     expect(sheets[0].rows[0]).toEqual({ indicador: "Empresa", valor: "Camaronera 56" });
     expect(sheets[0].rows.find((r) => r.indicador === "Alimento (kg)")?.valor).toBe(30.5);
   });

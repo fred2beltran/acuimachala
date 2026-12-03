@@ -8,6 +8,9 @@ import { Delta, Metric } from "@/components/Metric";
 import { Sparkline } from "@/components/Sparkline";
 import { IconField } from "@/components/icons";
 import { RecordForm } from "@/components/RecordFields";
+import { CostForm } from "@/components/CostForm";
+import { loadCostOptions } from "@/lib/costos-registro";
+import { saveCost } from "../../costos/registros/actions";
 import { Historial } from "./Historial";
 import type { RecordContext, RecordKind } from "@/lib/registro";
 import { feedByDay, feedSignals, pctChange, survivalSignals } from "@/lib/dashboard";
@@ -55,13 +58,17 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
     ranges,
   };
   const survivalText = k.survivalPct == null ? "sin conteo" : `${fmt(k.survivalPct, 1)} %`;
-  // Cosechas y gastos los ve y registra la administración.
+  // Cosechas y costos los ve y registra la administración.
   const historyKinds: RecordKind[] = isAdmin ? ["feedings", "water_readings", "samplings", "harvests", "expenses"] : ["feedings", "water_readings", "samplings", "harvests"];
   // Cambios del registro abierto en el panel (tabla de la migración 0011; sin ella, nada).
   const editId = editar?.split(".")[1];
   const recordHistory = editId
     ? ((await supabase.from("record_history").select("*").eq("record_id", editId).order("changed_at", { ascending: false }).limit(50)).data ?? [])
     : [];
+
+  // Listas del formulario de costos (categorías, proveedores, ciclos): solo donde se usan.
+  const needCosts = isAdmin && ((tabParam === "registrar" && open) || (tabParam === "historial" && editar?.startsWith("expenses.")));
+  const costOptions = needCosts ? await loadCostOptions(supabase, raw.cycle.company_id, today(), id) : undefined;
 
   const tabs = TABS.filter((t) => t.id !== "registrar" || open);
   const tab: Tab = tabs.some((t) => t.id === tabParam) ? (tabParam as Tab) : "resumen";
@@ -215,6 +222,7 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
                 <Metric label="Margen" value={`USD ${fmt(k.margin)}`} bad={k.revenue > 0 && k.margin < 0} />
               </dl>
             </div>
+            {(data.indirectCost ?? 0) !== 0 && <p className="panel-foot">Incluye USD {fmt(data.indirectCost, 2)} de costos de todos los ciclos activos (prorrateo).</p>}
             <p className="panel-foot">Ver todos los registros en <Link href={href("historial")} replace scroll={false}>Historial</Link> o descargar el <a href={`/ciclos/${id}/excel`}>Excel del ciclo</a>.</p>
           </section>
         </>
@@ -255,7 +263,7 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
 
           {isAdmin && (
             <section className="panel" aria-labelledby="admin-reg">
-              <header className="panel-head"><h2 id="admin-reg">Cosechas, gastos y cierre</h2><span className="panel-meta">Solo administradores</span></header>
+              <header className="panel-head"><h2 id="admin-reg">Cosechas, costos y cierre</h2><span className="panel-meta">Solo administradores</span></header>
               <div className="panel-body">
                 <details open={isOpen("siembra")}>
                   <summary>Corregir siembra</summary>
@@ -276,9 +284,19 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
                   <RecordForm kind="harvests" ctx={recordCtx} action={act("harvests")} />
                 </details>
                 <details open={isOpen("expenses")}>
-                  <summary>Gasto</summary>
+                  <summary>Costo</summary>
                   {formMsg("expenses")}
-                  <RecordForm kind="expenses" ctx={recordCtx} action={act("expenses")} />
+                  {costOptions && (
+                    <CostForm
+                      action={saveCost}
+                      companyId={raw.cycle.company_id}
+                      options={costOptions}
+                      cycleId={id}
+                      ctx={recordCtx}
+                      back={`/ciclos/${id}?tab=registrar&form=expenses`}
+                      retry={`/ciclos/${id}?tab=registrar&form=expenses`}
+                    />
+                  )}
                 </details>
                 <details open={isOpen("cierre")}>
                   <summary>Cerrar ciclo</summary>
@@ -309,6 +327,8 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
             history={recordHistory}
             ok={editar ? ok : undefined}
             error={editar ? error : undefined}
+            costOptions={costOptions}
+            companyId={raw.cycle.company_id}
           />
           <p className="muted small">El <a href={`/ciclos/${id}/excel`}>Excel del ciclo</a> trae todos los registros, con su número y estado.</p>
         </>

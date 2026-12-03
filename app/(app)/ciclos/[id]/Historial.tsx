@@ -3,17 +3,20 @@ import Link from "next/link";
 import { Drawer } from "@/components/Drawer";
 import { Flash } from "@/components/Flash";
 import { RecordForm } from "@/components/RecordFields";
+import { CostForm } from "@/components/CostForm";
+import type { CostOptions } from "@/lib/costos-registro";
+import { updateCost } from "../../costos/registros/actions";
 import { SubmitButton } from "@/components/SubmitButton";
 import { fmt } from "@/lib/data";
 import { fmtDate, fmtDateTime } from "@/lib/format";
-import { COST_STAGES, docLabel, EXPENSE_CATEGORIES, FIELDS, RECORD_LABEL, type RecordContext, type RecordKind } from "@/lib/registro";
+import { categoryLabel, COST_STAGES, docLabel, FIELDS, PAYMENT_METHODS, RECORD_LABEL, type RecordContext, type RecordKind } from "@/lib/registro";
 import type { WaterRanges } from "@/lib/kpis";
 import { restoreRecord, updateRecord, voidRecord } from "../../actions";
 
 type Row = Record<string, any>;
 export type AllRecords = Record<"feedings" | "water" | "samplings" | "harvests" | "expenses", Row[]>;
 const SOURCE: Record<RecordKind, keyof AllRecords> = { feedings: "feedings", water_readings: "water", samplings: "samplings", harvests: "harvests", expenses: "expenses" };
-const CATEGORY = Object.fromEntries(EXPENSE_CATEGORIES);
+const PAYMENT: Record<string, string> = Object.fromEntries(PAYMENT_METHODS.filter(([v]) => v));
 const STAGE: Record<string, string> = Object.fromEntries(COST_STAGES.filter(([v]) => v));
 const TYPE: Record<string, string> = { raleo: "Raleo", final: "Final" };
 const EDIT_DAYS = 2;
@@ -61,17 +64,18 @@ function columns(kind: RecordKind, ranges: WaterRanges): Col[] {
     case "expenses":
       return [
         { h: "Fecha", v: (r) => fmtDate(r.date) },
-        { h: "Categoría", v: (r) => CATEGORY[r.category] ?? r.category },
+        { h: "Categoría", wrap: true, v: (r) => categoryLabel(r.category) },
         { h: "Etapa", v: (r) => STAGE[r.phase_code] ?? "Auto" },
         { h: "USD", num: true, v: (r) => fmt(r.amount, 2) },
         { h: "Proveedor", wrap: true, v: (r) => r.supplier ?? "" },
+        { h: "Pago", v: (r) => PAYMENT[r.payment_method] ?? "" },
         { h: "Factura", v: (r) => r.invoice_number ?? "" },
       ];
   }
 }
 
 export function Historial({
-  cycleId, all, kinds, ranges, ctx, isAdmin, userId, cycleOpen, editing, history, ok, error,
+  cycleId, all, kinds, ranges, ctx, isAdmin, userId, cycleOpen, editing, history, ok, error, costOptions, companyId,
 }: {
   cycleId: string;
   all: AllRecords;
@@ -86,6 +90,9 @@ export function Historial({
   history: Row[];
   ok?: string;
   error?: string;
+  /** Listas del formulario de costos (categorías, proveedores); sin ellas, el costo se ve sin editar. */
+  costOptions?: CostOptions;
+  companyId?: string;
 }) {
   const base = `/ciclos/${cycleId}?tab=historial`;
   const canEdit = (kind: RecordKind, r: Row) =>
@@ -109,6 +116,7 @@ export function Historial({
               <h2>{RECORD_LABEL[kind]}</h2><span className="count">{rows.length}</span>
               {limit != null && rows.length > limit && <span className="panel-meta">Últimos {limit}</span>}
             </header>
+            {kind === "expenses" && <p className="panel-note">Solo los costos de este ciclo. Los de todos los ciclos activos (indirectos) están en <Link href="/costos/registros">Costos › Registro de costos</Link> y llegan a este ciclo con el prorrateo.</p>}
             {rows.length === 0 ? <p className="panel-note">Sin registros todavía.</p> : (
               <div className="table-wrap">
                 <table className="data records">
@@ -165,6 +173,20 @@ export function Historial({
             </>
           ) : canEdit(editKind, rec) ? (
             <>
+              {editKind === "expenses" && costOptions && companyId ? (
+                <CostForm
+                  key={rec.id}
+                  action={updateCost}
+                  companyId={companyId}
+                  options={costOptions}
+                  initial={rec}
+                  ctx={ctx}
+                  back={`${base}`}
+                  retry={`${base}&editar=expenses.${rec.id}`}
+                  cancelHref={base}
+                  submitLabel="Guardar cambios"
+                />
+              ) : (
               <RecordForm
                 key={rec.id}
                 kind={editKind}
@@ -174,6 +196,7 @@ export function Historial({
                 submitLabel="Guardar cambios"
                 className="form-stack record-form record-form-drawer"
               />
+              )}
               <form action={voidRecord.bind(null, editKind, cycleId)} className="drawer-danger form-stack">
                 <input type="hidden" name="id" value={rec.id} />
                 <label>Motivo de la anulación
