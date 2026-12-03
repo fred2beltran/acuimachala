@@ -11,7 +11,7 @@ export type RecordKind = "feedings" | "water_readings" | "samplings" | "harvests
 
 /** Prefijo del número de documento de cada tipo de registro (numeración correlativa por empresa). */
 export const DOC_PREFIX: Record<RecordKind, string> = { feedings: "ALI", water_readings: "AGU", samplings: "MUE", harvests: "COS", expenses: "GAS" };
-export const RECORD_LABEL: Record<RecordKind, string> = { feedings: "Alimentación", water_readings: "Calidad de agua", samplings: "Muestreo", harvests: "Cosecha", expenses: "Gasto" };
+export const RECORD_LABEL: Record<RecordKind, string> = { feedings: "Alimentación", water_readings: "Calidad de agua", samplings: "Muestreo", harvests: "Cosecha", expenses: "Costo" };
 /** ALI-000123; sin número (registro anterior a la migración 0011), vacío. */
 export const docLabel = (kind: RecordKind, n: number | null | undefined) => (n == null ? "" : `${DOC_PREFIX[kind]}-${String(n).padStart(6, "0")}`);
 
@@ -20,7 +20,25 @@ export const COST_STAGES: [string, string][] = [
   ["", "Automática"], ["10", "10 · Preparación"], ["20", "20 · Siembra"], ["30", "30 · Engorde"],
   ["40", "40 · Cosecha"], ["50", "50 · Cierre de corrida"], ["90", "90 · Ajustes autorizados"],
 ];
-export const EXPENSE_CATEGORIES: [string, string][] = [["energia", "Energía"], ["insumos", "Insumos (químicos, probióticos, cal)"], ["mano_obra", "Mano de obra"], ["combustible", "Combustible"], ["otros", "Otros"]];
+/** Categorías de los costos registrados antes de la migración 0013 (código guardado → texto). */
+export const LEGACY_CATEGORIES: Record<string, string> = { energia: "Energía", insumos: "Insumos", mano_obra: "Mano de obra", combustible: "Combustible", otros: "Otros" };
+export const categoryLabel = (c: string | null | undefined) => (c ? LEGACY_CATEGORIES[c] ?? c : "");
+
+/** Categorías base de costos (migración 0013) y su elemento de costo. Cada empresa puede agregar las suyas. */
+export const BASE_COST_CATEGORIES: [string, string][] = [
+  ["Aditivos", "INSUM"], ["Aireador", "ENERG"], ["Alimento", "ALIM"], ["Bombeo", "COMB"], ["Diesel", "COMB"],
+  ["Labor", "MO"], ["Larva", "LARVA"], ["Mantenimiento", "MANT"], ["Materiales varios", "INSUM"], ["Otro", "IND"],
+  ["Trabajador", "MO"], ["Transporte", "IND"], ["Utilidades", "ENERG"],
+];
+/** Elementos de costo que puede tomar una categoría propia (código del libro de Costos). */
+export const COST_ELEMENT_OPTIONS: [string, string][] = [
+  ["INSUM", "Insumos (probióticos, cal, químicos)"], ["ALIM", "Alimento balanceado"], ["LARVA", "Larva"],
+  ["ENERG", "Energía"], ["COMB", "Combustible y bombeo"], ["MO", "Mano de obra"], ["MANT", "Mantenimiento"],
+  ["PREP", "Preparación de piscina"], ["COSECHA", "Cosecha"], ["DEPR", "Depreciación"], ["IND", "Otros indirectos"],
+];
+export const PAYMENT_METHODS: [string, string][] = [
+  ["", "Elegir…"], ["efectivo", "Efectivo"], ["transferencia", "Transferencia"], ["cheque", "Cheque"], ["tarjeta", "Tarjeta"], ["credito", "Crédito (por pagar)"],
+];
 
 export type FieldSpec = {
   name: string;
@@ -29,7 +47,7 @@ export type FieldSpec = {
   /** Ayuda corta bajo la casilla: qué es y cómo se mide. */
   hint?: string;
   placeholder?: string;
-  type?: "number" | "date" | "datetime-local" | "text" | "select";
+  type?: "number" | "date" | "datetime-local" | "text" | "select" | "checkbox";
   /** Opciones de una lista (valor, texto). */
   options?: [string, string][];
   /** Ocupa dos columnas (notas). */
@@ -212,21 +230,23 @@ export const FIELDS: Record<RecordKind, FieldSpec[]> = {
     { name: "notes", label: "Notas", type: "text", wide: true, placeholder: "Ej. 3 % de basura, flácido bajo" },
   ],
   expenses: [
-    { name: "date", label: "Fecha", type: "date", required: true },
-    { name: "category", label: "Categoría", type: "select", required: true, options: EXPENSE_CATEGORIES },
+    { name: "date", label: "Fecha del costo", type: "date", required: true },
+    { name: "category", label: "Categoría", type: "text", required: true },
     {
       name: "phase_code", label: "Etapa de la corrida", type: "select", options: COST_STAGES,
       hint: "Centro de costos donde se carga. Automática: Preparación si es antes de la siembra; si no, Engorde.",
     },
     {
-      name: "amount", label: "Monto total", unit: "USD", type: "number", step: "0.01", required: true, min: 0.01,
-      placeholder: "Ej. 180", hint: "Total pagado, con IVA si no se recupera.",
+      name: "amount", label: "Monto", unit: "USD", type: "number", step: "0.01", required: true, min: 0.01,
+      placeholder: "Ej. 180,00", hint: "Total pagado, con IVA si no se recupera.",
     },
     { name: "quantity", label: "Cantidad", type: "number", step: "0.001", min: 0, placeholder: "Ej. 20", hint: "Opcional: para ver el precio unitario." },
     { name: "unit", label: "Unidad", type: "text", placeholder: "Ej. sacos, galones, kWh, jornales" },
-    { name: "supplier", label: "Proveedor", type: "text", placeholder: "Ej. Agripac" },
-    { name: "invoice_number", label: "Factura", type: "text", placeholder: "Ej. 001-001-000012345", hint: "Número de la factura o comprobante. Viaja al ERP." },
-    { name: "note", label: "Detalle", type: "text", wide: true, placeholder: "Ej. cal agrícola para fondo de piscina" },
+    { name: "supplier", label: "Proveedor", type: "text" },
+    { name: "payment_method", label: "Forma de pago", type: "select", options: PAYMENT_METHODS },
+    { name: "invoice_number", label: "N° de factura", type: "text", placeholder: "Ej. 001-001-000012345", hint: "Opcional. Viaja al ERP como documento." },
+    { name: "recurring", label: "¿Recurrente?", type: "checkbox", hint: "Se repite cada mes (sueldos, luz, arriendo). Se puede copiar al mes siguiente." },
+    { name: "note", label: "Descripción", type: "text", wide: true, placeholder: "Ej: Compra de materiales para el estanque" },
   ],
 };
 
@@ -239,6 +259,7 @@ export const NEW_COLUMNS = [
   "secchi_cm", "ammonia_mg_l", "nitrite_mg_l", "alkalinity_mg_l",
   "harvest_type", "presentation", "remission_guide",
   "supplier", "invoice_number", "quantity", "unit", "phase_code",
+  "category_id", "supplier_id", "payment_method", "recurring", "farm_id",
 ] as const;
 const BASE_NOTES: Partial<Record<RecordKind, boolean>> = { samplings: true }; // samplings.notes existe desde 0001
 export const withoutDetail = (row: Record<string, unknown>, kind?: RecordKind) =>
@@ -283,6 +304,7 @@ export function buildRecord(kind: RecordKind, f: Record<string, string>, ctx: Re
   for (const spec of FIELDS[kind]) {
     const raw = f[spec.name];
     if (spec.type === "text") { row[spec.name] = text(raw); continue; }
+    if (spec.type === "checkbox") { row[spec.name] = raw === "on" || raw === "true" || raw === "1"; continue; }
     if (spec.type === "select") {
       const v = text(raw);
       if (v != null && spec.options && !spec.options.some(([o]) => o === v)) return { error: `${spec.label}: opción no válida.`, warnings };
@@ -388,7 +410,10 @@ export function buildRecord(kind: RecordKind, f: Record<string, string>, ctx: Re
   }
 
   if (kind === "expenses") {
+    if (row.category == null) return { error: "Elige la categoría", warnings };
     if (row.amount == null) return { error: "Escribe el monto", warnings };
+    const qty = row.quantity as number | null;
+    if (qty != null && qty > 0 && !row.unit) warnings.push("Escribiste una cantidad sin unidad (sacos, galones, kWh…).");
   }
 
   if (kind === "harvests") {
@@ -400,7 +425,7 @@ export function buildRecord(kind: RecordKind, f: Record<string, string>, ctx: Re
 
   // Al crear, no se mandan columnas nuevas vacías (así sirve aunque falten las migraciones 0010 y 0011).
   // Al editar sí: un campo borrado debe quedar vacío.
-  if (!opts.update) for (const k of NEW_COLUMNS) if (row[k] == null) delete row[k];
+  if (!opts.update) for (const k of NEW_COLUMNS) if (row[k] == null || row[k] === false) delete row[k];
   if (!opts.update && row.notes == null && kind !== "samplings") delete row.notes;
   if (kind === "samplings") row.mortality_count = (row.mortality_count as number | null) ?? 0;
   return { row, warnings };

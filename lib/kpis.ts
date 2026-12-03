@@ -29,6 +29,8 @@ export type CycleData = {
   samplings: Sampling[];
   harvests: Harvest[];
   expenses: Expense[];
+  /** Costos de todos los ciclos activos que el prorrateo le asignó a este ciclo (migración 0013). */
+  indirectCost?: number;
 };
 
 export type CycleKpis = {
@@ -153,7 +155,7 @@ export function computeCycleKpis(d: CycleData, today: string): CycleKpis {
       ? ((last.avg_weight_g - prev.avg_weight_g) / daysBetween(prev.date, last.date)) * 7
       : null;
 
-  const totalCost = Number(cycle.larvae_cost) + sum(d.feedings, (f) => f.cost) + sum(d.expenses, (e) => e.amount);
+  const totalCost = Number(cycle.larvae_cost) + sum(d.feedings, (f) => f.cost) + sum(d.expenses, (e) => e.amount) + (d.indirectCost ?? 0);
   const costPerLb = producedLb > 0 ? totalCost / producedLb : null;
   const costPerHaDay = d.hectares > 0 && daysOfCulture > 0 ? totalCost / d.hectares / daysOfCulture : null;
 

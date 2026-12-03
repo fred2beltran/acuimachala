@@ -3,6 +3,7 @@ import { periodLabel, recentPeriods } from "@/lib/costos";
 import type { PeriodStatus } from "@/lib/costos-data";
 
 const TABS = [
+  { href: "/costos/registros", label: "Registro de costos" },
   { href: "/costos", label: "Centros y libro" },
   { href: "/costos/prorrateo", label: "Prorrateo" },
   { href: "/costos/contabilidad", label: "Cierre y ERP" },

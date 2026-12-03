@@ -45,13 +45,15 @@ export async function requireCompany() {
 }
 
 export async function loadCycleData(supabase: Awaited<ReturnType<typeof supabaseServer>>, cycleId: string, opts: { allWater?: boolean } = {}) {
-  const [cycle, feedings, samplings, harvests, expenses, water] = await Promise.all([
+  const [cycle, feedings, samplings, harvests, expenses, water, indirect] = await Promise.all([
     supabase.from("cycles").select("*, ponds(name, hectares)").eq("id", cycleId).single(),
     supabase.from("feedings").select("*").eq("cycle_id", cycleId).order("date", { ascending: false }),
     supabase.from("samplings").select("*").eq("cycle_id", cycleId).order("date", { ascending: false }),
     supabase.from("harvests").select("*").eq("cycle_id", cycleId).order("date", { ascending: false }),
     supabase.from("expenses").select("*").eq("cycle_id", cycleId).order("date", { ascending: false }),
     supabase.from("water_readings").select("*").eq("cycle_id", cycleId).order("taken_at", { ascending: false }).limit(opts.allWater ? 10000 : 200),
+    // Costos indirectos prorrateados a este ciclo (migración 0013; sin ella, 0).
+    supabase.rpc("cycle_indirect_cost", { p_cycle: cycleId }),
   ]);
   if (cycle.error || !cycle.data) return null;
   const c = cycle.data;
@@ -78,6 +80,7 @@ export async function loadCycleData(supabase: Awaited<ReturnType<typeof supabase
     samplings: act.samplings,
     harvests: act.harvests,
     expenses: act.expenses,
+    indirectCost: indirect.error ? 0 : Number(indirect.data ?? 0),
   };
   return { raw: { cycle: c, ...act, all }, data };
 }
