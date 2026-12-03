@@ -1,15 +1,13 @@
 "use client";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { buildRow, KIND_LABEL, load, QUEUE_KEY, save, syncQueue, type Pending } from "@/lib/offline-queue";
-import { FIELDS, isMissingColumn, withoutDetail, type RecordContext } from "@/lib/registro";
-import {
-  ACCIONES, accionHref, addDays, bulkTotals, checkFeedLine, feedRef, parseAccion, stageOf, STAGE_LABEL,
-  type Accion, type BulkCheck, type FeedCommon, type Stage,
-} from "@/lib/acciones";
+import { isMissingColumn, withoutDetail } from "@/lib/registro";
+import { ACCIONES, accionHref, feedRef, parseAccion, stageOf, STAGE_LABEL, type Accion, type Stage } from "@/lib/acciones";
+import { BulkEntry, ctxOf } from "./BulkEntry";
 import type { ActionCycle, FarmOption } from "@/lib/acciones-data";
 import { confirmRecord, formValues, RecordFields } from "@/components/RecordFields";
 import type { WaterRanges } from "@/lib/kpis";
@@ -31,12 +29,9 @@ const uuid = () =>
     : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (+c ^ (Math.random() * 16) >> (+c / 4)).toString(16));
 const daysSince = (from: string, to: string) => Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000);
 
-const ctxOf = (c: ActionCycle | undefined, ranges?: WaterRanges): RecordContext =>
-  c ? { stockingDate: c.stocking_date, larvaeStocked: c.larvae_stocked, hectares: c.hectares, lastWeightG: c.last_weight_g, lastSamplingDate: c.last_sampling_date, ranges } : { ranges };
-const METHODS = FIELDS.feedings.find((f) => f.name === "method")!.options!;
 
-export default function RegistrarClient({ companyId, cycles: serverCycles, farms: serverFarms, ranges }: {
-  companyId: string; cycles: ActionCycle[]; farms: FarmOption[]; ranges?: WaterRanges;
+export default function RegistrarClient({ companyId, cycles: serverCycles, farms: serverFarms, ranges, isAdmin }: {
+  companyId: string; cycles: ActionCycle[]; farms: FarmOption[]; ranges?: WaterRanges; isAdmin: boolean;
 }) {
   const params = useSearchParams();
   const [accion, setAccion] = useState<Accion>(() => parseAccion(params.get("accion")));
@@ -162,7 +157,7 @@ export default function RegistrarClient({ companyId, cycles: serverCycles, farms
 
   const actionNav = (
     <nav className="page-tabs action-tabs" aria-label="Qué registrar">
-      {(Object.keys(ACCIONES) as Accion[]).map((a) => (
+      {(Object.keys(ACCIONES) as Accion[]).filter((a) => isAdmin || !ACCIONES[a].adminOnly).map((a) => (
         <Link key={a} href={accionHref(a)} prefetch={false} aria-current={a === accion ? "page" : undefined}>{ACCIONES[a].label}</Link>
       ))}
     </nav>
@@ -189,7 +184,9 @@ export default function RegistrarClient({ companyId, cycles: serverCycles, farms
       {listDate && <p className="page-sub">Lista de piscinas guardada el {fmtDateTime(listDate)}</p>}
       {msg && <p className={`flash ${msg.error ? "flash-error" : "flash-ok"}`} role="status">{msg.text}</p>}
 
-      {cycles.length === 0 ? (
+      {meta.adminOnly && !isAdmin ? (
+        <div className="panel empty"><h2>Solo para administradores</h2><p>Las cosechas las registra la administración. Pide a un administrador que la registre.</p></div>
+      ) : cycles.length === 0 ? (
         <div className="panel empty"><h2>No hay piscinas en cultivo</h2><p>Registra una siembra en <Link href="/piscinas">Piscinas</Link> (con señal) para empezar a registrar.</p></div>
       ) : (
         <>
@@ -219,7 +216,7 @@ export default function RegistrarClient({ companyId, cycles: serverCycles, farms
           </div>
 
           {bulk ? (
-            <FeedBulk cycles={visible} today={today} stageFor={stageFor} ranges={ranges} companyId={companyId} enqueue={enqueue} setMsg={setMsg} online={online} fedToday={fedToday} />
+            <BulkEntry accion={accion as Exclude<Accion, "cosechas">} cycles={visible} today={today} stageFor={stageFor} ranges={ranges} companyId={companyId} enqueue={enqueue} setMsg={setMsg} online={online} />
           ) : (
             <section className="panel">
               {selected ? (
@@ -235,6 +232,9 @@ export default function RegistrarClient({ companyId, cycles: serverCycles, farms
                     <RecordFields kind={kind} ctx={ctxOf(selected, ranges)} />
                     <button>Guardar en {selected.pond}</button>
                   </form>
+                  {kind === "harvests" && (
+                    <p className="panel-note panel-note-end">Después de la cosecha final, cierra la corrida en <Link href={`/ciclos/${selected.id}?tab=registrar`}>la ficha de {selected.pond}</Link>.</p>
+                  )}
                 </>
               ) : (
                 <p className="panel-body muted">{visible.length ? "Elige la piscina para registrar." : "Ninguna piscina cumple los filtros."}</p>
@@ -280,130 +280,5 @@ function FeedRefLine({ cycle, today }: { cycle: ActionCycle; today: string }) {
       {ref.yesterday ? <>Ayer: <b>{fmtN(ref.yesterday.kg)} kg</b></> : "Ayer: sin registro"}
       {ref.avg7 != null && <> · promedio de 7 días: <b>{fmtN(ref.avg7)} kg</b></>}
     </p>
-  );
-}
-
-type Line = Record<string, string>;
-const STATUS: Record<BulkCheck["status"], [string, string]> = {
-  vacio: ["neutral", "Sin dato"], listo: ["verde", "Listo"], aviso: ["amarillo", "Confirmar"], error: ["rojo", "Corregir"],
-};
-
-/** Alimento del día de varias piscinas: una fila por piscina, lo común arriba, un registro por fila. */
-function FeedBulk({ cycles, today, stageFor, ranges, companyId, enqueue, setMsg, online, fedToday }: {
-  cycles: ActionCycle[]; today: string; stageFor: (c: ActionCycle) => Stage; ranges?: WaterRanges; companyId: string;
-  enqueue: (items: Pending[]) => boolean; setMsg: (m: { text: string; error?: boolean } | null) => void; online: boolean;
-  fedToday: (c: ActionCycle) => boolean;
-}) {
-  const [common, setCommon] = useState<FeedCommon>({ date: today });
-  const [lines, setLines] = useState<Record<string, Line>>({});
-  useEffect(() => setCommon((c) => (c.date ? c : { ...c, date: today })), [today]);
-
-  const rows = useMemo(() => cycles.map((c) => {
-    const ref = feedRef(c.feeds, common.date || today);
-    const values = lines[c.id] ?? {};
-    const check = checkFeedLine(values, common, { ...ctxOf(c, ranges), today }, ref.avg7);
-    return { c, ref, values, check };
-  }), [cycles, lines, common, today, ranges]);
-  const totals = bulkTotals(rows);
-  const problems = rows.filter((r) => r.check.status === "error" || r.check.status === "aviso");
-
-  const setCell = (id: string, name: string, v: string) => setLines((l) => ({ ...l, [id]: { ...l[id], [name]: v } }));
-  const setC = (name: keyof FeedCommon, v: string) => setCommon((c) => ({ ...c, [name]: v }));
-
-  function copyYesterday() {
-    const day = common.date || today;
-    const next: Record<string, Line> = { ...lines };
-    let n = 0;
-    for (const { c } of rows) {
-      const y = feedRef(c.feeds, day).yesterday;
-      if (!y || next[c.id]?.bags || next[c.id]?.kg) continue;
-      next[c.id] = { ...next[c.id], ...(y.bags ? { bags: String(y.bags) } : { kg: String(y.kg) }), ...(y.rations ? { rations: String(y.rations) } : {}) };
-      n++;
-    }
-    setLines(next);
-    setMsg({ text: n ? `Se copió el alimento de ayer en ${n} piscina(s). Corrige lo que cambió.` : "No hay alimento de ayer para copiar en las filas vacías." });
-  }
-
-  function saveAll() {
-    if (!common.date) return setMsg({ text: "Falta la fecha", error: true });
-    const errors = rows.filter((r) => r.check.status === "error");
-    if (errors.length) return setMsg({ text: `Corrige ${errors.length === 1 ? "la fila marcada" : `las ${errors.length} filas marcadas`} (${errors.map((r) => r.c.pond).join(", ")}).`, error: true });
-    const ok = rows.filter((r) => r.check.status === "listo" || r.check.status === "aviso");
-    if (!ok.length) return setMsg({ text: "Escribe los sacos o los kg de al menos una piscina.", error: true });
-    const warn = ok.filter((r) => r.check.status === "aviso");
-    if (warn.length && !window.confirm(`Revisa antes de guardar:\n\n${warn.map((r) => `• ${r.c.pond}: ${r.check.warnings.join(" ")}`).join("\n")}\n\n¿Guardar de todas formas?`)) return;
-    const already = ok.filter((r) => r.c.feeds.some((f) => f.date === common.date));
-    if (already.length && !window.confirm(`${already.map((r) => r.c.pond).join(", ")} ya ${already.length === 1 ? "tiene" : "tienen"} alimento registrado ese día. Se agregará otro registro. ¿Seguir?`)) return;
-    const at = new Date().toISOString();
-    const items: Pending[] = ok.map((r) => ({ id: uuid(), kind: "feedings", company_id: companyId, cycle_id: r.c.id, pond: r.c.pond, row: r.check.result!.row!, saved_at: at }));
-    if (!enqueue(items)) return;
-    setLines({});
-    setMsg({ text: `Se guardaron ${items.length} registros de alimento${online ? "" : " en el teléfono"}.` });
-  }
-
-  if (!cycles.length) return <div className="panel empty"><p>Ninguna piscina cumple los filtros.</p></div>;
-
-  return (
-    <section className="panel">
-      <div className="bulk-common">
-        <label>Fecha<input type="date" value={common.date} max={addDays(today, 1)} onChange={(e) => setC("date", e.target.value)} /></label>
-        <label>Marca<input value={common.brand ?? ""} placeholder="Ej. Nicovita" onChange={(e) => setC("brand", e.target.value)} /></label>
-        <label>Tipo o etapa<input value={common.feed_type ?? ""} placeholder="Ej. engorde 2,0 mm" onChange={(e) => setC("feed_type", e.target.value)} /></label>
-        <label>Forma de alimentar
-          <select value={common.method ?? ""} onChange={(e) => setC("method", e.target.value)}>
-            {METHODS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-          </select>
-        </label>
-        <label>Precio por kg (USD)<input inputMode="decimal" value={common.price_kg ?? ""} placeholder="Opcional" onChange={(e) => setC("price_kg", e.target.value)} /></label>
-        <label>Egreso de bodega<input value={common.warehouse_doc ?? ""} placeholder="Opcional" onChange={(e) => setC("warehouse_doc", e.target.value)} /></label>
-      </div>
-      <div className="panel-head">
-        <h2>Alimento por piscina</h2><span className="count">{cycles.length}</span>
-        <span className="panel-meta">La corrida y la etapa son las de cada piscina. Las filas vacías no se guardan.</span>
-        <button type="button" className="secondary small" onClick={copyYesterday}>Copiar de ayer</button>
-      </div>
-      <div className="bulk-scroll">
-        <table className="data bulk-table">
-          <thead>
-            <tr><th>Piscina</th><th>Etapa</th><th className="num">Días</th><th className="num">Peso</th><th className="num">Ayer</th><th className="num">Sacos de 25 kg</th><th className="num">kg</th><th className="num">Raciones</th><th>Estado</th></tr>
-          </thead>
-          <tbody>
-            {rows.map(({ c, ref, values, check }) => {
-              const bad = check.status === "error" ? "is-bad" : check.status === "aviso" ? "is-warn" : "";
-              const kgHint = !values.kg && values.bags && check.result?.row?.kg ? fmtN(Number(check.result.row.kg), 1) : "";
-              const [cls, label] = STATUS[check.status];
-              return (
-                <tr key={c.id} className={bad}>
-                  <th scope="row">{c.pond}{fedToday(c) && <span className="row-note">ya tiene hoy</span>}</th>
-                  <td data-l="Etapa"><span className="stage-chip">{STAGE_LABEL[stageFor(c)]}</span></td>
-                  <td className="num" data-l="Días">{Math.max(0, daysSince(c.stocking_date, today))}</td>
-                  <td className="num" data-l="Peso">{c.last_weight_g != null ? `${fmtN(c.last_weight_g, 1)} g` : "—"}</td>
-                  <td className="num" data-l="Ayer">{ref.yesterday ? `${fmtN(ref.yesterday.kg)} kg` : "—"}</td>
-                  <td className="num" data-l="Sacos"><input aria-label={`Sacos en ${c.pond}`} inputMode="decimal" value={values.bags ?? ""} onChange={(e) => setCell(c.id, "bags", e.target.value)} /></td>
-                  <td className="num" data-l="kg"><input aria-label={`Kg en ${c.pond}`} inputMode="decimal" value={values.kg ?? ""} placeholder={kgHint} onChange={(e) => setCell(c.id, "kg", e.target.value)} /></td>
-                  <td className="num" data-l="Raciones"><input aria-label={`Raciones en ${c.pond}`} inputMode="numeric" value={values.rations ?? ""} onChange={(e) => setCell(c.id, "rations", e.target.value)} /></td>
-                  <td data-l="Estado"><span className={`status ${cls}`}>{label}</span></td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-      {problems.length > 0 && (
-        <ul className="bulk-msgs" aria-live="polite">
-          {problems.map((r) => (
-            <li key={r.c.id} className={r.check.status === "error" ? "error" : "warn"}>
-              <b>{r.c.pond}:</b> {r.check.error ?? r.check.warnings.join(" ")}{r.check.status === "aviso" ? " Se guarda si confirmas." : ""}
-            </li>
-          ))}
-        </ul>
-      )}
-      <div className="bulk-foot">
-        <span>Total: <b>{fmtN(totals.bags, 1)} sacos</b> · <b>{fmtN(totals.kg, 1)} kg</b>{totals.cost > 0 && <> · <b>USD {fmtN(totals.cost, 2)}</b></>} · {totals.count} de {cycles.length} piscinas</span>
-        <button type="button" onClick={saveAll} disabled={totals.count === 0}>
-          {totals.count === 1 ? "Guardar 1 registro" : `Guardar ${totals.count} registros`}
-        </button>
-      </div>
-    </section>
   );
 }

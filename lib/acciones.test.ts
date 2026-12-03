@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, bulkTotals, checkFeedLine, dayIn, feedDropWarning, feedRef, parseAccion, pendingCounts, stageOf } from "./acciones";
+import { addDays, bulkTotals, checkFeedLine, checkSamplingLine, checkWaterLine, samplingPreview, waterOutOfRange, dayIn, feedDropWarning, feedRef, parseAccion, pendingCounts, stageOf } from "./acciones";
 
 describe("parseAccion", () => {
   it("acepta las acciones conocidas y por defecto es alimento", () => {
@@ -82,5 +82,41 @@ describe("feedDropWarning", () => {
   it("avisa solo con cambios grandes", () => {
     expect(feedDropWarning(480, 500)).toBeNull();
     expect(feedDropWarning(1000, 500)).toMatch(/más/);
+  });
+});
+
+describe("checkSamplingLine", () => {
+  const ctx = { stockingDate: "2026-10-01", hectares: 5, larvaeStocked: 600000, lastWeightG: 12, lastSamplingDate: "2026-11-26", today: "2026-12-03" };
+  it("vacía, incompleta o lista", () => {
+    expect(checkSamplingLine({}, { date: "2026-12-03" }, ctx).status).toBe("vacio");
+    expect(checkSamplingLine({ sample_count: "100" }, { date: "2026-12-03" }, ctx).status).toBe("error");
+    const c = checkSamplingLine({ sample_count: "100", sample_weight_g: "1350" }, { date: "2026-12-03" }, ctx);
+    expect(c.status).toBe("listo");
+    expect(c.result?.row?.avg_weight_g).toBe(13.5);
+  });
+  it("la atarraya necesita el área común", () => {
+    const v = { sample_count: "100", sample_weight_g: "1350", cast_count: "20", cast_animals: "1000" };
+    expect(checkSamplingLine(v, { date: "2026-12-03" }, ctx).error).toMatch(/área de la atarraya/);
+    const c = checkSamplingLine(v, { date: "2026-12-03", cast_area_m2: "5" }, ctx);
+    expect(c.result?.row?.estimated_population).toBe(500000);
+  });
+  it("vista previa: peso, crecimiento semanal y supervivencia", () => {
+    const p = samplingPreview({ sample_count: "100", sample_weight_g: "1350", cast_count: "20", cast_animals: "1000" }, { date: "2026-12-03", cast_area_m2: "5" }, ctx);
+    expect(p.avgWeightG).toBe(13.5);
+    expect(p.perWeek).toBeCloseTo(1.5);
+    expect(p.survival).toBeCloseTo(83.33, 1);
+  });
+});
+
+describe("checkWaterLine", () => {
+  const ranges = { oxygenMin: 3, phMin: 7.5, phMax: 8.5, tempMin: 26, tempMax: 32 };
+  const ctx = { stockingDate: "2026-10-01", ranges, today: "2026-12-03" };
+  it("marca fuera de rango y avisa", () => {
+    expect(checkWaterLine({}, { taken_at: "2026-12-03T05:00" }, ctx).status).toBe("vacio");
+    expect([...waterOutOfRange({ oxygen_mg_l: "2,1", ph: "9", temp_c: "28" }, ranges)].sort()).toEqual(["oxygen_mg_l", "ph"]);
+    const c = checkWaterLine({ oxygen_mg_l: "2,1", ph: "9" }, { taken_at: "2026-12-03T05:00" }, ctx);
+    expect(c.status).toBe("aviso");
+    expect(c.warnings.join(" ")).toMatch(/pH fuera del rango/);
+    expect(checkWaterLine({ oxygen_mg_l: "5" }, { taken_at: "2026-12-03T05:00" }, ctx).status).toBe("listo");
   });
 });

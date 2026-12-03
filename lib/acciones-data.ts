@@ -14,6 +14,8 @@ export type ActionCycle = {
   last_sampling_date?: string | null;
   farm_id: string | null;
   has_harvest: boolean;
+  /** Última lectura de agua (referencia en la carga masiva). */
+  last_water?: { taken_at: string; oxygen_mg_l: number | null } | null;
   /** Alimento de los últimos 8 días (incluye hoy), para "ayer", el promedio y "Copiar de ayer". */
   feeds: FeedDay[];
 };
@@ -34,14 +36,15 @@ export async function loadActionData(db: Db, companyId: string) {
   const since = addDays(today, -8);
   // Sin la migración 0009 no hay camaroneras; sin la 0011, el alimento no tiene sacos ni raciones.
   const readFeeds = (cols: string) => db.from("feedings").select(cols).in("cycle_id", ids).gte("date", since).limit(5000);
-  const [pondFarm, samplings, feedsFull, harvests] = ids.length
+  const [pondFarm, samplings, feedsFull, harvests, water] = ids.length
     ? await Promise.all([
         db.from("ponds").select("id, farm_id").in("id", pondIds),
         db.from("samplings").select("cycle_id, date, avg_weight_g").in("cycle_id", ids).order("date", { ascending: false }).limit(2000),
         readFeeds("cycle_id, date, kg, bags, rations, voided_at"),
         db.from("harvests").select("cycle_id").in("cycle_id", ids),
+        db.from("water_readings").select("cycle_id, taken_at, oxygen_mg_l").in("cycle_id", ids).gte("taken_at", `${addDays(today, -14)}T00:00:00-05:00`).order("taken_at", { ascending: false }).limit(3000),
       ])
-    : [null, null, null, null];
+    : [null, null, null, null, null];
   let feedRows = (feedsFull?.data ?? []) as any[];
   if (feedsFull?.error) feedRows = (((await readFeeds("cycle_id, date, kg")).data) ?? []) as any[];
   feedRows = feedRows.filter((f) => !f.voided_at);
@@ -49,6 +52,9 @@ export async function loadActionData(db: Db, companyId: string) {
   const farmOf = new Map<string, string | null>(pondFarm?.error ? [] : (pondFarm?.data ?? []).map((p: any) => [p.id, p.farm_id ?? null]));
   const lastSampling = new Map<string, { date: string; avg_weight_g: number }>();
   for (const s of (samplings?.data ?? []) as any[]) if (!lastSampling.has(s.cycle_id)) lastSampling.set(s.cycle_id, s);
+  const lastWater = new Map<string, { taken_at: string; oxygen_mg_l: number | null }>();
+  for (const w of (water?.data ?? []) as any[])
+    if (!lastWater.has(w.cycle_id)) lastWater.set(w.cycle_id, { taken_at: w.taken_at, oxygen_mg_l: w.oxygen_mg_l == null ? null : Number(w.oxygen_mg_l) });
   const harvested = new Set(((harvests?.data ?? []) as any[]).map((h) => h.cycle_id as string));
   const feedsOf = new Map<string, FeedDay[]>();
   for (const f of feedRows) {
@@ -67,6 +73,7 @@ export async function loadActionData(db: Db, companyId: string) {
     last_sampling_date: lastSampling.get(c.id)?.date ?? null,
     farm_id: farmOf.get(c.pond_id) ?? null,
     has_harvest: harvested.has(c.id),
+    last_water: lastWater.get(c.id) ?? null,
     feeds: feedsOf.get(c.id) ?? [],
   }));
   const farmRows = (farmsRes.error ? [] : farmsRes.data ?? []) as { id: string; code: string; name: string }[];
@@ -79,7 +86,7 @@ export async function loadActionData(db: Db, companyId: string) {
 }
 
 /** Piscinas sin registro de hoy (alimento, agua) o de la semana (muestreo), para el menú. */
-export async function loadPendingCounts(db: Db, companyId: string): Promise<Record<Accion, number> | null> {
+export async function loadPendingCounts(db: Db, companyId: string): Promise<Partial<Record<Accion, number>> | null> {
   const today = dayIn();
   const { data: cycles, error } = await db.from("cycles").select("id, stocking_date").eq("company_id", companyId).is("closed_at", null);
   if (error || !cycles?.length) return null;
