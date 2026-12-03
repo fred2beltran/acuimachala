@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { COMPANY_COOKIE, requireCompany } from "@/lib/data";
-import { buildRecord, isMissingColumn, withoutDetail, type RecordKind } from "@/lib/registro";
+import { buildRecord, docLabel, isMissingColumn, RECORD_LABEL, withoutDetail, type RecordKind } from "@/lib/registro";
 
 const str = (f: FormData, k: string) => {
   const v = f.get(k);
@@ -83,45 +83,111 @@ export async function startCycle(f: FormData) {
   redirect(`/ciclos/${data.id}?ok=${encodeURIComponent("Siembra registrada")}`);
 }
 
-type Kind = "feedings" | "water_readings" | "samplings" | "harvests" | "expenses";
-const SAVED: Record<Kind, string> = { feedings: "Registro de alimentación", water_readings: "Registro de calidad de agua", samplings: "Muestreo", harvests: "Registro de cosecha", expenses: "Gasto" };
+type Kind = RecordKind;
+const KINDS: Kind[] = ["feedings", "water_readings", "samplings", "harvests", "expenses"];
+const isKind = (k: string): k is Kind => (KINDS as string[]).includes(k);
 
-export async function addRecord(kind: Kind, cycleId: string, f: FormData) {
-  const { supabase } = await requireCompany();
-  const path = `/ciclos/${cycleId}`;
-  // El registro va a la empresa dueña del ciclo, no a la empresa activa del menú:
-  // quien pertenece a dos empresas (p. ej. la suya y la demo) puede abrir ciclos de ambas.
-  const { data: cycle } = await supabase
+/** Ciclo dueño del registro y lo que hace falta para validar. */
+async function cycleFor(supabase: Awaited<ReturnType<typeof requireCompany>>["supabase"], cycleId: string) {
+  const { data } = await supabase
     .from("cycles")
     .select("company_id, stocking_date, larvae_stocked, ponds(hectares)")
     .eq("id", cycleId)
     .maybeSingle();
+  if (!data) return null;
+  const pond = data.ponds as unknown as { hectares: number | string } | null;
+  return {
+    company_id: data.company_id as string,
+    ctx: { stockingDate: data.stocking_date as string, larvaeStocked: Number(data.larvae_stocked), hectares: pond ? Number(pond.hectares) : undefined },
+  };
+}
+const values = (f: FormData) => Object.fromEntries([...f.entries()].filter(([k]) => !k.startsWith("$")).map(([k, v]) => [k, String(v)]));
+
+export async function addRecord(kind: Kind, cycleId: string, f: FormData) {
+  const { supabase } = await requireCompany();
+  const path = `/ciclos/${cycleId}`;
   const where = `&tab=registrar&form=${kind}`;
+  if (!isKind(kind)) fail(path, "Tipo de registro desconocido", where);
+  // El registro va a la empresa dueña del ciclo, no a la empresa activa del menú:
+  // quien pertenece a dos empresas (p. ej. la suya y la demo) puede abrir ciclos de ambas.
+  const cycle = await cycleFor(supabase, cycleId);
   if (!cycle) fail(path, "No se encontró el ciclo", where);
+  // Misma validación que en el formulario (lib/registro.ts): aquí solo frenan los errores;
+  // los avisos ya se confirmaron en el navegador.
+  const built = buildRecord(kind, values(f), cycle.ctx);
+  if (!built.row) fail(path, built.error ?? "Revisa los datos", where);
   const base = { company_id: cycle.company_id, cycle_id: cycleId };
-  let row: Record<string, unknown>;
-  if (kind === "expenses") {
-    row = { date: str(f, "date"), category: str(f, "category"), amount: n(f, "amount"), note: str(f, "note") };
-  } else {
-    // Misma validación que en el formulario (lib/registro.ts): aquí solo frenan los errores;
-    // los avisos ya se confirmaron en el navegador.
-    const values = Object.fromEntries([...f.entries()].map(([k, v]) => [k, String(v)]));
-    const pond = cycle.ponds as unknown as { hectares: number | string } | null;
-    const built = buildRecord(kind as RecordKind, values, {
-      stockingDate: cycle.stocking_date,
-      larvaeStocked: Number(cycle.larvae_stocked),
-      hectares: pond ? Number(pond.hectares) : undefined,
-    });
-    if (!built.row) fail(path, built.error ?? "Revisa los datos", where);
-    row = built.row;
-  }
-  let { error } = await supabase.from(kind).insert({ ...base, ...row });
-  // Si la migración 0010 (detalle del muestreo) aún no se ejecutó, se guarda sin esas columnas.
-  if (error && kind === "samplings" && isMissingColumn(error)) ({ error } = await supabase.from(kind).insert({ ...base, ...withoutDetail(row) }));
+  const insert = (row: Record<string, unknown>) => supabase.from(kind).insert({ ...base, ...row }).select("*").single();
+  let { data, error } = await insert(built.row);
+  // Si las migraciones 0010/0011 aún no se ejecutaron, se guarda sin las columnas nuevas.
+  if (error && isMissingColumn(error)) ({ data, error } = await insert(withoutDetail(built.row, kind)));
   if (error) fail(path, friendly(error), where);
   revalidatePath(path);
   revalidatePath("/");
-  redirect(`${path}?tab=registrar&form=${kind}&ok=${encodeURIComponent(`${SAVED[kind]} guardado`)}`);
+  const num = docLabel(kind, (data as { doc_number?: number } | null)?.doc_number);
+  redirect(`${path}?tab=registrar&form=${kind}&ok=${encodeURIComponent(num ? `Registro ${num} de ${RECORD_LABEL[kind].toLowerCase()} guardado` : `Registro de ${RECORD_LABEL[kind].toLowerCase()} guardado`)}`);
+}
+
+/** Corrige un registro. Quedan en el historial el antes y el después (migración 0011). */
+export async function updateRecord(kind: Kind, cycleId: string, f: FormData) {
+  const { supabase } = await requireCompany();
+  const id = str(f, "id") ?? "";
+  const path = `/ciclos/${cycleId}`;
+  const where = `&tab=historial&editar=${kind}.${id}`;
+  if (!isKind(kind)) fail(path, "Tipo de registro desconocido", where);
+  const cycle = await cycleFor(supabase, cycleId);
+  if (!cycle) fail(path, "No se encontró el ciclo", where);
+  const built = buildRecord(kind, values(f), cycle.ctx, { update: true });
+  if (!built.row) fail(path, built.error ?? "Revisa los datos", where);
+  const update = (row: Record<string, unknown>) =>
+    supabase.from(kind).update(row).eq("id", id).eq("cycle_id", cycleId).select("doc_number").maybeSingle();
+  let { data, error } = await update(built.row);
+  if (error && isMissingColumn(error)) ({ data, error } = await update(withoutDetail(built.row, kind)));
+  if (error) fail(path, friendly(error), where);
+  // Sin fila actualizada: RLS no lo permitió (pasaron los 2 días o no es suyo).
+  if (!data) fail(path, "No puedes editar este registro: solo quien lo registró, durante 2 días, o la administración.", where);
+  revalidatePath(path);
+  revalidatePath("/");
+  const num = docLabel(kind, (data as { doc_number?: number }).doc_number);
+  redirect(`${path}?tab=historial&ok=${encodeURIComponent(num ? `Registro ${num} corregido` : `Registro de ${RECORD_LABEL[kind].toLowerCase()} corregido`)}`);
+}
+
+/** Anula un registro (no se borra: conserva su número y queda en el historial). */
+export async function voidRecord(kind: Kind, cycleId: string, f: FormData) {
+  const { supabase } = await requireCompany();
+  const id = str(f, "id") ?? "";
+  const reason = str(f, "void_reason");
+  const path = `/ciclos/${cycleId}`;
+  const where = `&tab=historial&editar=${kind}.${id}`;
+  if (!isKind(kind)) fail(path, "Tipo de registro desconocido", where);
+  if (!reason) fail(path, "Escribe el motivo de la anulación", where);
+  const { data, error } = await supabase
+    .from(kind)
+    .update({ voided_at: new Date().toISOString(), void_reason: reason })
+    .eq("id", id)
+    .eq("cycle_id", cycleId)
+    .select("doc_number")
+    .maybeSingle();
+  if (error) fail(path, isMissingColumn(error) ? "Para anular registros falta ejecutar la migración 0011 en Supabase." : friendly(error), where);
+  if (!data) fail(path, "No puedes anular este registro: solo quien lo registró, durante 2 días, o la administración.", where);
+  revalidatePath(path);
+  revalidatePath("/");
+  redirect(`${path}?tab=historial&ok=${encodeURIComponent(`Registro ${docLabel(kind, data.doc_number)} anulado`)}`);
+}
+
+/** Vuelve a activar un registro anulado (solo administración). */
+export async function restoreRecord(kind: Kind, cycleId: string, f: FormData) {
+  const { supabase } = await requireCompany();
+  const id = str(f, "id") ?? "";
+  const path = `/ciclos/${cycleId}`;
+  const where = `&tab=historial&editar=${kind}.${id}`;
+  if (!isKind(kind)) fail(path, "Tipo de registro desconocido", where);
+  const { data, error } = await supabase.from(kind).update({ voided_at: null }).eq("id", id).eq("cycle_id", cycleId).select("doc_number").maybeSingle();
+  if (error) fail(path, friendly(error), where);
+  if (!data) fail(path, "Solo la administración puede reactivar un registro anulado.", where);
+  revalidatePath(path);
+  revalidatePath("/");
+  redirect(`${path}?tab=historial&ok=${encodeURIComponent(`Registro ${docLabel(kind, data.doc_number)} reactivado`)}`);
 }
 
 /** Corrige los datos de la siembra. El costo de larva del libro (etapa 20) se actualiza solo. */

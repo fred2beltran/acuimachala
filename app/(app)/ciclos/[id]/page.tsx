@@ -8,7 +8,8 @@ import { Delta, Metric } from "@/components/Metric";
 import { Sparkline } from "@/components/Sparkline";
 import { IconField } from "@/components/icons";
 import { RecordForm } from "@/components/RecordFields";
-import type { RecordContext } from "@/lib/registro";
+import { Historial } from "./Historial";
+import type { RecordContext, RecordKind } from "@/lib/registro";
 import { feedByDay, feedSignals, pctChange, survivalSignals } from "@/lib/dashboard";
 import { pondStatus } from "@/lib/pond-status";
 import { computeCycleKpis, waterAlerts } from "@/lib/kpis";
@@ -19,7 +20,6 @@ import { addRecord, closeCycle, updateStocking } from "../../actions";
 
 export const metadata: Metadata = { title: "Ciclo" };
 
-const CATEGORIES: Record<string, string> = { energia: "Energía", insumos: "Insumos", mano_obra: "Mano de obra", combustible: "Combustible", otros: "Otros" };
 const TABS = [
   { id: "resumen", label: "Resumen" },
   { id: "registrar", label: "Registrar" },
@@ -28,12 +28,12 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
 
-type Search = { error?: string; ok?: string; tab?: string; form?: string };
+type Search = { error?: string; ok?: string; tab?: string; form?: string; editar?: string };
 
 export default async function CyclePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Search> }) {
   const { id } = await params;
-  const { error, ok, tab: tabParam, form } = await searchParams;
-  const { supabase, membership: active, memberships } = await requireCompany();
+  const { error, ok, tab: tabParam, form, editar } = await searchParams;
+  const { supabase, user, membership: active, memberships } = await requireCompany();
   const loaded = await loadCycleData(supabase, id);
   if (!loaded) notFound();
   const { raw, data } = loaded;
@@ -55,6 +55,13 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
     ranges,
   };
   const survivalText = k.survivalPct == null ? "sin conteo" : `${fmt(k.survivalPct, 1)} %`;
+  // Cosechas y gastos los ve y registra la administración.
+  const historyKinds: RecordKind[] = isAdmin ? ["feedings", "water_readings", "samplings", "harvests", "expenses"] : ["feedings", "water_readings", "samplings", "harvests"];
+  // Cambios del registro abierto en el panel (tabla de la migración 0011; sin ella, nada).
+  const editId = editar?.split(".")[1];
+  const recordHistory = editId
+    ? ((await supabase.from("record_history").select("*").eq("record_id", editId).order("changed_at", { ascending: false }).limit(50)).data ?? [])
+    : [];
 
   const tabs = TABS.filter((t) => t.id !== "registrar" || open);
   const tab: Tab = tabs.some((t) => t.id === tabParam) ? (tabParam as Tab) : "resumen";
@@ -111,7 +118,7 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
         ))}
       </nav>
 
-      {!form && <Flash ok={ok} error={error} />}
+      {!form && !editar && <Flash ok={ok} error={error} />}
       {tab !== "registrar" && status && status.light !== "verde" && (
         <section className={`notice ${status.light}`} aria-label="Estado de la piscina">
           <span className={`dot ${status.light}`} aria-hidden="true" />
@@ -271,13 +278,7 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
                 <details open={isOpen("expenses")}>
                   <summary>Gasto</summary>
                   {formMsg("expenses")}
-                  <form action={act("expenses")} className="inline">
-                    <label>Fecha<input name="date" type="date" defaultValue={today()} required /></label>
-                    <label>Categoría<select name="category">{Object.entries(CATEGORIES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
-                    <label>Monto (USD)<input name="amount" type="number" inputMode="decimal" step="0.01" min="0" required /></label>
-                    <label>Nota<input name="note" /></label>
-                    <SubmitButton>Guardar</SubmitButton>
-                  </form>
+                  <RecordForm kind="expenses" ctx={recordCtx} action={act("expenses")} />
                 </details>
                 <details open={isOpen("cierre")}>
                   <summary>Cerrar ciclo</summary>
@@ -295,51 +296,23 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
 
       {tab === "historial" && (
         <>
-          <History title="Alimentación" count={raw.feedings.length} limit={30}>
-            <thead><tr><th scope="col">Fecha</th><th scope="col" className="num">Kg</th><th scope="col">Marca</th><th scope="col" className="num">USD</th></tr></thead>
-            <tbody>{raw.feedings.slice(0, 30).map((r: any) => <tr key={r.id}><td>{fmtDate(r.date)}</td><td className="num">{fmt(Number(r.kg), 1)}</td><td>{r.brand ?? ""}</td><td className="num">{fmt(Number(r.cost), 2)}</td></tr>)}</tbody>
-          </History>
-          <History title="Calidad de agua" count={raw.water.length} limit={30}>
-            <thead><tr><th scope="col">Fecha y hora</th><th scope="col" className="num">OD (mg/L)</th><th scope="col" className="num">pH</th><th scope="col" className="num">°C</th><th scope="col" className="num">Salinidad (ppt)</th></tr></thead>
-            <tbody>{raw.water.slice(0, 30).map((r: any) => (
-              <tr key={r.id}>
-                <td>{fmtDateTime(r.taken_at)}</td>
-                <td className={`num${r.oxygen_mg_l != null && r.oxygen_mg_l < ranges.oxygenMin ? " cell-bad" : ""}`}>{r.oxygen_mg_l != null ? fmt(Number(r.oxygen_mg_l), 1) : ""}</td>
-                <td className={`num${r.ph != null && (r.ph < ranges.phMin || r.ph > ranges.phMax) ? " cell-bad" : ""}`}>{r.ph != null ? fmt(Number(r.ph), 2) : ""}</td>
-                <td className={`num${r.temp_c != null && (r.temp_c < ranges.tempMin || r.temp_c > ranges.tempMax) ? " cell-bad" : ""}`}>{r.temp_c != null ? fmt(Number(r.temp_c), 1) : ""}</td>
-                <td className="num">{r.salinity_ppt != null ? fmt(Number(r.salinity_ppt), 1) : ""}</td>
-              </tr>
-            ))}</tbody>
-          </History>
-          <History title="Muestreos" count={raw.samplings.length}>
-            <thead><tr><th scope="col">Fecha</th><th scope="col" className="num">Peso (g)</th><th scope="col" className="num">Población</th><th scope="col" className="num">Mortalidad</th><th scope="col">Notas</th></tr></thead>
-            <tbody>{raw.samplings.map((r: any) => <tr key={r.id}><td>{fmtDate(r.date)}</td><td className="num">{fmt(Number(r.avg_weight_g), 2)}</td><td className="num">{fmt(r.estimated_population)}</td><td className="num">{fmt(r.mortality_count)}</td><td className="cell-wrap">{r.notes ?? ""}</td></tr>)}</tbody>
-          </History>
-          <History title="Cosechas" count={raw.harvests.length}>
-            <thead><tr><th scope="col">Fecha</th><th scope="col" className="num">Libras</th><th scope="col" className="num">USD/lb</th><th scope="col">Comprador</th></tr></thead>
-            <tbody>{raw.harvests.map((r: any) => <tr key={r.id}><td>{fmtDate(r.date)}</td><td className="num">{fmt(Number(r.pounds))}</td><td className="num">{fmt(Number(r.price_per_lb), 2)}</td><td>{r.buyer ?? ""}</td></tr>)}</tbody>
-          </History>
-          <History title="Gastos" count={raw.expenses.length}>
-            <thead><tr><th scope="col">Fecha</th><th scope="col">Categoría</th><th scope="col" className="num">USD</th><th scope="col">Nota</th></tr></thead>
-            <tbody>{raw.expenses.map((r: any) => <tr key={r.id}><td>{fmtDate(r.date)}</td><td>{CATEGORIES[r.category] ?? r.category}</td><td className="num">{fmt(Number(r.amount), 2)}</td><td className="cell-wrap">{r.note ?? ""}</td></tr>)}</tbody>
-          </History>
-          <p className="muted small">El <a href={`/ciclos/${id}/excel`}>Excel del ciclo</a> trae todos los registros.</p>
+          <Historial
+            cycleId={id}
+            all={raw.all}
+            kinds={historyKinds}
+            ranges={ranges}
+            ctx={recordCtx}
+            isAdmin={isAdmin}
+            userId={user.id}
+            cycleOpen={open}
+            editing={editar}
+            history={recordHistory}
+            ok={editar ? ok : undefined}
+            error={editar ? error : undefined}
+          />
+          <p className="muted small">El <a href={`/ciclos/${id}/excel`}>Excel del ciclo</a> trae todos los registros, con su número y estado.</p>
         </>
       )}
     </>
-  );
-}
-
-function History({ title, count, limit, children }: { title: string; count: number; limit?: number; children: React.ReactNode }) {
-  return (
-    <section className="panel">
-      <header className="panel-head">
-        <h2>{title}</h2><span className="count">{count}</span>
-        {limit != null && count > limit && <span className="panel-meta">Últimos {limit}</span>}
-      </header>
-      {count === 0
-        ? <p className="panel-note">Sin registros todavía.</p>
-        : <div className="table-wrap"><table className="data">{children}</table></div>}
-    </section>
   );
 }

@@ -1,6 +1,7 @@
 // Tablas para exportar a Excel (y reutilizadas en el reporte imprimible).
 // Funciones puras: reciben los datos ya leídos y devuelven hojas con columnas y filas.
 import type { CycleKpis } from "./kpis";
+import { docLabel, type RecordKind } from "./registro";
 
 export type Column = { header: string; key: string; width?: number; numFmt?: string; date?: boolean };
 export type Sheet = { name: string; columns: Column[]; rows: Record<string, unknown>[] };
@@ -20,7 +21,17 @@ type Raw = {
   samplings: any[];
   harvests: any[];
   expenses: any[];
+  /** Todos los registros, con los anulados (si no viene, se usan los de arriba). */
+  all?: { feedings: any[]; water: any[]; samplings: any[]; harvests: any[]; expenses: any[] };
 };
+
+const CONTROL: Column[] = [
+  { header: "Nº", key: "numero", width: 12 },
+  { header: "Estado", key: "estado", width: 28 },
+];
+/** Número de documento y estado (vigente o anulado con su motivo) de cada registro. */
+const withDoc = (kind: RecordKind, rows: any[]) =>
+  rows.map((r) => ({ ...r, numero: docLabel(kind, r.doc_number), estado: r.voided_at ? `Anulado: ${r.void_reason ?? ""}` : "Vigente" }));
 
 export const kpiRows = (k: CycleKpis) => [
   { indicador: "Días de cultivo", valor: k.daysOfCulture, fmt: N0 },
@@ -66,6 +77,7 @@ export function cycleSheets(company: string, raw: Raw, k: CycleKpis): Sheet[] {
     columns,
     rows: [...rows].sort(byKey(sortKey)).map((r) => Object.fromEntries(columns.map((col) => [col.key, col.key === "category" ? CATEGORIES[r[col.key]] ?? r[col.key] : col.numFmt && !col.date ? finite(r[col.key]) : r[col.key] ?? ""]))),
   });
+  const all = raw.all ?? raw;
   return [
     resumen,
     sheet("Alimentación", [
@@ -73,7 +85,15 @@ export function cycleSheets(company: string, raw: Raw, k: CycleKpis): Sheet[] {
       { header: "Kg", key: "kg", width: 10, numFmt: N2 },
       { header: "Marca", key: "brand", width: 18 },
       { header: "Costo (USD)", key: "cost", width: 12, numFmt: N2 },
-    ], raw.feedings, "date"),
+      { header: "Sacos", key: "bags", width: 8, numFmt: N1 },
+      { header: "Tipo o etapa", key: "feed_type", width: 16 },
+      { header: "Proteína (%)", key: "protein_pct", width: 11, numFmt: N1 },
+      { header: "Raciones", key: "rations", width: 9, numFmt: N0 },
+      { header: "Forma", key: "method", width: 12 },
+      { header: "Egreso de bodega", key: "warehouse_doc", width: 16 },
+      { header: "Notas", key: "notes", width: 30 },
+      ...CONTROL,
+    ], withDoc("feedings", all.feedings), "date"),
     sheet("Calidad de agua", [
       { header: "Fecha y hora", key: "taken_at", width: 18, date: true, numFmt: DATETIME },
       { header: "Oxígeno (mg/L)", key: "oxygen_mg_l", width: 14, numFmt: N2 },
@@ -81,7 +101,13 @@ export function cycleSheets(company: string, raw: Raw, k: CycleKpis): Sheet[] {
       { header: "Temperatura (°C)", key: "temp_c", width: 16, numFmt: N1 },
       { header: "Salinidad (ppt)", key: "salinity_ppt", width: 14, numFmt: N1 },
       { header: "Recambio (%)", key: "water_exchange_pct", width: 12, numFmt: N1 },
-    ], raw.water, "taken_at"),
+      { header: "Secchi (cm)", key: "secchi_cm", width: 10, numFmt: N0 },
+      { header: "Amonio (mg/L)", key: "ammonia_mg_l", width: 12, numFmt: N2 },
+      { header: "Nitrito (mg/L)", key: "nitrite_mg_l", width: 12, numFmt: N2 },
+      { header: "Alcalinidad (mg/L)", key: "alkalinity_mg_l", width: 14, numFmt: N0 },
+      { header: "Notas", key: "notes", width: 30 },
+      ...CONTROL,
+    ], withDoc("water_readings", all.water), "taken_at"),
     sheet("Muestreos", [
       { header: "Fecha", key: "date", width: 12, date: true, numFmt: DATE },
       { header: "Peso promedio (g)", key: "avg_weight_g", width: 16, numFmt: N2 },
@@ -91,22 +117,35 @@ export function cycleSheets(company: string, raw: Raw, k: CycleKpis): Sheet[] {
       { header: "Área atarraya (m²)", key: "cast_area_m2", width: 16, numFmt: N2 },
       { header: "Capturados", key: "cast_animals", width: 12, numFmt: N0 },
       { header: "Población estimada", key: "estimated_population", width: 18, numFmt: N0 },
+      { header: "En muda (%)", key: "molting_pct", width: 11, numFmt: N0 },
+      { header: "Intestino lleno (%)", key: "full_gut_pct", width: 15, numFmt: N0 },
       { header: "Muertos vistos", key: "mortality_count", width: 14, numFmt: N0 },
       { header: "Observaciones", key: "notes", width: 30 },
-    ], raw.samplings, "date"),
+      ...CONTROL,
+    ], withDoc("samplings", all.samplings), "date"),
     sheet("Cosechas", [
       { header: "Fecha", key: "date", width: 12, date: true, numFmt: DATE },
       { header: "Libras", key: "pounds", width: 12, numFmt: N0 },
       { header: "Talla (g)", key: "avg_weight_g", width: 10, numFmt: N1 },
       { header: "Precio por lb (USD)", key: "price_per_lb", width: 16, numFmt: N2 },
       { header: "Comprador", key: "buyer", width: 20 },
-    ], raw.harvests, "date"),
+      { header: "Tipo", key: "harvest_type", width: 10 },
+      { header: "Presentación", key: "presentation", width: 12 },
+      { header: "Guía de remisión", key: "remission_guide", width: 20 },
+      { header: "Notas", key: "notes", width: 30 },
+      ...CONTROL,
+    ], withDoc("harvests", all.harvests), "date"),
     sheet("Gastos", [
       { header: "Fecha", key: "date", width: 12, date: true, numFmt: DATE },
       { header: "Categoría", key: "category", width: 16 },
       { header: "Monto (USD)", key: "amount", width: 12, numFmt: N2 },
-      { header: "Nota", key: "note", width: 30 },
-    ], raw.expenses, "date"),
+      { header: "Cantidad", key: "quantity", width: 10, numFmt: N2 },
+      { header: "Unidad", key: "unit", width: 10 },
+      { header: "Proveedor", key: "supplier", width: 18 },
+      { header: "Factura", key: "invoice_number", width: 20 },
+      { header: "Detalle", key: "note", width: 30 },
+      ...CONTROL,
+    ], withDoc("expenses", all.expenses), "date"),
   ];
 }
 

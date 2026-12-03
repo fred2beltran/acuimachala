@@ -48,3 +48,12 @@ Cada campo tiene un rango **imposible** (no se guarda) y uno **habitual** (se pi
 - Cosecha: avisa más de 15.000 lb/ha.
 
 Los mismos límites imposibles están en la base de datos (migración 0010) para registros nuevos.
+
+## Numeración, edición y anulación (migración 0011)
+
+- Cada registro recibe un número correlativo por empresa y tipo al guardarse: `ALI` alimentación, `AGU` calidad de agua, `MUE` muestreo, `COS` cosecha, `GAS` gasto (por ejemplo `ALI-000123`). Lo asigna la base de datos; no se puede cambiar, repetir ni saltar, ni siquiera con los registros que se envían desde Campo sin señal.
+- Los registros no se borran: se **anulan** con un motivo. Un registro anulado conserva su número, se ve tachado en el Historial y deja de contar en los indicadores y en Costos. La administración puede reactivarlo.
+- **Quién corrige:** quien hizo el registro, durante 2 días (alimentación, agua y muestreos); la administración, siempre. Cosechas y gastos, solo la administración.
+- Cada corrección, anulación o reactivación queda en `record_history` (quién, cuándo, valor anterior y nuevo) y se ve en el panel del registro.
+- El número de alimentación y de gasto (o la factura del gasto) viaja como documento al libro de Costos y al ERP.
+- En el Historial del ciclo, el número de cada fila abre el registro en el panel lateral para verlo, corregirlo o anularlo. El Excel del ciclo trae todos los campos, el número y el estado.

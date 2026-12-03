@@ -7,7 +7,15 @@
 //   suele ser un error de tipeo. Se pide confirmar antes de guardar.
 import { daysBetween, DEFAULT_RANGES, type WaterRanges } from "./kpis";
 
-export type RecordKind = "feedings" | "water_readings" | "samplings" | "harvests";
+export type RecordKind = "feedings" | "water_readings" | "samplings" | "harvests" | "expenses";
+
+/** Prefijo del número de documento de cada tipo de registro (numeración correlativa por empresa). */
+export const DOC_PREFIX: Record<RecordKind, string> = { feedings: "ALI", water_readings: "AGU", samplings: "MUE", harvests: "COS", expenses: "GAS" };
+export const RECORD_LABEL: Record<RecordKind, string> = { feedings: "Alimentación", water_readings: "Calidad de agua", samplings: "Muestreo", harvests: "Cosecha", expenses: "Gasto" };
+/** ALI-000123; sin número (registro anterior a la migración 0011), vacío. */
+export const docLabel = (kind: RecordKind, n: number | null | undefined) => (n == null ? "" : `${DOC_PREFIX[kind]}-${String(n).padStart(6, "0")}`);
+
+export const EXPENSE_CATEGORIES: [string, string][] = [["energia", "Energía"], ["insumos", "Insumos (químicos, probióticos, cal)"], ["mano_obra", "Mano de obra"], ["combustible", "Combustible"], ["otros", "Otros"]];
 
 export type FieldSpec = {
   name: string;
@@ -16,7 +24,11 @@ export type FieldSpec = {
   /** Ayuda corta bajo la casilla: qué es y cómo se mide. */
   hint?: string;
   placeholder?: string;
-  type?: "number" | "date" | "datetime-local" | "text";
+  type?: "number" | "date" | "datetime-local" | "text" | "select";
+  /** Opciones de una lista (valor, texto). */
+  options?: [string, string][];
+  /** Ocupa dos columnas (notas). */
+  wide?: boolean;
   step?: string;
   integer?: boolean;
   required?: boolean;
@@ -47,18 +59,41 @@ export const FIELDS: Record<RecordKind, FieldSpec[]> = {
   feedings: [
     { name: "date", label: "Fecha", type: "date", required: true },
     {
-      name: "kg", label: "Alimento entregado", unit: "kg", type: "number", step: "0.1", required: true, min: 0.1,
-      placeholder: "Ej. 250", hint: `Total del día en la piscina, sumando todas las raciones. 1 saco = ${KG_PER_BAG} kg.`,
+      name: "bags", label: "Sacos", unit: `de ${KG_PER_BAG} kg`, type: "number", step: "0.5", min: 0.5, max: 2000,
+      placeholder: "Ej. 10", hint: "Si escribes los sacos, la app calcula los kg.",
     },
-    { name: "brand", label: "Marca o tipo", type: "text", placeholder: "Ej. 35 % proteína" },
+    {
+      name: "kg", label: "Alimento entregado", unit: "kg", type: "number", step: "0.1", min: 0.1,
+      placeholder: "Ej. 250", hint: "Total del día en la piscina, sumando todas las raciones.",
+    },
+    {
+      name: "rations", label: "Raciones", unit: "en el día", type: "number", step: "1", integer: true, min: 1, max: 24, typical: [1, 8],
+      placeholder: "Ej. 2", hint: "Veces que se alimentó ese día.",
+    },
+    {
+      name: "method", label: "Forma de alimentar", type: "select",
+      options: [["", "Elegir…"], ["voleo", "Al voleo"], ["bandejas", "Bandejas / comederos"], ["automatico", "Alimentador automático"], ["mixto", "Mixto"]],
+    },
+    {
+      group: "Producto y costo",
+      name: "brand", label: "Marca", type: "text", placeholder: "Ej. Nicovita, Skretting",
+    },
+    { name: "feed_type", label: "Tipo o etapa", type: "text", placeholder: "Ej. engorde 2,0 mm", hint: "Iniciador, crecimiento, engorde, calibre del pellet." },
+    {
+      name: "protein_pct", label: "Proteína", unit: "%", type: "number", step: "0.5", min: 10, max: 60, typical: [20, 45],
+      placeholder: "Ej. 35", hint: "Lo dice la etiqueta del saco.",
+    },
     {
       name: "cost", label: "Costo total", unit: "USD", type: "number", step: "0.01", min: 0,
       placeholder: "Ej. 300", hint: "Lo que costó todo ese alimento, no el precio por kg. Vacío si lo carga Costos.",
     },
+    { name: "warehouse_doc", label: "Egreso de bodega", type: "text", placeholder: "Ej. EB-1045", hint: "Número del egreso o guía del ERP, para cruzar con el inventario." },
+    { name: "notes", label: "Notas", type: "text", wide: true, placeholder: "Ej. sobró alimento en bandejas, no comió en la tarde" },
   ],
   water_readings: [
-    { name: "taken_at", label: "Fecha y hora", type: "datetime-local", hint: "Hora real de la medición: el oxígeno cambia mucho entre la madrugada y la tarde." },
+    { name: "taken_at", label: "Fecha y hora", type: "datetime-local", required: true, hint: "Hora real de la medición: el oxígeno cambia mucho entre la madrugada y la tarde." },
     {
+      group: "Parámetros diarios",
       name: "oxygen_mg_l", label: "Oxígeno disuelto", unit: "mg/L", type: "number", step: "0.1", min: 0, max: 25, typical: [2, 14],
       placeholder: "Ej. 4,5", hint: "Lo normal es 4 a 8. Mídelo al amanecer, cuando está más bajo.",
     },
@@ -75,9 +110,27 @@ export const FIELDS: Record<RecordKind, FieldSpec[]> = {
       placeholder: "Ej. 15", hint: "Partes por mil (g/L). En el golfo suele estar entre 5 y 35.",
     },
     {
+      name: "secchi_cm", label: "Transparencia (Secchi)", unit: "cm", type: "number", step: "1", min: 0, max: 300, typical: [20, 60],
+      placeholder: "Ej. 35", hint: "Lo normal es 30 a 45 cm. Menos de 25: mucho plancton; más de 60: agua muy clara.",
+    },
+    {
       name: "water_exchange_pct", label: "Recambio", unit: "% del volumen", type: "number", step: "0.5", min: 0, max: 100, typical: [0, 30],
       placeholder: "Ej. 5", hint: "Porcentaje del agua de la piscina renovada ese día.",
     },
+    {
+      group: "Laboratorio (opcional)",
+      name: "ammonia_mg_l", label: "Amonio total", unit: "mg/L", type: "number", step: "0.01", min: 0, max: 50, typical: [0, 2],
+      placeholder: "Ej. 0,3", hint: "Ideal menos de 1 mg/L.",
+    },
+    {
+      name: "nitrite_mg_l", label: "Nitrito", unit: "mg/L", type: "number", step: "0.01", min: 0, max: 50, typical: [0, 1],
+      placeholder: "Ej. 0,1", hint: "Ideal menos de 0,5 mg/L (en agua salobre tolera algo más).",
+    },
+    {
+      name: "alkalinity_mg_l", label: "Alcalinidad", unit: "mg/L CaCO₃", type: "number", step: "1", min: 0, max: 1000, typical: [60, 250],
+      placeholder: "Ej. 120", hint: "Lo recomendable es 100 a 150 mg/L.",
+    },
+    { name: "notes", label: "Notas", type: "text", wide: true, placeholder: "Ej. agua verde intensa, aireadores encendidos a las 3:00" },
   ],
   samplings: [
     { name: "date", label: "Fecha", type: "date", required: true },
@@ -112,14 +165,27 @@ export const FIELDS: Record<RecordKind, FieldSpec[]> = {
       placeholder: "Ej. 850000", hint: "Se calcula con los lances. Escríbela solo si la estimaste por otro método.",
     },
     {
-      group: "Observaciones",
+      group: "Estado de los animales",
+      name: "molting_pct", label: "En muda", unit: "% de la muestra", type: "number", step: "1", min: 0, max: 100, typical: [0, 40],
+      placeholder: "Ej. 10", hint: "Camarones blandos o mudando. Con muda alta, el peso puede bajar un poco.",
+    },
+    {
+      name: "full_gut_pct", label: "Intestino lleno", unit: "% de la muestra", type: "number", step: "1", min: 0, max: 100,
+      placeholder: "Ej. 80", hint: "Indica si están comiendo bien. Menos de 50 % es señal de alerta.",
+    },
+    {
       name: "mortality_count", label: "Muertos vistos", unit: "animales", type: "number", step: "1", integer: true, min: 0,
       placeholder: "Ej. 0", hint: "Camarones muertos en orillas o compuertas ese día.",
     },
-    { name: "notes", label: "Notas", type: "text", placeholder: "Ej. muda, intestino lleno, manchas" },
+    { name: "notes", label: "Notas", type: "text", wide: true, placeholder: "Ej. manchas blancas, branquias oscuras, hepatopáncreas pálido" },
   ],
   harvests: [
     { name: "date", label: "Fecha", type: "date", required: true },
+    {
+      name: "harvest_type", label: "Tipo de cosecha", type: "select",
+      options: [["", "Elegir…"], ["raleo", "Raleo (parcial)"], ["final", "Cosecha final"]],
+      hint: "Un raleo deja animales en la piscina; la final la vacía.",
+    },
     {
       name: "pounds", label: "Libras cosechadas", unit: "lb", type: "number", step: "0.01", required: true, min: 0.01,
       placeholder: "Ej. 12500", hint: "Peso entregado en la báscula de la empacadora o del comprador.",
@@ -129,17 +195,47 @@ export const FIELDS: Record<RecordKind, FieldSpec[]> = {
       placeholder: "Ej. 22", hint: "Necesario para contar animales y calcular la supervivencia final.",
     },
     {
+      name: "presentation", label: "Presentación", type: "select",
+      options: [["", "Elegir…"], ["entero", "Entero (con cabeza)"], ["cola", "Cola (sin cabeza)"]],
+    },
+    {
       name: "price_per_lb", label: "Precio", unit: "USD por lb", type: "number", step: "0.01", min: 0, max: 20, typical: [0.6, 6],
-      placeholder: "Ej. 2,10", hint: "Precio pagado por libra entera (con cabeza).",
+      placeholder: "Ej. 2,10", hint: "Precio pagado por libra, según la presentación.",
     },
     { name: "buyer", label: "Comprador", type: "text", placeholder: "Ej. empacadora" },
+    { name: "remission_guide", label: "Guía de remisión", type: "text", placeholder: "Ej. 001-002-000004567", hint: "Para cruzar con la liquidación de la empacadora." },
+    { name: "notes", label: "Notas", type: "text", wide: true, placeholder: "Ej. 3 % de basura, flácido bajo" },
+  ],
+  expenses: [
+    { name: "date", label: "Fecha", type: "date", required: true },
+    { name: "category", label: "Categoría", type: "select", required: true, options: EXPENSE_CATEGORIES },
+    {
+      name: "amount", label: "Monto total", unit: "USD", type: "number", step: "0.01", required: true, min: 0.01,
+      placeholder: "Ej. 180", hint: "Total pagado, con IVA si no se recupera.",
+    },
+    { name: "quantity", label: "Cantidad", type: "number", step: "0.001", min: 0, placeholder: "Ej. 20", hint: "Opcional: para ver el precio unitario." },
+    { name: "unit", label: "Unidad", type: "text", placeholder: "Ej. sacos, galones, kWh, jornales" },
+    { name: "supplier", label: "Proveedor", type: "text", placeholder: "Ej. Agripac" },
+    { name: "invoice_number", label: "Factura", type: "text", placeholder: "Ej. 001-001-000012345", hint: "Número de la factura o comprobante. Viaja al ERP." },
+    { name: "note", label: "Detalle", type: "text", wide: true, placeholder: "Ej. cal agrícola para fondo de piscina" },
   ],
 };
 
-/** Columnas de la migración 0010. Si aún no se ejecutó, se guarda el registro sin ellas. */
+/** Columnas de la migración 0010. */
 export const SAMPLING_DETAIL = ["sample_count", "sample_weight_g", "cast_count", "cast_area_m2", "cast_animals"] as const;
-export const withoutDetail = (row: Record<string, unknown>) =>
-  Object.fromEntries(Object.entries(row).filter(([k]) => !(SAMPLING_DETAIL as readonly string[]).includes(k)));
+/** Columnas que agregan las migraciones 0010 y 0011. Si aún no se ejecutan, se guarda el registro sin ellas. */
+export const NEW_COLUMNS = [
+  ...SAMPLING_DETAIL, "molting_pct", "full_gut_pct",
+  "bags", "feed_type", "protein_pct", "rations", "method", "warehouse_doc",
+  "secchi_cm", "ammonia_mg_l", "nitrite_mg_l", "alkalinity_mg_l",
+  "harvest_type", "presentation", "remission_guide",
+  "supplier", "invoice_number", "quantity", "unit",
+] as const;
+const BASE_NOTES: Partial<Record<RecordKind, boolean>> = { samplings: true }; // samplings.notes existe desde 0001
+export const withoutDetail = (row: Record<string, unknown>, kind?: RecordKind) =>
+  Object.fromEntries(
+    Object.entries(row).filter(([k]) => !(NEW_COLUMNS as readonly string[]).includes(k) && !(k === "notes" && kind && !BASE_NOTES[kind])),
+  );
 /** Error de Supabase por columna que no existe (migración pendiente). */
 export const isMissingColumn = (e: { code?: string; message?: string } | null | undefined) =>
   !!e && (e.code === "42703" || e.code === "PGRST204" || /column .* (does not exist|could not find)|could not find the .* column/i.test(e.message ?? ""));
@@ -170,7 +266,7 @@ export function samplingDerived(f: Record<string, string>, hectares?: number) {
 export type BuildResult = { row?: Record<string, unknown>; error?: string; warnings: string[] };
 
 /** Convierte lo escrito en la fila a guardar; explica qué está mal (error) o qué conviene revisar (aviso). */
-export function buildRecord(kind: RecordKind, f: Record<string, string>, ctx: RecordContext = {}): BuildResult {
+export function buildRecord(kind: RecordKind, f: Record<string, string>, ctx: RecordContext = {}, opts: { update?: boolean } = {}): BuildResult {
   const warnings: string[] = [];
   const row: Record<string, unknown> = {};
   const today = ctx.today ?? new Date().toISOString().slice(0, 10);
@@ -178,6 +274,13 @@ export function buildRecord(kind: RecordKind, f: Record<string, string>, ctx: Re
   for (const spec of FIELDS[kind]) {
     const raw = f[spec.name];
     if (spec.type === "text") { row[spec.name] = text(raw); continue; }
+    if (spec.type === "select") {
+      const v = text(raw);
+      if (v != null && spec.options && !spec.options.some(([o]) => o === v)) return { error: `${spec.label}: opción no válida.`, warnings };
+      if (v == null && spec.required) return { error: `Elige ${spec.label.toLowerCase()}`, warnings };
+      row[spec.name] = v;
+      continue;
+    }
     if (spec.type === "date" || spec.type === "datetime-local") { row[spec.name] = text(raw); continue; }
     const v = parseNum(raw);
     if (v != null && Number.isNaN(v)) return { error: `${spec.label}: valor no válido. Escribe solo números.`, warnings };
@@ -203,14 +306,19 @@ export function buildRecord(kind: RecordKind, f: Record<string, string>, ctx: Re
   const day = kind === "water_readings" ? String(row.taken_at).slice(0, 10) : String(dateVal);
   // Un día de margen por la diferencia de hora entre el teléfono y el servidor.
   if (daysBetween(today, day) > 1) return { error: "La fecha está en el futuro. Revisa el día.", warnings };
-  if (ctx.stockingDate && day < ctx.stockingDate && daysBetween(day, ctx.stockingDate) > 1)
+  // Los gastos pueden ser de la preparación, antes de sembrar.
+  if (kind !== "expenses" && ctx.stockingDate && day < ctx.stockingDate && daysBetween(day, ctx.stockingDate) > 1)
     return { error: "La fecha es anterior a la siembra de este ciclo.", warnings };
 
   const ha = ctx.hectares && ctx.hectares > 0 ? ctx.hectares : null;
 
   if (kind === "feedings") {
-    if (row.kg == null) return { error: "Escribe los kg de alimento", warnings };
+    const bags = row.bags as number | null;
+    if (row.kg == null && bags != null) row.kg = Math.round(bags * KG_PER_BAG * 100) / 100;
+    if (row.kg == null) return { error: "Escribe los kg de alimento (o los sacos)", warnings };
     const kg = row.kg as number;
+    if (bags != null && Math.abs(bags * KG_PER_BAG - kg) / kg > 0.05)
+      warnings.push(`${fmtN(bags)} sacos de ${KG_PER_BAG} kg son ${fmtN(bags * KG_PER_BAG)} kg, pero escribiste ${fmtN(kg)} kg. ¿Los sacos son de otro peso?`);
     if (ha) {
       const perHa = kg / ha;
       if (perHa > 600) return { error: `${fmtN(kg)} kg en ${fmtN(ha, 2)} ha son ${fmtN(perHa, 0)} kg/ha en un día: no es posible. ¿Escribiste libras o gramos?`, warnings };
@@ -270,6 +378,10 @@ export function buildRecord(kind: RecordKind, f: Record<string, string>, ctx: Re
     }
   }
 
+  if (kind === "expenses") {
+    if (row.amount == null) return { error: "Escribe el monto", warnings };
+  }
+
   if (kind === "harvests") {
     const lb = row.pounds as number | null;
     if (lb == null) return { error: "Escribe las libras cosechadas", warnings };
@@ -277,8 +389,10 @@ export function buildRecord(kind: RecordKind, f: Record<string, string>, ctx: Re
     row.price_per_lb = (row.price_per_lb as number | null) ?? 0;
   }
 
-  // Sin datos de detalle, no se mandan columnas vacías (así sirve aunque falte la migración 0010).
-  for (const k of SAMPLING_DETAIL) if (row[k] == null) delete row[k];
+  // Al crear, no se mandan columnas nuevas vacías (así sirve aunque falten las migraciones 0010 y 0011).
+  // Al editar sí: un campo borrado debe quedar vacío.
+  if (!opts.update) for (const k of NEW_COLUMNS) if (row[k] == null) delete row[k];
+  if (!opts.update && row.notes == null && kind !== "samplings") delete row.notes;
   if (kind === "samplings") row.mortality_count = (row.mortality_count as number | null) ?? 0;
   return { row, warnings };
 }

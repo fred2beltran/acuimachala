@@ -50,7 +50,7 @@ button { font: inherit; font-weight: 600; min-height: 44px; padding: 9px 16px; d
 button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
 table { width: 100%; border-collapse: collapse; font-size: .9rem; }
 th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
-.table-wrap { overflow-x: auto; }
+.table-wrap { overflow-x: auto; position: relative; }
 .alert { background: var(--warn-bg); color: var(--warn); padding: 8px 12px; border-radius: 6px; margin: 4px 0; }
 .error { color: var(--error); }
 .muted { color: var(--muted); }
@@ -723,3 +723,15 @@ code.secret { font-size: var(--text-sm); word-break: break-all; user-select: all
 .field-calc, .field-check { grid-column: 1 / -1; margin: 0; font-size: var(--text-sm); }
 .field-calc { color: var(--text); font-variant-numeric: tabular-nums; }
 ul.field-check.warn { list-style: none; display: grid; gap: var(--space-1); padding: var(--space-2) var(--space-3); border: 1px solid var(--warn-line); border-radius: var(--radius-sm); background: var(--warn-bg); color: var(--warn); }
+.record-fields .field-wide { grid-column: 1 / -1; }
+/* Historial numerado y edición en el panel lateral */
+table.records td.doc-num { font-variant-numeric: tabular-nums; font-weight: 600; }
+table.records td.doc-num .status { margin-left: var(--space-2); }
+table.records tr.is-voided td:not(.doc-num):not(.row-actions) { color: var(--muted); text-decoration: line-through; }
+.record-form-drawer { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.record-form-drawer > button { grid-column: 1 / -1; grid-row: auto; }
+.record-detail { margin: var(--space-4) 0; }
+.record-history { margin-top: var(--space-6); padding-top: var(--space-4); border-top: 1px solid var(--line); }
+.record-history h3 { margin: 0 0 var(--space-2); font-size: var(--text-sm); }
+.record-history ul { margin: 0; padding-left: var(--space-5); display: grid; gap: var(--space-2); font-size: var(--text-sm); }
+.notice.stack p { min-width: 0; overflow-wrap: anywhere; }

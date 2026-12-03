@@ -84,8 +84,8 @@ export default function CampoClient({ companyId, cycles: serverCycles, ranges }:
     const supabase = supabaseBrowser();
     const result = await syncQueue(items, async (k, row) => {
       let { error } = await supabase.from(k).insert(row);
-      // Sin la migración 0010, el muestreo se guarda sin el detalle de la muestra.
-      if (error && k === "samplings" && isMissingColumn(error)) ({ error } = await supabase.from(k).insert(withoutDetail(row)));
+      // Sin las migraciones 0010/0011, el registro se guarda sin las columnas nuevas.
+      if (error && isMissingColumn(error)) ({ error } = await supabase.from(k).insert(withoutDetail(row, k)));
       return { error };
     });
     // Se relee por si se guardó otro registro mientras se enviaba.
