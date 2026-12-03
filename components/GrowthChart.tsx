@@ -42,7 +42,7 @@ export function GrowthChart({ title, points, reference }: Props) {
         {last && <span className="muted"> · último: <b>{fmt(last.w, 1)} g</b> al día {last.d}</span>}
       </figcaption>
       <ul className="chart-legend">
-        <li><span className="key key-series" aria-hidden="true" />Esta corrida</li>
+        {points.length > 0 && <li><span className="key key-series" aria-hidden="true" />Esta corrida</li>}
         {reference && ref.length > 0 && <li><span className="key key-ref" aria-hidden="true" />{reference.label}</li>}
       </ul>
       <svg viewBox={`0 0 ${W} ${H}`} role="img"
@@ -62,14 +62,14 @@ export function GrowthChart({ title, points, reference }: Props) {
         <summary>Ver datos</summary>
         <div className="table-wrap">
           <table>
-            <thead><tr><th>Día</th><th className="num">Esta corrida (g)</th>{ref.length > 0 && <th className="num">Referencia (g)</th>}</tr></thead>
+            <thead><tr><th>Día</th>{points.length > 0 && <th className="num">Esta corrida (g)</th>}{ref.length > 0 && <th className="num">Referencia (g)</th>}</tr></thead>
             <tbody>
               {days.map((d) => {
                 const r = weightAt(ref, d);
                 return (
                   <tr key={d}>
                     <td>{d}</td>
-                    <td className="num">{own.has(d) ? fmt(own.get(d)!, 2) : "—"}</td>
+                    {points.length > 0 && <td className="num">{own.has(d) ? fmt(own.get(d)!, 2) : "—"}</td>}
                     {ref.length > 0 && <td className="num">{r == null ? "—" : fmt(r, 2)}</td>}
                   </tr>
                 );

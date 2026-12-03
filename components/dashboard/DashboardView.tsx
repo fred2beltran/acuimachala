@@ -67,7 +67,7 @@ const TODAY_ITEMS: { accion: Accion; label: string; when: string; icon: React.Re
   { accion: "muestreos", key: "muestreos", label: "Muestreos", when: "últimos 7 días", icon: <IconSample size={18} /> },
 ];
 
-const refLabel = (r: Reference) => `Referencia: ${r.samePond ? "mejor corrida anterior de esta piscina" : `mejor corrida de la finca (${r.pond})`}, sembrada el ${fmtDate(r.stocking)}`;
+const refLabel = (r: Reference) => r.table ? "Referencia: curva de la empresa (Ajustes)" : `Referencia: ${r.samePond ? "mejor corrida anterior de esta piscina" : `mejor corrida de la finca (${r.pond})`}, sembrada el ${fmtDate(r.stocking)}`;
 
 export function DashboardView({ company, day, rows: allRows, farms, ranges, isAdmin, ok, estado, ver, camaronera, piscina }: Props) {
   // Filtros de camaronera y piscina: todo el tablero se calcula con las piscinas que quedan.
@@ -225,7 +225,7 @@ export function DashboardView({ company, day, rows: allRows, farms, ranges, isAd
                 <p className="panel-foot">
                   {focusVs
                     ? `Al día ${focusVs.d}: ${fmt(Math.abs(focusVs.diffPct), 0)} % ${focusVs.diffG >= 0 ? "por encima" : "por debajo"} de la referencia. `
-                    : focus.reference ? "La referencia no llega a este día de cultivo. " : "Aún no hay una corrida cerrada con 3 muestreos o más para comparar. "}
+                    : focus.reference ? "La referencia no llega a este día de cultivo. " : "Aún no hay una corrida cerrada con 3 muestreos o más para comparar; puedes cargar tu propia curva en Ajustes. "}
                   {!pondId && rows.length > 1 && "Elige una piscina en el filtro para ver su curva."}
                 </p>
               </section>

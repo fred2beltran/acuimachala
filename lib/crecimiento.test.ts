@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bestReference, growthPoints, todayProgress, vsReference, weightAt } from "./crecimiento";
+import { bestReference, growthPoints, parseReferenceTable, referenceTableText, todayProgress, vsReference, weightAt } from "./crecimiento";
 
 const s = (date: string, avg_weight_g: number) => ({ date, avg_weight_g });
 
@@ -52,5 +52,22 @@ describe("todayProgress", () => {
       { stocking: "2026-12-10", fedToday: false, waterToday: false, sampledWeek: false },
     ];
     expect(todayProgress(rows, "2026-12-03")).toEqual({ total: 2, alimento: 1, agua: 1, muestreos: 2 });
+  });
+});
+
+describe("parseReferenceTable", () => {
+  it("acepta tabulador, punto y coma o espacio, coma decimal y títulos", () => {
+    const r = parseReferenceTable("Día\tPeso\n30\t2,5\n15;1,1\n45 5.2\n60,8,4");
+    expect(r.errors).toEqual([]);
+    expect(r.points).toEqual([{ d: 15, w: 1.1 }, { d: 30, w: 2.5 }, { d: 45, w: 5.2 }, { d: 60, w: 8.4 }]);
+  });
+  it("explica los errores por línea", () => {
+    expect(parseReferenceTable("30\t2,5\n30\t3").errors[0]).toMatch(/repetido/);
+    expect(parseReferenceTable("10\t2\nx\t3").errors[0]).toMatch(/Línea 2/);
+    expect(parseReferenceTable("10\t2\n20\t1").errors[0]).toMatch(/baja/);
+    expect(parseReferenceTable("10\t2").errors[0]).toMatch(/dos días/);
+  });
+  it("vuelve a texto para editar", () => {
+    expect(referenceTableText([{ d: 30, w: 2.5 }])).toBe("30\t2,5");
   });
 });
