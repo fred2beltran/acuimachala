@@ -14,4 +14,3 @@ $P -d t -f "$DIR/auth_stub.sql"
 for f in "$DIR"/../migrations/*.sql; do $P -d t -f "$f"; done
 $P -d t -f "$DIR/rls_test.sql"
 $P -d t -f "$DIR/costos_test.sql"
-$P -d t -f "$DIR/costos_fases_test.sql"

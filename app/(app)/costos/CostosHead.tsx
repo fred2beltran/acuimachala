@@ -57,8 +57,8 @@ export function MissingMigration() {
     <section className="panel empty">
       <h2>Falta activar el control de costos</h2>
       <p className="muted">
-        Un administrador del sistema debe ejecutar la migración <code>supabase/migrations/0007_costos.sql</code> en el editor SQL de Supabase.
-        No borra datos: crea el árbol de centros de costos y copia al libro la alimentación, los gastos y el costo de larva que ya están registrados.
+        Un administrador del sistema debe ejecutar en el editor SQL de Supabase, en orden, las migraciones <code>0007_costos.sql</code>, <code>0008_fases_codigos_erp.sql</code> y <code>0009_estructura_5_niveles.sql</code> (carpeta <code>supabase/migrations</code>).
+        No borran datos: arman el árbol Empresa › Camaronera › Piscina › Corrida › Etapa y copian al libro la alimentación, los gastos y el costo de larva ya registrados.
       </p>
     </section>
   );

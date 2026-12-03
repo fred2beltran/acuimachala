@@ -162,3 +162,15 @@ describe("estructura de centros del ERP", () => {
     expect(s.phases).toEqual([{ code: "10", name: "Preparacion" }, { code: "90", name: "Ajustes autorizados" }]);
   });
 });
+
+describe("centerRole", () => {
+  it("nombra los 5 niveles", async () => {
+    const { centerRole } = await import("./costos");
+    expect(centerRole({ parent_id: null, kind: "agrupador" })).toBe("Empresa");
+    expect(centerRole({ parent_id: "r", farm_id: "f", kind: "agrupador" })).toBe("Camaronera");
+    expect(centerRole({ parent_id: "f", pond_id: "p", kind: "productivo" })).toBe("Piscina");
+    expect(centerRole({ parent_id: "p", cycle_id: "c", kind: "productivo" })).toBe("Corrida");
+    expect(centerRole({ parent_id: "c", kind: "etapa" })).toBe("Etapa");
+    expect(centerRole({ parent_id: "f", kind: "servicio" })).toBe("Servicio");
+  });
+});

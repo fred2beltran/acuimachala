@@ -2,7 +2,7 @@
 // Funciones puras (sin base de datos) para poder probarlas. La migración 0007 guarda
 // el libro de costos y hace el prorrateo; aquí se suman ramas y se arman los asientos.
 
-export type CenterKind = "agrupador" | "productivo" | "servicio" | "administrativo" | "comun" | "preparacion";
+export type CenterKind = "agrupador" | "productivo" | "servicio" | "administrativo" | "comun" | "preparacion" | "etapa";
 
 export type Center = {
   id: string;
@@ -14,6 +14,7 @@ export type Center = {
   kind: CenterKind;
   pond_id?: string | null;
   cycle_id?: string | null;
+  farm_id?: string | null;
   hectares?: number | string | null;
   erp_code?: string | null;
   valid_to?: string | null;
@@ -30,7 +31,8 @@ export const KIND_LABEL: Record<CenterKind, string> = {
   servicio: "Servicio",
   administrativo: "Administrativo",
   comun: "Común",
-  preparacion: "Preparación",
+  preparacion: "Preparación antes de sembrar",
+  etapa: "Etapa de la corrida",
 };
 
 export const BASIS_LABEL: Record<string, string> = {
@@ -292,5 +294,12 @@ export function parseErpStructure(rows: [unknown, unknown][]): ErpStructure {
   return out;
 }
 
-/** Código interno (path) a partir del código del ERP de una camaronera: "1.12" → "CAM12". */
-export const farmPathCode = (erpCode: string) => `CAM${erpCode.split(".").pop()}`;
+/** Rol de un centro en los 5 niveles: empresa, camaronera, piscina, corrida o etapa. */
+export function centerRole(c: Pick<Center, "parent_id" | "farm_id" | "pond_id" | "cycle_id" | "kind">): string {
+  if (!c.parent_id) return "Empresa";
+  if (c.farm_id) return "Camaronera";
+  if (c.cycle_id) return "Corrida";
+  if (c.kind === "etapa") return "Etapa";
+  if (c.pond_id && c.kind === "productivo") return "Piscina";
+  return KIND_LABEL[c.kind];
+}

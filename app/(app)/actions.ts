@@ -34,8 +34,10 @@ export async function createPond(f: FormData) {
     name: str(f, "name"),
     hectares: n(f, "hectares"),
     status: str(f, "status") ?? "preparacion",
+    // Camaronera (migración 0009); sin elegir, la base pone la única que haya.
+    ...(str(f, "farm_id") ? { farm_id: str(f, "farm_id") } : {}),
   });
-  if (error) fail("/piscinas", error.code === "23505" ? "Ya existe una piscina con ese nombre" : friendly(error), "&form=piscina");
+  if (error) fail("/piscinas", error.code === "23505" ? "Ya existe una piscina con ese nombre en esa camaronera" : friendly(error), "&form=piscina");
   revalidatePath("/piscinas");
   redirect(`/piscinas?ok=${encodeURIComponent(`Piscina ${str(f, "name")} creada`)}`);
 }
