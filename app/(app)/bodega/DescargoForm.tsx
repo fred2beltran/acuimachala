@@ -402,7 +402,7 @@ export function DescargoForm(p: Props) {
                       onMouseDown={(e) => { e.preventDefault(); addItem(s); }}>
                       <span className="scan-code">{s.code}</span>
                       <span className="scan-name">{s.name}{s.category && <span className="cell-sub">{[s.line, s.category].filter(Boolean).join(" · ")}</span>}</span>
-                      <span className="scan-stock">{av == null ? "sin stock en ERP" : `${fmtN(av, 3)} ${s.unit === "saco" ? "sacos" : "kg"}`}</span>
+                      <span className="scan-stock">{av == null ? "sin stock en ERP" : `${fmtN(av, 3)} ${s.unitName}`}</span>
                     </li>
                   );
                 })}
@@ -440,7 +440,7 @@ export function DescargoForm(p: Props) {
                   const errs = (["item", "cycle", "qty", "kg", "cost"] as const).map((f) => showErr(l.key, f)).filter(Boolean) as string[];
                   const dup = findDuplicate(lines.slice(0, idx), l.item_code, l.cycle_id);
                   const kgCalc = lineKg({ ...l, kg: "" });
-                  const unitLabel = l.unit === "saco" ? `sacos de ${fmtN(l.kg_per_unit)} kg` : "kg";
+                  const unitLabel = l.unit === "saco" ? `${l.unit_name} (${fmtN(l.kg_per_unit)} kg)` : l.unit_name;
                   return (
                     <tr key={l.key} className={errs.length ? "is-bad" : c?.warnings.length ? "is-warn" : ""}>
                       <td data-l="#" className="num">{idx + 1}</td>

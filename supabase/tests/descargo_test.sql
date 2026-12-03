@@ -15,7 +15,7 @@ insert into inventory_settings(company_id, erp_company, erp_branch, confirm_limi
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false);
 select (save_feed_issue(jsonb_build_object('company_id', :'company_a', 'warehouse_id', :'wh', 'date', current_date, 'reference', 'OT-7',
   'lines', jsonb_build_array(
-    jsonb_build_object('item_code', 'BAL35', 'item_name', 'Balanceado 35%', 'unit', 'saco', 'kg_per_unit', 25, 'cycle_id', :'cycle_a', 'qty', 20, 'kg', 500, 'unit_cost', 30),
+    jsonb_build_object('item_code', 'BAL35', 'item_name', 'Balanceado 35%', 'unit', 'saco', 'unit_name', 'SACO 25 KG', 'kg_per_unit', 25, 'cycle_id', :'cycle_a', 'qty', 20, 'kg', 500, 'unit_cost', 30),
     jsonb_build_object('item_code', 'BAL35', 'item_name', 'Balanceado 35%', 'unit', 'saco', 'kg_per_unit', 25, 'cycle_id', :'cycle_a', 'qty', 10, 'kg', 250, 'unit_cost', 30)
   )))->>'id') as issue \gset
 
@@ -44,7 +44,20 @@ do $$ begin
   if (select string_agg(distinct warehouse_doc, ',') from feedings where issue_line_id is not null) <> 'DA-000001' then raise exception 'FALLO: documento en el alimento'; end if;
   if (select sum(qty) from stock_movements) <> -30 then raise exception 'FALLO: kardex'; end if;
   if (select unit_cost from feed_items where erp_code = 'BAL35') <> 30 then raise exception 'FALLO: costo recordado'; end if;
+  if (select string_agg(coalesce(unit_name, '-'), ',' order by line_no) from feed_issue_lines where issue_id = (select id from feed_issues where doc_number = 1)) <> 'SACO 25 KG,-' then
+    raise exception 'FALLO: unidad del ERP en la línea'; end if;
   if not exists (select 1 from cost_movements where source_type = 'feeding' and amount = 600) then raise exception 'FALLO: costo en Engorde'; end if;
+end $$;
+
+-- Los productos son del ERP: nadie los edita desde la app (0019).
+set role authenticated;
+\set ON_ERROR_STOP off
+update feed_items set kg_per_unit = 1;
+insert into feed_items(company_id, erp_code) values (:'company_a', 'NUEVO');
+\set ON_ERROR_STOP on
+reset role;
+do $$ begin
+  if exists (select 1 from feed_items where kg_per_unit = 1 or erp_code = 'NUEVO') then raise exception 'FALLO: se editó un producto desde la app'; end if;
 end $$;
 
 -- Segundo descargo: el disponible ya descuenta lo confirmado (ERP 40 − 30 = 10 < 15).

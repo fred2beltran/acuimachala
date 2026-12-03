@@ -61,7 +61,7 @@ export default async function ImprimirDescargo({ params }: { params: Promise<{ i
             {lines.map((l) => (
               <tr key={l.id}>
                 <td>{l.line_no}</td><td>{l.item_code}</td><td>{l.item_name}</td><td>{l.cycles?.ponds?.name ?? "—"}</td>
-                <td className="num">{q(l.qty)}</td><td>{l.unit}</td><td className="num">{q(l.kg)}</td><td className="num">{n(l.unit_cost, 4)}</td><td className="num">{n(l.subtotal)}</td>
+                <td className="num">{q(l.qty)}</td><td>{l.unit_name ?? l.unit}</td><td className="num">{q(l.kg)}</td><td className="num">{n(l.unit_cost, 4)}</td><td className="num">{n(l.subtotal)}</td>
               </tr>
             ))}
           </tbody>

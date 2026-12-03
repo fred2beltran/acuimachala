@@ -1,5 +1,5 @@
 "use server";
-// Ajustes de Bodega (solo administración): conexión del ERP, bodegas y datos de cada producto.
+// Ajustes de Bodega (solo administración): conexión del ERP y bodegas. Los productos son del ERP (solo lectura).
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireCompany } from "@/lib/data";
@@ -48,23 +48,4 @@ export async function saveWarehouse(f: FormData) {
   if (error) back("error", dbError(error), "#bodegas");
   revalidatePath("/bodega");
   back("ok", id ? "Bodega actualizada" : "Bodega creada", "#bodegas");
-}
-
-export async function saveItem(f: FormData) {
-  const { db, cid } = await admin();
-  const code = s(f, "erp_code");
-  if (!code) back("error", "Falta el código del producto", "#producto");
-  const kg = num(s(f, "kg_per_unit"));
-  const { error } = await db.from("feed_items").upsert({
-    company_id: cid, erp_code: code,
-    unit: s(f, "unit") === "kg" ? "kg" : "saco",
-    kg_per_unit: kg && kg > 0 ? kg : 25,
-    unit_cost: num(s(f, "unit_cost")),
-    min_stock: num(s(f, "min_stock")),
-    barcode: s(f, "barcode") || null,
-    updated_at: new Date().toISOString(),
-  });
-  if (error) back("error", dbError(error), "#producto");
-  revalidatePath("/bodega");
-  back("ok", `Producto ${code} guardado`, "#producto");
 }

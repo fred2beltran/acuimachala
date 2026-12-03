@@ -26,7 +26,7 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
   return (
     <>
       <div className="page-head">
-        <div><h1>Bodega</h1><p className="page-sub">Stock leído del ERP en este momento.</p></div>
+        <div><h1>Bodega</h1><p className="page-sub">Productos y stock leídos del ERP en este momento. Se cambian en el ERP.</p></div>
         <div className="page-actions"><Link className="btn btn-lg" href="/bodega/descargo/nuevo">Nuevo descargo</Link></div>
       </div>
       <BodegaTabs active="stock" isAdmin={isAdmin} />
@@ -47,24 +47,22 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
             <div className="table-wrap">
               <table className="data">
                 <thead>
-                  <tr><th>Código</th><th>Producto</th><th>Línea · categoría</th><th>UM</th><th className="num">ERP</th><th className="num">Confirmado sin ERP</th><th className="num">Disponible</th><th className="num">Mínimo</th><th className="num">Costo USD</th>{isAdmin && <th><span className="sr-only">Ajustar</span></th>}</tr>
+                  <tr><th>Código</th><th>Producto</th><th>Código de barras</th><th>Línea · categoría</th><th>UM</th><th className="num">ERP</th><th className="num">Confirmado sin ERP</th><th className="num">Disponible</th><th className="num">Último costo USD</th></tr>
                 </thead>
                 <tbody>
                   {items.map((i) => {
                     const av = available(i);
-                    const low = av != null && i.minStock != null && av < i.minStock;
                     return (
                       <tr key={i.code}>
                         <td>{i.code}</td>
                         <td>{i.name}</td>
+                        <td className="small">{i.barcode ?? ""}</td>
                         <td className="small">{[i.line, i.category].filter(Boolean).join(" · ")}</td>
-                        <td>{i.unit === "saco" ? `saco ${n(i.kgPerUnit, 2)} kg` : "kg"}</td>
+                        <td>{i.unitName}{i.unit === "saco" && <span className="cell-sub">{n(i.kgPerUnit, 2)} kg</span>}</td>
                         <td className="num">{n(i.erpStock)}</td>
                         <td className="num">{i.committed ? n(i.committed) : ""}</td>
-                        <td className="num"><b>{n(av)}</b>{low && <> <span className="status amarillo">Bajo mínimo</span></>}</td>
-                        <td className="num">{n(i.minStock)}</td>
+                        <td className="num"><b>{n(av)}</b>{av != null && av <= 0 && <> <span className="status amarillo">Sin stock</span></>}</td>
                         <td className="num">{i.unitCost == null ? "—" : i.unitCost.toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}</td>
-                        {isAdmin && <td className="row-actions"><Link href={`/bodega/ajustes?item=${encodeURIComponent(i.code)}&bodega=${wid}#producto`}>Ajustar</Link></td>}
                       </tr>
                     );
                   })}

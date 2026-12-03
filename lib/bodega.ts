@@ -18,6 +18,20 @@ export const CONSUMPTION_TYPES: [ConsumptionType, string][] = [
 ];
 
 export type Unit = "saco" | "kg";
+
+/**
+ * Unidad del ERP (saeunid.unid_nom_unid) → cómo se pasa a kg para el registro de alimento.
+ * "KG", "KILO…" → kg; "SACO 25 KG", "QQ 45,36KG" → ese número de kg; otra (SACO, FUNDA…) → 25 kg.
+ * TODO(kg): si el ERP tiene el peso por unidad en otra columna, leerlo de ahí.
+ */
+export function unitFromErp(name: string | null | undefined): { unit: Unit; kgPerUnit: number; unitName: string } {
+  const unitName = (name ?? "").trim() || "UNIDAD";
+  const t = unitName.toUpperCase();
+  const m = /(\d+(?:[.,]\d+)?)\s*(KG|KILO)/.exec(t);
+  if (m) return { unit: "saco", kgPerUnit: Number(m[1].replace(",", ".")), unitName };
+  if (/^(KG|KGS|KILO|KILOS|KILOGRAMO|KILOGRAMOS)\.?$/.test(t)) return { unit: "kg", kgPerUnit: 1, unitName };
+  return { unit: "saco", kgPerUnit: DEFAULT_KG_PER_BAG, unitName };
+}
 export const DEFAULT_KG_PER_BAG = 25;
 
 export const issueLabel = (n: number | null | undefined) => (n ? `DA-${String(n).padStart(6, "0")}` : "DA-nuevo");
@@ -35,9 +49,11 @@ export type StockItem = {
   /** Confirmado en la app y aún no descontado en el ERP. */
   committed: number;
   unit: Unit;
+  /** Unidad tal como la nombra el ERP. */
+  unitName: string;
   kgPerUnit: number;
+  /** Último costo usado en la app (el ERP no lo da en la consulta). */
   unitCost: number | null;
-  minStock: number | null;
   barcode?: string | null;
 };
 
@@ -48,6 +64,7 @@ export type IssueLine = {
   item_code: string;
   item_name: string;
   unit: Unit;
+  unit_name: string;
   kg_per_unit: number;
   cycle_id: string;
   qty: string;
@@ -207,8 +224,9 @@ export function checkIssue(h: IssueHeader, lines: IssueLine[], items: Map<string
       const av = available(it);
       const total = asked.get(l.item_code) ?? 0;
       if (av == null) c.field.item = "El ERP no dio el stock de este producto";
-      else if (total > av + 0.0005) c.field.qty = `Stock insuficiente: disponible ${fmtQ(Math.max(av, 0))} ${it.unit === "saco" ? "sacos" : "kg"}`;
-      else if (it.minStock != null && av - total < it.minStock) c.warnings.push(`Queda bajo el stock mínimo (${fmtQ(av - total)} de ${fmtQ(it.minStock)})`);
+      else if (total > av + 0.0005) c.field.qty = `Stock insuficiente: disponible ${fmtQ(Math.max(av, 0))} ${it.unitName}`;
+      // TODO(mínimo): la consulta del ERP no trae stock mínimo; se avisa solo cuando la salida deja la bodega en cero.
+      else if (av - total <= 0.0005) c.warnings.push("Deja este producto sin stock en la bodega");
     }
     const dup = findDuplicate(used.slice(0, idx), l.item_code, l.cycle_id);
     if (dup) c.warnings.push("Mismo producto y piscina que otra línea: puedes sumarlas");
@@ -232,7 +250,7 @@ export function checkIssue(h: IssueHeader, lines: IssueLine[], items: Map<string
  */
 export function lineFromItem(it: StockItem, key: string, cycle_id = ""): IssueLine {
   return {
-    key, item_code: it.code, item_name: it.name, unit: it.unit, kg_per_unit: it.kgPerUnit, cycle_id,
+    key, item_code: it.code, item_name: it.name, unit: it.unit, unit_name: it.unitName, kg_per_unit: it.kgPerUnit, cycle_id,
     qty: "", kg: "", unit_cost: it.unitCost != null ? String(it.unitCost) : "",
   };
 }
@@ -242,7 +260,7 @@ export function toPayload(id: string | null, companyId: string, h: IssueHeader, 
   return {
     id, company_id: companyId, ...h,
     lines: lines.filter((l) => l.item_code).map((l) => ({
-      item_code: l.item_code, item_name: l.item_name, unit: l.unit, kg_per_unit: l.kg_per_unit, cycle_id: l.cycle_id || null,
+      item_code: l.item_code, item_name: l.item_name, unit: l.unit, unit_name: l.unit_name, kg_per_unit: l.kg_per_unit, cycle_id: l.cycle_id || null,
       qty: num(l.qty), kg: lineKg(l), unit_cost: num(l.unit_cost),
     })),
   };
