@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { requireCompany } from "@/lib/data";
 import { dayIn } from "@/lib/acciones";
-import { DEFAULT_KG_PER_BAG, issueLabel, STATUS_LABEL, type IssueHeader, type IssueLine, type IssueStatus } from "@/lib/bodega";
+import { issueLabel, STATUS_LABEL, type IssueHeader, type IssueLine, type IssueStatus } from "@/lib/bodega";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 import { loadWarehouseStock } from "@/lib/inventario-erp";
 import { Flash } from "@/components/Flash";
@@ -63,7 +63,7 @@ export default async function DescargoPage({ params, searchParams }: { params: P
     ? { date: issue.date, warehouse_id: issue.warehouse_id ?? "", farm_id: issue.farm_id ?? "", area: issue.area ?? "", consumption_type: issue.consumption_type, reference: issue.reference ?? "", notes: issue.notes ?? "" }
     : { date: dayIn(), warehouse_id: warehouses.length === 1 ? warehouses[0].id : "", farm_id: warehouses.length === 1 ? warehouses[0].farm_id ?? "" : "", area: "", consumption_type: "alimentacion", reference: "", notes: "" };
   const lines: IssueLine[] = ((linesRes.data ?? []) as Record<string, any>[]).map((l) => ({
-    key: l.id, item_code: l.item_code, item_name: l.item_name, unit: l.unit, unit_name: l.unit_name ?? (l.unit === "kg" ? "KG" : "SACO"), kg_per_unit: Number(l.kg_per_unit ?? DEFAULT_KG_PER_BAG), cycle_id: l.cycle_id ?? "",
+    key: l.id, item_code: l.item_code, item_name: l.item_name, unit: l.unit, unit_name: l.unit_name ?? (l.unit === "kg" ? "KG" : "SACO"), cycle_id: l.cycle_id ?? "",
     qty: l.qty == null ? "" : String(Number(l.qty)), kg: l.kg == null ? "" : String(Number(l.kg)), unit_cost: l.unit_cost == null ? "" : String(Number(l.unit_cost)),
   }));
   const status: IssueStatus = issue?.status ?? "borrador";

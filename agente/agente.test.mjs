@@ -1,7 +1,7 @@
 // Pruebas del agente y de la llamada que hace la app (lib/conexiones-agente.ts), de punta a punta
 // por HTTP en este equipo. La conexión a PostgreSQL se simula.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createAgent, INVENTARIO_SQL, inventoryParams, keyMatches, parseAllowList } from "./agente.mjs";
+import { createAgent, INVENTARIO_SQL, inventoryParams, inventoryRows, keyMatches, parseAllowList } from "./agente.mjs";
 import { testViaAgent, describeAgentResponse } from "../lib/conexiones-agente";
 import { INVENTARIO_SQL as APP_SQL, readInventory } from "../lib/inventario-erp";
 import { encryptSecret } from "../lib/conexiones-cifrado";
@@ -14,9 +14,13 @@ const fakeTest = async (t) => {
   return { ok: true, version: "16.4" };
 };
 const invSeen = [];
-const fakeInventory = async (t, values) => {
-  invSeen.push({ t, values });
-  return { ok: true, items: [{ codigo: "BAL35", producto: "Balanceado 35%", codigo_barras: "786", unidad: "SACO", linea: "ALIMENTO", grupo: null, categoria: null, marca: null, bodega: values[2], stock_actual: 80 }] };
+const fakeInventory = async (t, values, codigos) => {
+  invSeen.push({ t, values, codigos });
+  const rows = [
+    { codigo: "BAL35", producto: "Balanceado 35%", codigo_barras: "786", unidad: "SACO", linea: "ALIMENTO", grupo: null, categoria: null, marca: null, bodega: values[2], stock_actual: "80.000", costo_promedio_actual: "27.5000" },
+    { codigo: "CAL01", producto: "Cal", codigo_barras: null, unidad: "KG", linea: null, grupo: null, categoria: null, marca: null, bodega: values[2], stock_actual: "5", costo_promedio_actual: "0.2" },
+  ];
+  return { ok: true, items: inventoryRows(rows, codigos) };
 };
 let server, url;
 
@@ -78,14 +82,18 @@ describe("respuestas de Cloudflare", () => {
 describe("inventario", () => {
   it("la consulta del agente y la de la app son la misma", () => {
     expect(INVENTARIO_SQL).toBe(APP_SQL);
-    expect(INVENTARIO_SQL).toMatch(/\$1 AND p\.prod_cod_sucu = \$2 AND pb\.prbo_cod_bode = \$3/);
+    // La consulta de la empresa tal cual: desde saeprbo, con costo, sin saldo 0, y solo empresa, sucursal y bodega como parámetros.
+    expect(INVENTARIO_SQL).toMatch(/FROM saeprbo pb/);
+    expect(INVENTARIO_SQL).toMatch(/pb\.prbo_uco_prod   AS costo_promedio_actual/);
+    expect(INVENTARIO_SQL).toMatch(/WHERE pb\.prbo_cod_empr = \$1\s+AND pb\.prbo_cod_sucu = \$2\s+AND pb\.prbo_cod_bode = \$3\s+AND pb\.prbo_est_prod = '1'\s+AND pb\.prbo_dis_prod <> 0/);
+    expect(INVENTARIO_SQL).not.toMatch(/\$4|LIMIT/);
   });
 
-  it("valida los parámetros y escapa los comodines del texto", () => {
-    expect(inventoryParams({ empresa: "1", sucursal: "1", bodega: "1" })).toEqual({ values: ["1", "1", "1", null, null] });
+  it("valida los parámetros y devuelve cantidades y costos tal cual, como números", () => {
+    expect(inventoryParams({ empresa: "1", sucursal: "1", bodega: "1" })).toEqual({ values: ["1", "1", "1"], codigos: null });
+    expect(inventoryRows([{ codigo: 12, bodega: 1, stock_actual: "3.500", costo_promedio_actual: "1.2345" }])).toEqual([{ codigo: "12", bodega: "1", codigo_barras: null, stock_actual: 3.5, costo_promedio_actual: 1.2345 }]);
     expect(inventoryParams({ empresa: "1; drop table x", sucursal: "1", bodega: "1" })).toMatch(/códigos cortos/);
     expect(inventoryParams({ empresa: "1", sucursal: "1", bodega: "1", codigos: "BAL" })).toMatch(/códigos/);
-    expect(inventoryParams({ empresa: "1", sucursal: "1", bodega: "1", buscar: "35%_x" }).values[4]).toBe(String.raw`35\%\_x`);
   });
 
   it("la app lee el inventario por el agente (sin mandar SQL)", async () => {
@@ -97,8 +105,9 @@ describe("inventario", () => {
       cf_access_client_id: null, cf_access_secret_enc: null,
     };
     const r = await readInventory(conn, { empresa: "1", sucursal: "1", bodega: "3", codigos: ["BAL35"] });
-    expect(r).toEqual({ ok: true, items: [expect.objectContaining({ codigo: "BAL35", stock_actual: 80, bodega: "3", unidad: "SACO", codigo_barras: "786" })] });
-    expect(invSeen.at(-1).values).toEqual(["1", "1", "3", ["BAL35"], null]);
+    expect(r).toEqual({ ok: true, items: [expect.objectContaining({ codigo: "BAL35", stock_actual: 80, costo_promedio_actual: 27.5, bodega: "3", unidad: "SACO", codigo_barras: "786" })] });
+    expect(invSeen.at(-1).values).toEqual(["1", "1", "3"]);
+    expect(invSeen.at(-1).codigos).toEqual(["BAL35"]);
     expect(invSeen.at(-1).t).toMatchObject({ host: "10.100.46.32", port: 54320, password: "buena" });
   });
 

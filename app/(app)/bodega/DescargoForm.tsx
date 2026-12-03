@@ -39,6 +39,7 @@ type Msg = { text: string; error?: boolean; list?: string[] } | null;
 const AUTOSAVE_MS = 30_000;
 const fmtN = (n: number, d = 2) => n.toLocaleString("es-EC", { minimumFractionDigits: 0, maximumFractionDigits: d });
 const fmtUsd = (n: number) => n.toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmtCost = (n: number) => n.toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
 const uuid = () =>
   typeof crypto !== "undefined" && "randomUUID" in crypto
     ? crypto.randomUUID()
@@ -138,6 +139,14 @@ export function DescargoForm(p: Props) {
     if (canEdit && header.warehouse_id && loadedFor.current !== header.warehouse_id) refreshStock(header.warehouse_id);
   }, [header.warehouse_id, canEdit, refreshStock]);
 
+  // El costo de cada línea es el promedio actual del ERP (al confirmar se vuelve a leer).
+  useEffect(() => {
+    if (!canEdit || !items) return;
+    const cost = new Map(items.filter((i) => i.unitCost != null).map((i) => [i.code, String(i.unitCost)]));
+    setLines((ls) => (ls.some((l) => cost.has(l.item_code) && cost.get(l.item_code) !== l.unit_cost)
+      ? ls.map((l) => (cost.has(l.item_code) ? { ...l, unit_cost: cost.get(l.item_code)! } : l)) : ls));
+  }, [items, canEdit]);
+
   // Cada cambio: copia en el equipo y marca pendiente de guardar.
   useEffect(() => {
     if (!started.current || !canEdit || !dirty.current) return;
@@ -196,6 +205,8 @@ export function DescargoForm(p: Props) {
     if (e.key !== "Enter" || e.ctrlKey || e.metaKey) return;
     e.preventDefault();
     if (f === "cycle") focusField(key, "qty");
+    // Si la unidad del ERP no es kg, los kg se escriben a mano.
+    else if (f === "qty" && lines.find((l) => l.key === key)?.unit !== "kg") focusField(key, "kg");
     else scanRef.current?.focus();
   }
 
@@ -410,7 +421,7 @@ export function DescargoForm(p: Props) {
             )}
             <p className="scan-meta">
               {stockMsg ? <span className="error">{stockMsg}</span>
-                : stockAt ? <>Stock del ERP leído {fmtDateTime(stockAt)}. «Disponible» resta lo confirmado aquí que el ERP aún no descontó.</>
+                : stockAt ? <>Stock y costo del ERP leídos {fmtDateTime(stockAt)}, tal cual, en la unidad del ERP.</>
                 : null}
             </p>
           </div>
@@ -436,11 +447,11 @@ export function DescargoForm(p: Props) {
                   const c = check.lines[l.key];
                   const it = itemMap.get(l.item_code);
                   const av = it ? available(it) : null;
-                  const left = av == null ? null : av - (usedByItem.get(l.item_code) ?? 0);
+                  const over = av != null && (usedByItem.get(l.item_code) ?? 0) > av + 0.0005;
                   const errs = (["item", "cycle", "qty", "kg", "cost"] as const).map((f) => showErr(l.key, f)).filter(Boolean) as string[];
                   const dup = findDuplicate(lines.slice(0, idx), l.item_code, l.cycle_id);
-                  const kgCalc = lineKg({ ...l, kg: "" });
-                  const unitLabel = l.unit === "saco" ? `${l.unit_name} (${fmtN(l.kg_per_unit)} kg)` : l.unit_name;
+                  const unitLabel = l.unit_name;
+                  const erpCost = it?.unitCost != null;
                   return (
                     <tr key={l.key} className={errs.length ? "is-bad" : c?.warnings.length ? "is-warn" : ""}>
                       <td data-l="#" className="num">{idx + 1}</td>
@@ -474,22 +485,22 @@ export function DescargoForm(p: Props) {
                         ) : fmtN(num(l.qty) ?? 0, 3)}
                       </td>
                       <td data-l="kg" className="num">
-                        {canEdit ? (
+                        {canEdit && l.unit !== "kg" ? (
                           <input inputMode="decimal" data-line={l.key} data-f="kg" aria-label={`Kilos de la línea ${idx + 1}`}
-                            value={l.kg} placeholder={kgCalc != null ? fmtN(kgCalc) : ""} aria-invalid={!!showErr(l.key, "kg") || undefined}
+                            value={l.kg} aria-invalid={!!showErr(l.key, "kg") || undefined}
                             onChange={(e) => setLine(l.key, { kg: e.target.value })} onKeyDown={(e) => onCellKey(e, l.key, "kg")} />
                         ) : fmtN(lineKg(l) ?? 0)}
                       </td>
                       <td data-l="Costo unit." className="num">
-                        {canEdit ? (
+                        {canEdit && !erpCost ? (
                           <input inputMode="decimal" data-line={l.key} data-f="cost" aria-label={`Costo unitario de la línea ${idx + 1}`}
                             value={l.unit_cost} aria-invalid={!!showErr(l.key, "cost") || undefined}
                             onChange={(e) => setLine(l.key, { unit_cost: e.target.value })} onKeyDown={(e) => onCellKey(e, l.key, "cost")} />
-                        ) : fmtUsd(num(l.unit_cost) ?? 0)}
+                        ) : fmtCost(num(l.unit_cost) ?? 0)}
                       </td>
                       <td data-l="Subtotal" className="num calc">{fmtUsd(lineSubtotal(l))}</td>
-                      <td data-l="Disponible" className={`num calc${left != null && left < -0.0005 ? " error" : ""}`}>
-                        {canEdit ? (left == null ? "—" : fmtN(left, 3)) : ""}
+                      <td data-l="Disponible" className={`num calc${over ? " error" : ""}`}>
+                        {canEdit ? (av == null ? "—" : fmtN(av, 3)) : ""}
                       </td>
                       {canEdit && (
                         <td className="row-actions">

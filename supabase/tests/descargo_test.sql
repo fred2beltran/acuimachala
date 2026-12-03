@@ -60,16 +60,16 @@ do $$ begin
   if exists (select 1 from feed_items where kg_per_unit = 1 or erp_code = 'NUEVO') then raise exception 'FALLO: se editó un producto desde la app'; end if;
 end $$;
 
--- Segundo descargo: el disponible ya descuenta lo confirmado (ERP 40 − 30 = 10 < 15).
+-- Segundo descargo: el disponible es el stock del ERP tal cual (10 < 15 no alcanza).
 set role authenticated;
 select (save_feed_issue(jsonb_build_object('company_id', :'company_a', 'warehouse_id', :'wh', 'date', current_date,
   'lines', jsonb_build_array(jsonb_build_object('item_code', 'BAL35', 'item_name', 'Balanceado 35%', 'cycle_id', :'cycle_a', 'qty', 15, 'kg', 375, 'unit_cost', 30))))->>'id') as issue2 \gset
 \set ON_ERROR_STOP off
-select confirm_feed_issue(:'issue2', '{"BAL35": 40}');
+select confirm_feed_issue(:'issue2', '{"BAL35": 10}');
 \set ON_ERROR_STOP on
 reset role;
 do $$ begin
-  if (select status from feed_issues where doc_number = 2) <> 'borrador' then raise exception 'FALLO: confirmó sin restar lo comprometido'; end if;
+  if (select status from feed_issues where doc_number = 2) <> 'borrador' then raise exception 'FALLO: confirmó sin stock en el ERP'; end if;
 end $$;
 
 -- El alimento del descargo no se edita suelto.
@@ -90,7 +90,7 @@ select void_feed_issue(:'issue', 'error');
 \set ON_ERROR_STOP on
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
 select void_feed_issue(:'issue', 'Piscina equivocada');
--- Con lo anulado, el segundo ya cabe (ERP 40, comprometido 0).
+-- Con ERP 40 el segundo ya cabe.
 select confirm_feed_issue(:'issue2', '{"BAL35": 40}');
 select post_feed_issue(:'issue2', 'EGR-123');
 reset role;

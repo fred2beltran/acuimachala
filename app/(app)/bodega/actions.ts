@@ -27,7 +27,7 @@ export async function saveIssueAction(id: string | null, header: IssueHeader, li
   return save(id, header, lines);
 }
 
-/** Stock de la bodega (ERP − comprometido), con lo ajustado en la app. */
+/** Stock de la bodega, tal como lo da el ERP. */
 export async function stockAction(warehouseId: string): Promise<StockResult> {
   const { supabase, membership } = await requireCompany();
   if (!warehouseId) return { ok: false, message: "Elige la bodega" };
@@ -36,17 +36,21 @@ export async function stockAction(warehouseId: string): Promise<StockResult> {
 }
 
 /**
- * Confirmar (Ctrl+Enter): guarda, lee el stock del ERP de esos productos y confirma en una transacción.
+ * Confirmar (Ctrl+Enter): lee stock y costo del ERP de esos productos, guarda las líneas con el costo
+ * promedio del ERP y confirma en una transacción.
  * TODO(aprobado): sin aprobación de varios niveles; lo que pasa el tope de campo lo confirma la administración.
  * TODO(erp): el egreso se registra en el ERP aparte y se anota al contabilizar; generarlo desde aquí cuando
  * se defina la interfaz de escritura del ERP.
  */
 export async function confirmIssueAction(id: string | null, header: IssueHeader, lines: IssueLine[]): Promise<ConfirmResult> {
-  const saved = await save(id, header, lines);
-  if (!saved.ok) return saved;
   const { supabase, membership } = await requireCompany();
   const codes = [...new Set(lines.filter((l) => l.item_code).map((l) => l.item_code))];
-  const stock = await loadWarehouseStock(supabase, membership.company_id, header.warehouse_id, codes);
+  const stock = header.warehouse_id ? await loadWarehouseStock(supabase, membership.company_id, header.warehouse_id, codes) : null;
+  // El costo es el promedio del ERP en este momento (si el ERP no lo da, queda el escrito).
+  const cost = new Map((stock?.ok ? stock.items : []).filter((i) => i.unitCost != null).map((i) => [i.code, String(i.unitCost)]));
+  const saved = await save(id, header, lines.map((l) => (cost.has(l.item_code) ? { ...l, unit_cost: cost.get(l.item_code)! } : l)));
+  if (!saved.ok) return saved;
+  if (!stock) return { ok: false, message: "Elige la bodega", id: saved.id, doc_number: saved.doc_number };
   if (!stock.ok) return { ok: false, message: `Se guardó como borrador, pero no se pudo leer el stock del ERP: ${stock.message}`, id: saved.id, doc_number: saved.doc_number };
   const snapshot = Object.fromEntries(stock.items.filter((i) => i.erpStock != null).map((i) => [i.code, i.erpStock]));
   const { data, error } = await supabase.rpc("confirm_feed_issue", { p_id: saved.id, p_stock: snapshot });
