@@ -275,6 +275,13 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
         <form action={importErpStructure} className="panel-body form-grid">
           <label>Archivo<input name="archivo" type="file" accept=".xlsx,.csv,.txt" required /></label>
           <label>Solo esta camaronera (opcional)<input name="camaronera" placeholder="12" pattern="[0-9.]+" autoComplete="off" /></label>
+          <label>Piscinas del archivo
+            <select name="crear_piscinas" defaultValue="on">
+              <option value="on">Crear las que falten (P01, P02…)</option>
+              <option value="">No crearlas</option>
+            </select>
+          </label>
+          <label>Hectáreas por defecto de cada piscina<input name="hectareas" type="number" inputMode="decimal" step="0.01" min="0.01" placeholder="Si el Excel no trae una tercera columna" /></label>
           <div className="form-end"><SubmitButton pending="Importando…">Importar estructura</SubmitButton></div>
         </form>
         <form action={fillErpCodes} className="panel-actions">

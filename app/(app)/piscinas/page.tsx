@@ -7,7 +7,7 @@ import { IconField } from "@/components/icons";
 import { fmt, requireCompany, today } from "@/lib/data";
 import { fmtDate } from "@/lib/format";
 import { daysBetween } from "@/lib/kpis";
-import { createPond, startCycle } from "../actions";
+import { createPond, startCycle, updatePond } from "../actions";
 
 export const metadata: Metadata = { title: "Piscinas" };
 
@@ -19,10 +19,10 @@ const FILTERS = [
 ] as const;
 type Filter = (typeof FILTERS)[number]["id"];
 
-type Search = { error?: string; ok?: string; form?: string; ver?: string; nuevo?: string; piscina?: string };
+type Search = { error?: string; ok?: string; form?: string; ver?: string; nuevo?: string; piscina?: string; editar?: string };
 
 export default async function PondsPage({ searchParams }: { searchParams: Promise<Search> }) {
-  const { error, ok, form, ver, nuevo, piscina } = await searchParams;
+  const { error, ok, form, ver, nuevo, piscina, editar } = await searchParams;
   const { supabase, membership } = await requireCompany();
   const isAdmin = membership.role === "admin";
   const { data } = await supabase.from("ponds").select("id, name, hectares, status, cycles(id, stocking_date, closed_at)").order("name");
@@ -57,6 +57,7 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
   const visible = filter === "cultivo" ? inCulture : filter === "libres" ? free : rows;
   const countOf = (f: Filter) => (f === "cultivo" ? inCulture.length : f === "libres" ? free.length : rows.length);
 
+  const editing = editar ? rows.find((r) => r.id === editar) : undefined;
   const limit = membership.companies.pond_limit;
   const atLimit = rows.length >= limit;
   // El panel se abre por la dirección, y vuelve a abrirse si el formulario devolvió un error.
@@ -150,6 +151,7 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
                         ) : isAdmin ? (
                           <Link href={qs({ ver: verParam, nuevo: "siembra", piscina: r.id })} scroll={false} className="btn btn-ghost btn-sm" aria-label={`Sembrar ${r.name}`}>Sembrar</Link>
                         ) : null}
+                        {isAdmin && <Link href={qs({ ver: verParam, editar: r.id })} scroll={false} className="btn btn-ghost btn-sm" aria-label={`Editar ${r.name}`}>Editar</Link>}
                       </td>
                     </tr>
                   );
@@ -176,7 +178,8 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
                 </select>
               </label>
             )}
-            <label>Nombre<input name="name" required placeholder="P1" autoComplete="off" /></label>
+            <label>Nombre<input name="name" required placeholder="P01" autoComplete="off" /></label>
+            <p className="muted small-note">El número al final del nombre es el de la piscina en el ERP: P01 en la camaronera 12 queda como 1.12.001. Para crear de una vez todas las piscinas del ERP, sube su Excel en Costos › Estructura del ERP.</p>
             <label>Hectáreas<input name="hectares" type="number" inputMode="decimal" step="0.01" min="0.01" required /></label>
             <label>Estado del estanque
               <select name="status" defaultValue="preparacion">
@@ -190,6 +193,33 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
         </Drawer>
       )}
 
+      {isAdmin && editing && (
+        <Drawer title={`Editar ${editing.name}`} closeHref={qs({ ver: verParam })}>
+          {form === "editar" && <Flash ok={ok} error={error} />}
+          <form action={updatePond} className="form-stack">
+            <input type="hidden" name="id" value={editing.id} />
+            {farms.length > 1 && (
+              <label>Camaronera
+                <select name="farm_id" defaultValue={editing.farm?.id}>
+                  {farms.map((x) => <option key={x.id} value={x.id}>{x.code} · {x.name}</option>)}
+                </select>
+              </label>
+            )}
+            <label>Nombre<input name="name" required defaultValue={editing.name} autoComplete="off" /></label>
+            <label>Hectáreas<input name="hectares" type="number" inputMode="decimal" step="0.01" min="0.01" required defaultValue={String(editing.hectares)} /></label>
+            <label>Estado del estanque
+              <select name="status" defaultValue={editing.status}>
+                <option value="preparacion">En preparación</option>
+                <option value="activa">Activa</option>
+                <option value="seca">Seca</option>
+              </select>
+            </label>
+            <p className="muted small-note">El número al final del nombre es el código de la piscina en el ERP (P07 → 007). Al cambiar de camaronera se mueven sus corridas y costos.</p>
+            <SubmitButton>Guardar</SubmitButton>
+          </form>
+        </Drawer>
+      )}
+
       {panel === "siembra" && (
         <Drawer title="Nueva siembra" closeHref={qs({ ver: verParam })}>
           {form === "siembra" && <Flash ok={ok} error={error} />}
@@ -199,7 +229,7 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
             <form action={startCycle} className="form-stack">
               <label>Piscina
                 <select name="pond_id" required defaultValue={free.some((r) => r.id === piscina) ? piscina : free[0].id}>
-                  {free.map((r) => <option key={r.id} value={r.id}>{r.name} · {fmt(r.hectares, 2)} ha</option>)}
+                  {free.map((r) => <option key={r.id} value={r.id}>{manyFarms && r.farm ? `Cam. ${r.farm.code} · ` : ""}{r.name} · {fmt(r.hectares, 2)} ha</option>)}
                 </select>
               </label>
               <label>Fecha de siembra<input name="stocking_date" type="date" defaultValue={day} required /></label>

@@ -42,6 +42,24 @@ export async function createPond(f: FormData) {
   redirect(`/piscinas?ok=${encodeURIComponent(`Piscina ${str(f, "name")} creada`)}`);
 }
 
+export async function updatePond(f: FormData) {
+  const { supabase, membership } = await requireCompany();
+  const id = str(f, "id") ?? "";
+  const back = "/piscinas";
+  const extra = `&form=editar&editar=${id}`;
+  if (membership.role !== "admin") fail(back, "Solo la administración puede editar piscinas.", extra);
+  const { error } = await supabase.from("ponds").update({
+    name: str(f, "name"),
+    hectares: n(f, "hectares"),
+    status: str(f, "status") ?? "preparacion",
+    ...(str(f, "farm_id") ? { farm_id: str(f, "farm_id") } : {}),
+  }).eq("id", id).eq("company_id", membership.company_id);
+  if (error) fail(back, error.code === "23505" ? "Ya existe una piscina con ese nombre en esa camaronera" : friendly(error), extra);
+  revalidatePath("/piscinas");
+  revalidatePath("/costos", "layout");
+  redirect(`/piscinas?ok=${encodeURIComponent(`Piscina ${str(f, "name")} actualizada`)}`);
+}
+
 export async function startCycle(f: FormData) {
   const { supabase, membership } = await requireCompany();
   const pondId = str(f, "pond_id");
