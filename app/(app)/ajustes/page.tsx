@@ -18,6 +18,15 @@ const PLACEHOLDER = ["15 1,0", "30 3,2", "45 6,5", "60 10,1", "75 13,8", "90 17,
 
 export const metadata: Metadata = { title: "Ajustes" };
 
+/** Distingue "falta la tabla" de "falta el permiso", para indicar la migración correcta. */
+function setupHint(error: { code?: string; message?: string }, migration: string) {
+  if (error.code === "42501")
+    return <>Falta dar permiso a la tabla: ejecuta la migración <b>0017_permisos_curva_conexiones.sql</b> en Supabase.</>;
+  if (error.code === "42P01" || error.code === "PGRST205")
+    return <>Hay que ejecutar la migración <b>{migration}</b> en Supabase.</>;
+  return <>No se pudo leer: {error.message}</>;
+}
+
 async function save(f: FormData) {
   "use server";
   const { supabase, membership } = await requireCompany();
@@ -132,7 +141,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             El tablero compara el peso de cada piscina con esta curva. Si la dejas vacía, usa la mejor corrida anterior de la piscina o de la finca.
           </p>
           {refRes.error ? (
-            <p className="panel-body muted">Para cargar tu curva hay que ejecutar la migración <b>0014_curva_referencia.sql</b> en Supabase.</p>
+            <p className="panel-body muted">{setupHint(refRes.error, "0014_curva_referencia.sql")}</p>
           ) : (
             <div className="panel-body ref-table">
               <label>Día de cultivo y peso (g), uno por línea
@@ -154,7 +163,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           Bases de datos PostgreSQL externas, como la del ERP. La contraseña se guarda cifrada y no se vuelve a mostrar; la prueba de conexión se hace desde el servidor de la app.
         </p>
         {connRes.error ? (
-          <p className="panel-body muted">Para registrar conexiones hay que ejecutar la migración <b>0015_conexiones_bd.sql</b> en Supabase.</p>
+          <p className="panel-body muted">{setupHint(connRes.error, "0015_conexiones_bd.sql")}</p>
         ) : (
           <>
             {!hasCipherKey && (
