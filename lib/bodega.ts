@@ -30,6 +30,9 @@ export function unitFromErp(name: string | null | undefined): { unit: Unit; unit
   return { unit: kg ? "kg" : "saco", unitName };
 }
 
+/** Etapa por defecto del alimento: 30 Engorde. */
+export const DEFAULT_PHASE = "30";
+
 export const issueLabel = (n: number | null | undefined) => (n ? `DA-${String(n).padStart(6, "0")}` : "DA-nuevo");
 
 /** Producto de la bodega, tal como lo da el ERP (la app no lo cambia). */
@@ -60,6 +63,8 @@ export type IssueLine = {
   unit: Unit;
   unit_name: string;
   cycle_id: string;
+  /** Etapa de la corrida (centro de costo): 10 Preparación, 30 Engorde… */
+  phase_code: string;
   qty: string;
   kg: string;
   unit_cost: string;
@@ -240,7 +245,7 @@ export function checkIssue(h: IssueHeader, lines: IssueLine[], items: Map<string
 /** Línea nueva con los datos del producto del ERP: unidad y costo promedio actual. */
 export function lineFromItem(it: StockItem, key: string, cycle_id = ""): IssueLine {
   return {
-    key, item_code: it.code, item_name: it.name, unit: it.unit, unit_name: it.unitName, cycle_id,
+    key, item_code: it.code, item_name: it.name, unit: it.unit, unit_name: it.unitName, cycle_id, phase_code: DEFAULT_PHASE,
     qty: "", kg: "", unit_cost: it.unitCost != null ? String(it.unitCost) : "",
   };
 }
@@ -250,7 +255,7 @@ export function toPayload(id: string | null, companyId: string, h: IssueHeader, 
   return {
     id, company_id: companyId, ...h,
     lines: lines.filter((l) => l.item_code).map((l) => ({
-      item_code: l.item_code, item_name: l.item_name, unit: l.unit, unit_name: l.unit_name, kg_per_unit: 1, cycle_id: l.cycle_id || null,
+      item_code: l.item_code, item_name: l.item_name, unit: l.unit, unit_name: l.unit_name, kg_per_unit: 1, cycle_id: l.cycle_id || null, phase_code: l.phase_code || DEFAULT_PHASE,
       qty: num(l.qty), kg: lineKg(l), unit_cost: num(l.unit_cost),
     })),
   };

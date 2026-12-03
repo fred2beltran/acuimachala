@@ -56,16 +56,16 @@ export default async function ImprimirDescargo({ params }: { params: Promise<{ i
       </dl>
       <section className="report-table">
         <table className="data">
-          <thead><tr><th>#</th><th>Código</th><th>Producto</th><th>Piscina</th><th className="num">Cantidad</th><th>UM</th><th className="num">kg</th><th className="num">Costo unit.</th><th className="num">Subtotal USD</th></tr></thead>
+          <thead><tr><th>#</th><th>Código</th><th>Producto</th><th>Piscina</th><th>Etapa</th><th className="num">Cantidad</th><th>UM</th><th className="num">kg</th><th className="num">Costo unit.</th><th className="num">Subtotal USD</th></tr></thead>
           <tbody>
             {lines.map((l) => (
               <tr key={l.id}>
-                <td>{l.line_no}</td><td>{l.item_code}</td><td>{l.item_name}</td><td>{l.cycles?.ponds?.name ?? "—"}</td>
+                <td>{l.line_no}</td><td>{l.item_code}</td><td>{l.item_name}</td><td>{l.cycles?.ponds?.name ?? "—"}</td><td>{l.phase_code ?? "30"}</td>
                 <td className="num">{q(l.qty)}</td><td>{l.unit_name ?? l.unit}</td><td className="num">{q(l.kg)}</td><td className="num">{n(l.unit_cost, 4)}</td><td className="num">{n(l.subtotal)}</td>
               </tr>
             ))}
           </tbody>
-          <tfoot><tr><th colSpan={6}>Total</th><th className="num">{q(kg)}</th><th /><th className="num">{n(i.total)}</th></tr></tfoot>
+          <tfoot><tr><th colSpan={7}>Total</th><th className="num">{q(kg)}</th><th /><th className="num">{n(i.total)}</th></tr></tfoot>
         </table>
       </section>
       <div className="issue-signs">

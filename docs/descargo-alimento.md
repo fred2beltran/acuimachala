@@ -4,7 +4,7 @@ Registro del alimento que sale de la bodega, con el stock leído del ERP. Menú 
 
 ## Puesta en marcha (una vez)
 
-1. Ejecutar en el editor SQL de Supabase `supabase/migrations/0018_descargo_alimento.sql` y luego `0019_productos_del_erp.sql`.
+1. Ejecutar en el editor SQL de Supabase `supabase/migrations/0018_descargo_alimento.sql`, `0019_productos_del_erp.sql` y `0020_etapa_por_linea.sql`.
 2. Actualizar el agente de la red interna a la **versión 1.3** (carpeta `agente/`): en PowerShell como administrador, ejecuta `agente\actualizar.ps1`, que respalda, copia `agente.mjs` y `package.json` a `C:\acuimachala-agente` y reinicia la tarea programada `AcuimachalaAgente`. Con una versión anterior, la app pide actualizarlo.
 3. **Bodega › Ajustes** (administración):
    - Conexión del ERP (la de *Ajustes › Conexiones*), empresa (`prbo_cod_empr`) y sucursal (`prbo_cod_sucu`).
@@ -24,7 +24,7 @@ Los **productos no se crean ni se editan en la app**: código, nombre, código d
 - El alimento que viene de un descargo no se edita suelto en el historial: se corrige anulando el descargo.
 - **Auditoría**: crear, editar, confirmar (con el stock del ERP usado), contabilizar y anular quedan en `record_history`; la administración la ve al pie de cada descargo.
 
-- **Camaronera y centro de costo**: se sigue la estructura de Costos: empresa (1) › camaronera (1.12) › piscina (1.12.001) › corrida (1.12.001.2601) › etapa (1.12.001.2601.30). Al elegir la camaronera, la piscina solo ofrece sus piscinas con corrida activa, y cada línea muestra el centro de costo donde cae el alimento: la etapa 30 Engorde de esa corrida.
+- **Camaronera y centro de costo**: se sigue la estructura de Costos: empresa (1) › camaronera (1.12) › piscina (1.12.001) › corrida (1.12.001.2601) › etapa (1.12.001.2601.30). Al elegir la camaronera, la piscina solo ofrece sus piscinas con corrida activa, y cada línea elige su **centro de costo**: una etapa de esa corrida (10 Preparación, 30 Engorde…), con Engorde por defecto. El costo del alimento cae en esa etapa (migración 0020).
 
 Estados: **Borrador → Confirmado → Contabilizado**, o **Anulado** con motivo.
 

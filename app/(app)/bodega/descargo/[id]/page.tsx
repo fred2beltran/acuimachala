@@ -27,7 +27,7 @@ export default async function DescargoPage({ params, searchParams }: { params: P
   const isNew = id === "nuevo";
   if (!isNew && !/^[0-9a-f-]{36}$/i.test(id)) notFound();
 
-  const [whRes, farmsRes, cyclesRes, membersRes, periodsRes, issueRes, linesRes, histRes, centersRes] = await Promise.all([
+  const [whRes, farmsRes, cyclesRes, membersRes, periodsRes, issueRes, linesRes, histRes, centersRes, phasesRes] = await Promise.all([
     db.from("warehouses").select("id, name, erp_code, farm_id, active").eq("company_id", cid).order("name"),
     db.from("farms").select("id, code, name").eq("company_id", cid).order("code"),
     db.from("cycles").select("id, closed_at, ponds(name, farm_id)").eq("company_id", cid),
@@ -38,6 +38,7 @@ export default async function DescargoPage({ params, searchParams }: { params: P
     isNew || !isAdmin ? Promise.resolve({ data: [], error: null }) : db.from("record_history").select("id, action, changed_by, changed_at, new_data").eq("record_id", id).order("changed_at", { ascending: false }).limit(100),
     // Corrida (cycle_id) y su etapa 30 Engorde, que es el centro de costo del alimento.
     db.from("cost_centers").select("id, parent_id, code, path, name, kind, cycle_id").eq("company_id", cid),
+    db.from("cost_phases").select("code, name, sort_order").eq("company_id", cid).order("sort_order"),
   ]);
 
   if (whRes.error?.code === "42P01") {
@@ -55,16 +56,21 @@ export default async function DescargoPage({ params, searchParams }: { params: P
   type Center = { id: string; parent_id: string | null; code: string; path: string; name: string; kind: string; cycle_id: string | null };
   const centers = (centersRes.data ?? []) as Center[];
   const corridaOf = new Map(centers.filter((c) => c.cycle_id).map((c) => [c.cycle_id!, c]));
-  const stageOf = new Map(centers.filter((c) => c.kind === "etapa" && c.code === "30" && c.parent_id).map((c) => [c.parent_id!, c]));
+  const stagesOf = new Map<string, Center[]>();
+  for (const c of centers) if (c.kind === "etapa" && c.parent_id) stagesOf.set(c.parent_id, [...(stagesOf.get(c.parent_id) ?? []), c]);
+  // Etapas de la empresa, para una corrida que aún no tiene sus etapas creadas (se crean al cargar el primer costo).
+  const phases = ((phasesRes.data ?? []) as { code: string; name: string }[]);
   const toOption = (c: (typeof allCycles)[number]): CycleOption => {
     const pond = c.ponds?.name ?? "?";
     const farm = c.ponds?.farm_id ? farmLabel.get(c.ponds.farm_id) : undefined;
     const corrida = corridaOf.get(c.id);
-    const stage = corrida ? stageOf.get(corrida.id) : undefined;
+    const own = corrida ? (stagesOf.get(corrida.id) ?? []).sort((a, b) => a.code.localeCompare(b.code, "es", { numeric: true })) : [];
+    const stages = own.length
+      ? own.map((s) => ({ code: s.code, label: `${s.path} ${s.name}` }))
+      : phases.map((ph) => ({ code: ph.code, label: corrida ? `${corrida.path}.${ph.code} ${ph.name}` : `${ph.code} ${ph.name}` }));
     return {
       id: c.id, pond, farm_id: c.ponds?.farm_id ?? null, label: farms.length > 1 && farm ? `${pond} · ${farm.split(" · ")[1] ?? farm}` : pond,
-      corrida: corrida ? `${corrida.path} ${corrida.name}` : null,
-      center: stage ? `${stage.path} ${stage.name}` : corrida ? `${corrida.path}.30 Engorde` : null,
+      corrida: corrida ? `${corrida.path} ${corrida.name}` : null, stages,
     };
   };
   const cycles = allCycles.filter((c) => !c.closed_at).map(toOption).sort((a, b) => a.label.localeCompare(b.label, "es", { numeric: true }));
@@ -76,7 +82,7 @@ export default async function DescargoPage({ params, searchParams }: { params: P
     ? { date: issue.date, warehouse_id: issue.warehouse_id ?? "", farm_id: issue.farm_id ?? "", area: issue.area ?? "", consumption_type: issue.consumption_type, reference: issue.reference ?? "", notes: issue.notes ?? "" }
     : { date: dayIn(), warehouse_id: warehouses.length === 1 ? warehouses[0].id : "", farm_id: warehouses.length === 1 ? warehouses[0].farm_id ?? "" : "", area: "", consumption_type: "alimentacion", reference: "", notes: "" };
   const lines: IssueLine[] = ((linesRes.data ?? []) as Record<string, any>[]).map((l) => ({
-    key: l.id, item_code: l.item_code, item_name: l.item_name, unit: l.unit, unit_name: l.unit_name ?? (l.unit === "kg" ? "KG" : "SACO"), cycle_id: l.cycle_id ?? "",
+    key: l.id, item_code: l.item_code, item_name: l.item_name, unit: l.unit, unit_name: l.unit_name ?? (l.unit === "kg" ? "KG" : "SACO"), cycle_id: l.cycle_id ?? "", phase_code: l.phase_code ?? "30",
     qty: l.qty == null ? "" : String(Number(l.qty)), kg: l.kg == null ? "" : String(Number(l.kg)), unit_cost: l.unit_cost == null ? "" : String(Number(l.unit_cost)),
   }));
   const status: IssueStatus = issue?.status ?? "borrador";

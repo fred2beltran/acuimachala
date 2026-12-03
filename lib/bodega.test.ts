@@ -12,7 +12,7 @@ const item = (o: Partial<StockItem> = {}): StockItem => ({
 const ITEMS = [item(), item({ code: "BAL28", name: "Balanceado 28% 1,2 mm", erpStock: 40, barcode: null }), item({ code: "CAL01", name: "Cal agrícola", unit: "kg", unitName: "KG", erpStock: 500, barcode: null })];
 const map = new Map(ITEMS.map((i) => [i.code, i]));
 const H: IssueHeader = { date: "2026-12-03", warehouse_id: "w1", farm_id: "", area: "", consumption_type: "alimentacion", reference: "", notes: "" };
-const line = (o: Partial<IssueLine> = {}): IssueLine => ({ key: Math.random().toString(36), item_code: "BAL35", item_name: "Balanceado 35%", unit: "saco", unit_name: "SACO", cycle_id: "c1", qty: "10", kg: "250", unit_cost: "30", ...o });
+const line = (o: Partial<IssueLine> = {}): IssueLine => ({ key: Math.random().toString(36), item_code: "BAL35", item_name: "Balanceado 35%", unit: "saco", unit_name: "SACO", cycle_id: "c1", phase_code: "30", qty: "10", kg: "250", unit_cost: "30", ...o });
 const OPTS = { today: "2026-12-03", isAdmin: false, limitUsd: null, openCycles: new Set(["c1", "c2"]) };
 
 describe("números y cálculos", () => {
@@ -114,7 +114,7 @@ describe("validación del descargo", () => {
 describe("datos al servidor", () => {
   it("toPayload manda números y kg calculados, sin líneas vacías", () => {
     const p = toPayload(null, "cid", H, [line({ qty: "2,5" }), line({ item_code: "" })]);
-    expect(p.lines).toEqual([{ item_code: "BAL35", item_name: "Balanceado 35%", unit: "saco", unit_name: "SACO", kg_per_unit: 1, cycle_id: "c1", qty: 2.5, kg: 250, unit_cost: 30 }]);
+    expect(p.lines).toEqual([{ item_code: "BAL35", item_name: "Balanceado 35%", unit: "saco", unit_name: "SACO", kg_per_unit: 1, cycle_id: "c1", phase_code: "30", qty: 2.5, kg: 250, unit_cost: 30 }]);
   });
   it("toma producto, unidad, código de barras, disponible y costo del ERP, sin cambiarlos", () => {
     const s = mergeStock([{ codigo: "BAL35", producto: " Balanceado 35% ", codigo_barras: " 786 ", unidad: "SACO 25 KG", linea: "ALIMENTO", grupo: null, categoria: null, marca: "X", bodega: "1", stock_actual: 120.5, costo_promedio_actual: 28.1234 }]);
