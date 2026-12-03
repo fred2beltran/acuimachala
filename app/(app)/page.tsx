@@ -4,7 +4,7 @@ import { computeCycleKpis, waterAlerts } from "@/lib/kpis";
 import { loadCycleData, requireCompany } from "@/lib/data";
 import { dayIn } from "@/lib/acciones";
 import { feedSignals, survivalSignals } from "@/lib/dashboard";
-import { bestReference, growthPoints, weekStart, type Run } from "@/lib/crecimiento";
+import { bestReference, companyReference, growthPoints, weekStart, type Run } from "@/lib/crecimiento";
 import { rangesOf, waterSeries, weightSeries } from "@/lib/series";
 import { pondStatus, type Light } from "@/lib/pond-status";
 
@@ -26,13 +26,16 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const now = new Date();
   const day = dayIn(now);
 
-  const [openRes, farmsRes, pondsRes, closedRes] = await Promise.all([
+  const [openRes, farmsRes, pondsRes, closedRes, refRes] = await Promise.all([
     supabase.from("cycles").select("id, pond_id, ponds(name)").eq("company_id", cid).is("closed_at", null).order("stocking_date"),
     supabase.from("farms").select("id, code, name").eq("company_id", cid).order("code"),
     supabase.from("ponds").select("id, farm_id").eq("company_id", cid),
     // Corridas cerradas, para la curva de referencia (la mejor anterior).
     supabase.from("cycles").select("id, pond_id, stocking_date, closed_at, ponds(name)").eq("company_id", cid).not("closed_at", "is", null).order("closed_at", { ascending: false }).limit(60),
+    // Curva propia de la empresa (migración 0014); si no hay, se usa la mejor corrida anterior.
+    supabase.from("growth_reference").select("day, weight_g").eq("company_id", cid).order("day"),
   ]);
+  const ownRef = companyReference(refRes.error ? [] : (refRes.data ?? []).map((x: any) => ({ d: Number(x.day), w: Number(x.weight_g) })));
   // Sin la migración 0009 no hay camaroneras: no se muestra ese filtro.
   const farmRows = (farmsRes.error ? [] : farmsRes.data ?? []) as Farm[];
   const farmOfPond = new Map<string, string | null>(pondsRes.error ? [] : (pondsRes.data ?? []).map((p: any) => [p.id, p.farm_id ?? null]));
@@ -74,9 +77,12 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     .filter((x): x is PondRow => x != null)
     .sort((a, b) => ORDER[a.status.light] - ORDER[b.status.light] || a.pond.localeCompare(b.pond, "es", { numeric: true }));
 
-  // Curva de referencia de cada piscina: su mejor corrida anterior o, si no tiene, la mejor de la finca.
+  // Curva de referencia: la cargada en Ajustes o, si no hay, la mejor corrida anterior de la
+  // piscina y, si no tiene, la mejor de la finca.
   const closed = (closedRes.error ? [] : closedRes.data ?? []) as unknown as { id: string; pond_id: string; stocking_date: string; closed_at: string; ponds: { name: string } | null }[];
-  if (closed.length && rows.length) {
+  if (ownRef) {
+    for (const r of rows) r.reference = ownRef;
+  } else if (closed.length && rows.length) {
     const samp = await supabase.from("samplings").select("cycle_id, date, avg_weight_g, voided_at").in("cycle_id", closed.map((c) => c.id)).limit(5000);
     const list = ((samp.error ? (await supabase.from("samplings").select("cycle_id, date, avg_weight_g").in("cycle_id", closed.map((c) => c.id)).limit(5000)).data : samp.data) ?? []) as any[];
     const byCycle = new Map<string, { date: string; avg_weight_g: number }[]>();
