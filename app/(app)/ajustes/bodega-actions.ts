@@ -1,11 +1,11 @@
 "use server";
-// Ajustes de Bodega (solo administración): conexión del ERP y bodegas. Los productos son del ERP (solo lectura).
+// Ajustes › Descargo de bodega (solo administración): conexión del ERP y bodegas. Los productos son del ERP (solo lectura).
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireCompany } from "@/lib/data";
 import { num } from "@/lib/bodega";
 
-const PATH = "/bodega/ajustes";
+const PATH = "/ajustes";
 const back = (kind: "ok" | "error", msg: string, hash = ""): never => redirect(`${PATH}?${kind}=${encodeURIComponent(msg)}${hash}`);
 const s = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 
@@ -32,9 +32,9 @@ export async function saveSettings(f: FormData) {
     confirm_limit_usd: limit ? num(limit) : null,
     updated_at: new Date().toISOString(),
   });
-  if (error) back("error", dbError(error));
+  if (error) back("error", dbError(error), "#descargo-bodega");
   revalidatePath("/bodega");
-  back("ok", "Ajustes guardados");
+  back("ok", "Ajustes del descargo de bodega guardados", "#descargo-bodega");
 }
 
 export async function saveWarehouse(f: FormData) {
