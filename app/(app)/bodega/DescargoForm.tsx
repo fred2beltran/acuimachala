@@ -325,6 +325,7 @@ export function DescargoForm(p: Props) {
   }, []);
 
   const showErr = (key: string, f: "item" | "cycle" | "qty" | "kg" | "cost") => {
+    if (!canEdit) return undefined;
     const err = check.lines[key]?.field[f === "cost" ? "unit_cost" : f];
     // Los faltantes se marcan al intentar confirmar; el stock y los rangos, en vivo.
     if (!err || (!tried && /^(Escribe|Elige|Faltan)/.test(err))) return undefined;
@@ -456,7 +457,8 @@ export function DescargoForm(p: Props) {
               </thead>
               <tbody>
                 {lines.map((l, idx) => {
-                  const c = check.lines[l.key];
+                  // Un descargo ya confirmado (solo lectura) no se vuelve a validar contra el stock de hoy.
+                  const c = canEdit ? check.lines[l.key] : undefined;
                   const it = itemMap.get(l.item_code);
                   const av = it ? available(it) : null;
                   const over = av != null && (usedByItem.get(l.item_code) ?? 0) > av + 0.0005;
