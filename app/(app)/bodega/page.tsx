@@ -41,7 +41,7 @@ export default async function BodegaPage({ searchParams }: { searchParams: Promi
       <div className="page-head">
         <div>
           <h1>Bodega</h1>
-          <p className="page-sub">Descargos de alimento con el stock del ERP. Al confirmar, cada línea queda como alimento de su piscina.</p>
+          <p className="page-sub">Descargos de alimento con el stock del ERP. Al grabar, cada línea queda como alimento de su piscina.</p>
         </div>
         <div className="page-actions"><Link className="btn btn-lg" href="/bodega/descargo/nuevo">Nuevo descargo</Link></div>
       </div>
@@ -64,7 +64,7 @@ export default async function BodegaPage({ searchParams }: { searchParams: Promi
         ) : (
           <div className="table-wrap">
             <table className="data">
-              <thead><tr><th>N°</th><th>Fecha</th><th>Bodega</th><th>Solicitante</th><th>Referencia</th><th className="num">kg</th><th className="num">USD</th><th>Estado</th></tr></thead>
+              <thead><tr><th>N°</th><th>Fecha</th><th>Bodega</th><th>Solicitante</th><th className="num">kg</th><th className="num">USD</th><th>Estado</th></tr></thead>
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.id}>
@@ -72,7 +72,6 @@ export default async function BodegaPage({ searchParams }: { searchParams: Promi
                     <td>{fmtDate(r.date)}</td>
                     <td>{(r.warehouse_id && whName.get(r.warehouse_id)) ?? "—"}</td>
                     <td>{who.get(r.requested_by) ?? "—"}</td>
-                    <td>{r.reference ?? ""}</td>
                     <td className="num">{(kgOf.get(r.id) ?? 0).toLocaleString("es-EC", { maximumFractionDigits: 1 })}</td>
                     <td className="num">{Number(r.total).toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                     <td><span className={`status ${STATUS_TONE[r.status]}`}>{STATUS_LABEL[r.status]}</span></td>

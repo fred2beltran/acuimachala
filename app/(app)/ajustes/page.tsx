@@ -13,6 +13,7 @@ import { fmtDateTime } from "@/lib/format";
 import { isPrivateHost } from "@/lib/conexiones";
 import { ConnectionForm, type ConnectionView } from "./ConnectionForm";
 import { deleteConnection, testSavedConnection } from "./conexiones-actions";
+import { DescargoBodegaAjustes } from "./DescargoBodegaAjustes";
 
 const PLACEHOLDER = ["15 1,0", "30 3,2", "45 6,5", "60 10,1", "75 13,8", "90 17,5"].join(String.fromCharCode(10));
 
@@ -154,6 +155,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           {!refRes.error && <div className="panel-actions"><SubmitButton>Guardar curva</SubmitButton></div>}
         </section>
       </form>
+      <DescargoBodegaAjustes db={supabase} cid={membership.company_id} />
+
       <section className="panel" aria-labelledby="conexiones-t" id="conexiones">
         <header className="panel-head">
           <h2 id="conexiones-t">Conexiones</h2>

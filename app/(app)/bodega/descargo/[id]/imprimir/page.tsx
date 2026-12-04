@@ -19,14 +19,16 @@ export default async function ImprimirDescargo({ params }: { params: Promise<{ i
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const { supabase: db, membership } = await requireCompany();
   const cid = membership.company_id;
-  const [issueRes, linesRes, members] = await Promise.all([
+  const [issueRes, linesRes, members, phasesRes] = await Promise.all([
     db.from("feed_issues").select("*, warehouses(name, erp_code), farms(code, name)").eq("id", id).eq("company_id", cid).maybeSingle(),
     db.from("feed_issue_lines").select("*, cycles(ponds(name))").eq("issue_id", id).order("line_no"),
     db.rpc("company_members", { cid }),
+    db.from("cost_phases").select("code, name").eq("company_id", cid),
   ]);
   const i = issueRes.data as Record<string, any> | null;
   if (!i) notFound();
   const lines = (linesRes.data ?? []) as Record<string, any>[];
+  const phaseName = new Map(((phasesRes.data ?? []) as { code: string; name: string }[]).map((ph) => [ph.code, ph.name]));
   const who = new Map(((members.data ?? []) as { user_id: string; email: string }[]).map((m) => [m.user_id, m.email]));
   const type = CONSUMPTION_TYPES.find(([v]) => v === i.consumption_type)?.[1] ?? i.consumption_type;
   const kg = lines.reduce((s, l) => s + Number(l.kg ?? 0), 0);
@@ -44,23 +46,21 @@ export default async function ImprimirDescargo({ params }: { params: Promise<{ i
       <dl className="issue-facts">
         <dt>Fecha</dt><dd>{fmtDate(i.date)}</dd>
         <dt>Bodega</dt><dd>{i.warehouses ? `${i.warehouses.name} (${i.warehouses.erp_code})` : "—"}</dd>
-        <dt>Camaronera</dt><dd>{i.farms ? `${i.farms.code} · ${i.farms.name}` : "Todas"}</dd>
-        <dt>Área</dt><dd>{i.area ?? "—"}</dd>
+        <dt>Camaronera</dt><dd>{i.farms?.name ?? "Todas"}</dd>
         <dt>Tipo de consumo</dt><dd>{type}</dd>
-        <dt>Referencia u OT</dt><dd>{i.reference ?? "—"}</dd>
         <dt>Solicitante</dt><dd>{who.get(i.requested_by) ?? "—"}</dd>
-        {i.confirmed_at && <><dt>Confirmado</dt><dd>{fmtDateTime(i.confirmed_at)} · {who.get(i.confirmed_by) ?? "—"}</dd></>}
+        {i.confirmed_at && <><dt>Grabado</dt><dd>{fmtDateTime(i.confirmed_at)} · {who.get(i.confirmed_by) ?? "—"}</dd></>}
         {i.erp_doc && <><dt>Egreso ERP</dt><dd>{i.erp_doc}</dd></>}
         {i.void_reason && <><dt>Anulado</dt><dd>{i.void_reason}</dd></>}
         {i.notes && <><dt>Observaciones</dt><dd>{i.notes}</dd></>}
       </dl>
       <section className="report-table">
         <table className="data">
-          <thead><tr><th>#</th><th>Código</th><th>Producto</th><th>Piscina</th><th>Etapa</th><th className="num">Cantidad</th><th>UM</th><th className="num">kg</th><th className="num">Costo unit.</th><th className="num">Subtotal USD</th></tr></thead>
+          <thead><tr><th>#</th><th>Código</th><th>Producto</th><th>Piscina</th><th>Centro de costo</th><th className="num">Cantidad</th><th>UM</th><th className="num">kg</th><th className="num">Costo unit.</th><th className="num">Subtotal USD</th></tr></thead>
           <tbody>
             {lines.map((l) => (
               <tr key={l.id}>
-                <td>{l.line_no}</td><td>{l.item_code}</td><td>{l.item_name}</td><td>{l.cycles?.ponds?.name ?? "—"}</td><td>{l.phase_code ?? "30"}</td>
+                <td>{l.line_no}</td><td>{l.item_code}</td><td>{l.item_name}</td><td>{l.cycles?.ponds?.name ?? "—"}</td><td>{phaseName.get(l.phase_code ?? "30") ?? l.phase_code ?? "30"}</td>
                 <td className="num">{q(l.qty)}</td><td>{l.unit_name ?? l.unit}</td><td className="num">{q(l.kg)}</td><td className="num">{n(l.unit_cost, 4)}</td><td className="num">{n(l.subtotal)}</td>
               </tr>
             ))}

@@ -1,7 +1,7 @@
 "use client";
 // Descargo de alimento en una sola pantalla: cabecera, grilla con escáner y totales.
 // Teclado: Enter agrega (en el escáner) o pasa al siguiente campo; Tab navega; Supr en un campo vacío
-// borra la línea; Ctrl+S guarda el borrador; Ctrl+Enter confirma. Autoguardado cada 30 s.
+// borra la línea; Ctrl+S guarda el borrador; Ctrl+Enter graba. Autoguardado cada 30 s.
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -65,7 +65,6 @@ export function DescargoForm(p: Props) {
 
   const [header, setHeader] = useState<IssueHeader>(p.initialHeader);
   const [lines, setLines] = useState<IssueLine[]>(p.initialLines);
-  const [cycleText, setCycleText] = useState<Record<string, string>>({});
   const [items, setItems] = useState<StockItem[] | null>(p.initialStock && "items" in p.initialStock ? p.initialStock.items : null);
   const [stockAt, setStockAt] = useState<string | null>(p.initialStock && "at" in p.initialStock ? p.initialStock.at : null);
   const [stockMsg, setStockMsg] = useState<string | null>(p.initialStock && "error" in p.initialStock ? p.initialStock.error : null);
@@ -83,7 +82,6 @@ export function DescargoForm(p: Props) {
   const loadedFor = useRef<string | null>(p.initialStock && "items" in p.initialStock ? p.initialHeader.warehouse_id : null);
 
   const cycleById = useMemo(() => new Map(p.cycles.map((c) => [c.id, c])), [p.cycles]);
-  const cycleByLabel = useMemo(() => new Map(p.cycles.map((c) => [c.label.toLowerCase(), c])), [p.cycles]);
   const itemMap = useMemo(() => new Map((items ?? []).map((i) => [i.code, i])), [items]);
   const openCycles = useMemo(() => new Set(p.cycles.map((c) => c.id)), [p.cycles]);
   // Elegida la camaronera, solo sus piscinas con corrida activa.
@@ -111,7 +109,6 @@ export function DescargoForm(p: Props) {
         ...h,
         warehouse_id: h.warehouse_id || (p.warehouses.some((w) => w.id === pref.warehouse_id) ? pref.warehouse_id! : ""),
         farm_id: h.farm_id || (p.farms.some((f) => f.id === pref.farm_id) ? pref.farm_id! : ""),
-        area: h.area || pref.area || "",
         consumption_type: pref.consumption_type ?? h.consumption_type,
       }));
     }
@@ -119,15 +116,6 @@ export function DescargoForm(p: Props) {
     scanRef.current?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  // Texto de la piscina de cada línea.
-  useEffect(() => {
-    setCycleText((t) => {
-      const next = { ...t };
-      for (const l of lines) if (next[l.key] === undefined) next[l.key] = l.cycle_id ? cycleById.get(l.cycle_id)?.label ?? "" : "";
-      return next;
-    });
-  }, [lines, cycleById]);
 
   const refreshStock = useCallback(async (warehouseId: string) => {
     if (!warehouseId) return;
@@ -164,8 +152,8 @@ export function DescargoForm(p: Props) {
   const removeLine = (key: string) => { touch(); setLines((ls) => ls.filter((l) => l.key !== key)); scanRef.current?.focus(); };
   // Foco inmediato (sin esperar un cuadro): el escáner y el teclado rápido no deben adelantarse.
   const focusField = (key: string, f: string) => {
-    const el = document.querySelector<HTMLInputElement>(`[data-line="${key}"][data-f="${f}"]`);
-    el?.focus(); el?.select?.();
+    const el = document.querySelector<HTMLElement>(`[data-line="${key}"][data-f="${f}"]`);
+    el?.focus(); if (el instanceof HTMLInputElement) el.select();
   };
 
   function addItem(it: StockItem) {
@@ -175,7 +163,6 @@ export function DescargoForm(p: Props) {
     touch();
     flushSync(() => {
       setLines((ls) => [...ls, line]);
-      setCycleText((t) => ({ ...t, [line.key]: line.cycle_id ? cycleById.get(line.cycle_id)?.label ?? "" : "" }));
       setScan("");
       setHi(0);
     });
@@ -196,16 +183,26 @@ export function DescargoForm(p: Props) {
     else setMsg({ text: `No se encontró «${scan.trim()}» en la bodega.`, error: true });
   }
 
-  function setCycleFromText(key: string, text: string) {
-    setCycleText((t) => ({ ...t, [key]: text }));
-    const c = cycleByLabel.get(text.trim().toLowerCase()) ?? farmCycles.find((x) => x.pond.toLowerCase() === text.trim().toLowerCase());
-    setLine(key, { cycle_id: c?.id ?? "" });
-    if (c) store(prefKey, { ...(load<object>(prefKey) ?? {}), cycle_id: c.id });
+  function setCycle(key: string, cycleId: string) {
+    setLine(key, { cycle_id: cycleId });
+    if (cycleId) store(prefKey, { ...(load<object>(prefKey) ?? {}), cycle_id: cycleId });
   }
 
+  /** Opciones de piscina: con una camaronera, sus piscinas activas; con «Todas», todas, agrupadas por camaronera. */
+  const pondOptions = (current: string) => {
+    const list = farmCycles.some((c) => c.id === current) || !current ? farmCycles : [...farmCycles, ...p.cycles.filter((c) => c.id === current)];
+    if (header.farm_id) return list.map((c) => <option key={c.id} value={c.id}>{c.pond}</option>);
+    const groups = new Map<string, CycleOption[]>();
+    for (const c of list) {
+      const g = p.farms.find((f) => f.id === c.farm_id)?.label ?? "Sin camaronera";
+      groups.set(g, [...(groups.get(g) ?? []), c]);
+    }
+    return [...groups].map(([g, cs]) => <optgroup key={g} label={g}>{cs.map((c) => <option key={c.id} value={c.id}>{c.pond}</option>)}</optgroup>);
+  };
+
   /** Teclas dentro de la grilla: Enter avanza; Supr en un campo vacío borra la línea. */
-  function onCellKey(e: React.KeyboardEvent<HTMLInputElement>, key: string, f: "cycle" | "qty" | "kg" | "cost") {
-    if (e.key === "Delete" && !e.currentTarget.value) { e.preventDefault(); removeLine(key); return; }
+  function onCellKey(e: React.KeyboardEvent<HTMLInputElement | HTMLSelectElement>, key: string, f: "cycle" | "qty" | "kg" | "cost") {
+    if (e.key === "Delete" && (f === "cycle" || !e.currentTarget.value)) { e.preventDefault(); removeLine(key); return; }
     if (e.key !== "Enter" || e.ctrlKey || e.metaKey) return;
     e.preventDefault();
     if (f === "cycle") focusField(key, "qty");
@@ -253,7 +250,7 @@ export function DescargoForm(p: Props) {
     if (!canEdit || busy) return;
     setTried(true);
     if (check.blocking.length) {
-      setMsg({ text: "Corrige antes de confirmar:", error: true, list: check.blocking });
+      setMsg({ text: "Corrige antes de grabar:", error: true, list: check.blocking });
       const bad = lines.find((l) => check.lines[l.key]?.errors.length);
       if (bad) {
         const f = check.lines[bad.key].field;
@@ -261,7 +258,7 @@ export function DescargoForm(p: Props) {
       }
       return;
     }
-    if (check.warnings.length && !window.confirm(`Revisa antes de confirmar:\n\n${check.warnings.map((w) => `• ${w}`).join("\n")}\n\n¿Confirmar de todas formas?`)) return;
+    if (check.warnings.length && !window.confirm(`Revisa antes de grabar:\n\n${check.warnings.map((w) => `• ${w}`).join("\n")}\n\n¿Grabar de todas formas?`)) return;
     setBusy("confirmar");
     setMsg(null);
     let r: Awaited<ReturnType<typeof confirmIssueAction>>;
@@ -270,7 +267,7 @@ export function DescargoForm(p: Props) {
     } catch {
       // El servidor no respondió (señal, tiempo agotado): el botón no debe quedarse en «Confirmando…».
       setBusy("");
-      setMsg({ text: "No hubo respuesta del servidor al confirmar. Recarga la página: si el descargo aparece Confirmado, ya quedó; si sigue en Borrador, confírmalo de nuevo.", error: true });
+      setMsg({ text: "No hubo respuesta del servidor al grabar. Recarga la página: si el descargo aparece Grabado, ya quedó; si sigue en Borrador, grábalo de nuevo.", error: true });
       return;
     }
     setBusy("");
@@ -288,7 +285,7 @@ export function DescargoForm(p: Props) {
     store(draftKey(r.id), null);
     store(draftKey(null), null);
     dirty.current = false;
-    router.replace(`/bodega/descargo/${r.id}?ok=${encodeURIComponent(`${issueLabel(r.doc_number)} confirmado: ${r.lines} registro${r.lines === 1 ? "" : "s"} de alimento y salida en el kardex`)}`);
+    router.replace(`/bodega/descargo/${r.id}?ok=${encodeURIComponent(`${issueLabel(r.doc_number)} grabado: ${r.lines} registro${r.lines === 1 ? "" : "s"} de alimento`)}`);
     router.refresh();
   }
 
@@ -392,13 +389,11 @@ export function DescargoForm(p: Props) {
               {p.farms.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
             </select>
           </label>
-          <label>Área o departamento<input value={header.area} placeholder="Ej. Producción" onChange={(e) => setH("area", e.target.value)} /></label>
           <label>Tipo de consumo
             <select value={header.consumption_type} onChange={(e) => setH("consumption_type", e.target.value as IssueHeader["consumption_type"])}>
               {CONSUMPTION_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>
           </label>
-          <label>Referencia u OT<input value={header.reference} placeholder="Opcional" onChange={(e) => setH("reference", e.target.value)} /></label>
           <label className="issue-notes">Observaciones<input value={header.notes} placeholder="Opcional" onChange={(e) => setH("notes", e.target.value)} /></label>
         </fieldset>
 
@@ -442,7 +437,6 @@ export function DescargoForm(p: Props) {
 
         <div className="panel-head">
           <h2>Detalle</h2><span className="count">{t.count}</span>
-          <datalist id="piscinas">{farmCycles.map((c) => <option key={c.id} value={c.label}>{c.corrida ?? ""}</option>)}</datalist>
         </div>
         {lines.length === 0 ? (
           <p className="panel-body muted">{canEdit ? "Escanea o busca un producto para agregar la primera línea." : "Sin líneas."}</p>
@@ -452,7 +446,7 @@ export function DescargoForm(p: Props) {
               <thead>
                 <tr>
                   <th>#</th><th>Producto</th><th>Piscina</th><th>Centro de costo</th><th className="num">Cantidad</th><th className="num">kg</th>
-                  <th className="num">Costo unit. USD</th><th className="num">Subtotal USD</th><th className="num">Disponible</th>{canEdit && <th><span className="sr-only">Quitar</span></th>}
+                  <th className="num">Costo unit. USD</th><th className="num">Subtotal USD</th><th className="num col-avail">Disponible</th>{canEdit && <th><span className="sr-only">Quitar</span></th>}
                 </tr>
               </thead>
               <tbody>
@@ -486,11 +480,14 @@ export function DescargoForm(p: Props) {
                       </th>
                       <td data-l="Piscina">
                         {canEdit ? (
-                          <input list="piscinas" className="issue-pond" data-line={l.key} data-f="cycle" aria-label={`Piscina de la línea ${idx + 1}`}
-                            value={cycleText[l.key] ?? ""} placeholder="Piscina" aria-invalid={!!showErr(l.key, "cycle") || undefined}
-                            onChange={(e) => setCycleFromText(l.key, e.target.value)} onKeyDown={(e) => onCellKey(e, l.key, "cycle")} />
-                        ) : (cycleById.get(l.cycle_id)?.label ?? "—")}
-                        {cycleById.get(l.cycle_id)?.corrida && <span className="cell-sub">Corrida {cycleById.get(l.cycle_id)?.corrida}</span>}
+                          <select className="issue-pond" data-line={l.key} data-f="cycle" aria-label={`Piscina de la línea ${idx + 1}`}
+                            value={l.cycle_id} aria-invalid={!!showErr(l.key, "cycle") || undefined}
+                            onChange={(e) => setCycle(l.key, e.target.value)} onKeyDown={(e) => onCellKey(e, l.key, "cycle")}>
+                            <option value="">Elegir…</option>
+                            {pondOptions(l.cycle_id)}
+                          </select>
+                        ) : (cycleById.get(l.cycle_id)?.pond ?? "—")}
+                        {cycleById.get(l.cycle_id)?.corrida && <span className="cell-sub">{cycleById.get(l.cycle_id)?.corrida}</span>}
                       </td>
                       <td data-l="Centro de costo">
                         {(() => {
@@ -529,7 +526,7 @@ export function DescargoForm(p: Props) {
                         ) : fmtCost(num(l.unit_cost) ?? 0)}
                       </td>
                       <td data-l="Subtotal" className="num calc">{fmtUsd(lineSubtotal(l))}</td>
-                      <td data-l="Disponible" className={`num calc${over ? " error" : ""}`}>
+                      <td data-l="Disponible" className={`num calc col-avail${over ? " error" : ""}`}>
                         {canEdit ? (av == null ? "—" : fmtN(av, 3)) : ""}
                       </td>
                       {canEdit && (
@@ -545,11 +542,16 @@ export function DescargoForm(p: Props) {
           </div>
         )}
 
+        {/* Totales como en una factura: resumen a la derecha y el total en grande. */}
+        <dl className="issue-totals" aria-label="Totales del descargo">
+          <div><dt>Líneas</dt><dd>{t.count}</dd></div>
+          <div><dt>Cantidad</dt><dd>{fmtN(t.qty, 3)}</dd></div>
+          <div><dt>Kilos</dt><dd>{fmtN(t.kg)} kg</dd></div>
+          <div className="issue-total"><dt>Total USD</dt><dd>{fmtUsd(t.usd)}</dd></div>
+          {p.limitUsd != null && !p.isAdmin && <div className="issue-limit"><dt>Tu tope</dt><dd>USD {fmtUsd(p.limitUsd)}</dd></div>}
+        </dl>
+
         <div className="bulk-foot issue-foot">
-          <span>
-            {t.count} línea{t.count === 1 ? "" : "s"} · <b>{fmtN(t.kg)} kg</b> · Total <b>USD {fmtUsd(t.usd)}</b>
-            {p.limitUsd != null && !p.isAdmin && <span className="muted"> · tu tope USD {fmtUsd(p.limitUsd)}</span>}
-          </span>
           {canEdit ? (
             <div className="issue-actions">
               <button type="button" className="secondary btn-lg" disabled={!!busy} onClick={cancel}>Cancelar</button>
@@ -559,7 +561,7 @@ export function DescargoForm(p: Props) {
               <button type="button" className="secondary btn-lg" disabled={!!busy} onClick={saveAndNew}>Guardar y nuevo</button>
               {id && <Link className="btn btn-ghost btn-lg" href={`/bodega/descargo/${id}/imprimir`} target="_blank">Imprimir o PDF</Link>}
               <button type="button" className="btn-lg" disabled={!!busy || !items} onClick={confirm}>
-                {busy === "confirmar" ? <><span className="spinner" aria-hidden="true" />Confirmando…</> : <>Confirmar descargo <kbd>Ctrl+Enter</kbd></>}
+                {busy === "confirmar" ? <><span className="spinner" aria-hidden="true" />Grabando…</> : <>Grabar <kbd>Ctrl+Enter</kbd></>}
               </button>
             </div>
           ) : (

@@ -3,7 +3,7 @@
 
 export type IssueStatus = "borrador" | "confirmado" | "contabilizado" | "anulado";
 export const STATUS_LABEL: Record<IssueStatus, string> = {
-  borrador: "Borrador", confirmado: "Confirmado", contabilizado: "Contabilizado", anulado: "Anulado",
+  borrador: "Borrador", confirmado: "Grabado", contabilizado: "Contabilizado", anulado: "Anulado",
 };
 /** Clase de .status (los estados llevan siempre texto). */
 export const STATUS_TONE: Record<IssueStatus, string> = {
@@ -237,7 +237,7 @@ export function checkIssue(h: IssueHeader, lines: IssueLine[], items: Map<string
 
   const t = totals(lines);
   if (!o.isAdmin && o.limitUsd != null && t.usd > o.limitUsd)
-    blocking.push(`Suma USD ${t.usd.toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} y supera tu tope de USD ${o.limitUsd.toLocaleString("es-EC", { minimumFractionDigits: 2 })}: guárdalo y pide a la administración que lo confirme`);
+    blocking.push(`Suma USD ${t.usd.toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} y supera tu tope de USD ${o.limitUsd.toLocaleString("es-EC", { minimumFractionDigits: 2 })}: guárdalo y pide a la administración que lo grabe`);
 
   return { header, lines: out, warnings, blocking, totals: t };
 }

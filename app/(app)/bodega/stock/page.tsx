@@ -31,7 +31,7 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
       </div>
       <BodegaTabs active="stock" isAdmin={isAdmin} />
       {warehouses.length === 0 ? (
-        <div className="panel empty"><p>No hay bodegas. {isAdmin ? <Link href="/bodega/ajustes">Créalas en Ajustes</Link> : "Pide a la administración que las cree."}</p></div>
+        <div className="panel empty"><p>No hay bodegas. {isAdmin ? <Link href="/ajustes#descargo-bodega">Créalas en Ajustes › Descargo de bodega</Link> : "Pide a la administración que las cree."}</p></div>
       ) : (
         <section className="panel">
           <form className="filter-bar" method="get">
@@ -47,7 +47,7 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
             <div className="table-wrap">
               <table className="data">
                 <thead>
-                  <tr><th>Código</th><th>Producto</th><th>Código de barras</th><th>Línea · categoría</th><th>Unidad</th><th className="num">Disponible</th><th className="num">Costo promedio USD</th></tr>
+                  <tr><th>Código</th><th>Producto</th><th>Unidad</th><th className="num col-avail">Disponible</th><th className="num">Costo promedio USD</th></tr>
                 </thead>
                 <tbody>
                   {items.map((i) => {
@@ -56,10 +56,8 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
                       <tr key={i.code}>
                         <td>{i.code}</td>
                         <td>{i.name}</td>
-                        <td className="small">{i.barcode ?? ""}</td>
-                        <td className="small">{[i.line, i.category].filter(Boolean).join(" · ")}</td>
                         <td>{i.unitName}</td>
-                        <td className="num"><b>{n(av)}</b>{av != null && av < 0 && <> <span className="status rojo">Negativo</span></>}</td>
+                        <td className="num col-avail">{n(av)}{av != null && av < 0 && <> <span className="status rojo">Negativo</span></>}</td>
                         <td className="num">{i.unitCost == null ? "—" : i.unitCost.toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}</td>
                       </tr>
                     );

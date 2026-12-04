@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 const ACTION_LABEL: Record<string, string> = {
-  crear: "Creó el borrador", editar: "Editó el borrador", confirmar: "Confirmó (salida de stock)", anular: "Anuló", contabilizar: "Contabilizó en el ERP",
+  crear: "Creó el borrador", editar: "Editó el borrador", confirmar: "Grabó", anular: "Anuló", contabilizar: "Contabilizó en el ERP",
 };
 
 export default async function DescargoPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; error?: string; n?: string }> }) {
@@ -47,7 +47,7 @@ export default async function DescargoPage({ params, searchParams }: { params: P
   const issue = issueRes.data as Record<string, any> | null;
   if (!isNew && !issue) notFound();
 
-  const farms = ((farmsRes.data ?? []) as { id: string; code: string; name: string }[]).map((f) => ({ id: f.id, label: `${f.code} · ${f.name}` }));
+  const farms = ((farmsRes.data ?? []) as { id: string; code: string; name: string }[]).map((f) => ({ id: f.id, label: f.name }));
   const farmLabel = new Map(farms.map((f) => [f.id, f.label]));
   const warehouses = ((whRes.data ?? []) as { id: string; name: string; erp_code: string; farm_id: string | null; active: boolean }[])
     .filter((w) => w.active || w.id === issue?.warehouse_id)
@@ -60,17 +60,18 @@ export default async function DescargoPage({ params, searchParams }: { params: P
   for (const c of centers) if (c.kind === "etapa" && c.parent_id) stagesOf.set(c.parent_id, [...(stagesOf.get(c.parent_id) ?? []), c]);
   // Etapas de la empresa, para una corrida que aún no tiene sus etapas creadas (se crean al cargar el primer costo).
   const phases = ((phasesRes.data ?? []) as { code: string; name: string }[]);
+  const phaseName = new Map(phases.map((ph) => [ph.code, ph.name]));
   const toOption = (c: (typeof allCycles)[number]): CycleOption => {
     const pond = c.ponds?.name ?? "?";
     const farm = c.ponds?.farm_id ? farmLabel.get(c.ponds.farm_id) : undefined;
     const corrida = corridaOf.get(c.id);
     const own = corrida ? (stagesOf.get(corrida.id) ?? []).sort((a, b) => a.code.localeCompare(b.code, "es", { numeric: true })) : [];
     const stages = own.length
-      ? own.map((s) => ({ code: s.code, label: `${s.path} ${s.name}` }))
-      : phases.map((ph) => ({ code: ph.code, label: corrida ? `${corrida.path}.${ph.code} ${ph.name}` : `${ph.code} ${ph.name}` }));
+      ? own.map((s) => ({ code: s.code, label: phaseName.get(s.code) ?? s.name }))
+      : phases.map((ph) => ({ code: ph.code, label: ph.name }));
     return {
-      id: c.id, pond, farm_id: c.ponds?.farm_id ?? null, label: farms.length > 1 && farm ? `${pond} · ${farm.split(" · ")[1] ?? farm}` : pond,
-      corrida: corrida ? `${corrida.path} ${corrida.name}` : null, stages,
+      id: c.id, pond, farm_id: c.ponds?.farm_id ?? null, label: farms.length > 1 && farm ? `${pond} · ${farm}` : pond,
+      corrida: corrida?.name ?? null, stages,
     };
   };
   const cycles = allCycles.filter((c) => !c.closed_at).map(toOption).sort((a, b) => a.label.localeCompare(b.label, "es", { numeric: true }));
@@ -127,7 +128,7 @@ export default async function DescargoPage({ params, searchParams }: { params: P
         <section className="panel">
           <div className="panel-head"><h2>Estado</h2></div>
           <dl className="panel-body issue-facts">
-            {issue.confirmed_at && <><dt>Confirmado</dt><dd>{fmtDateTime(issue.confirmed_at)} · {members.get(issue.confirmed_by) ?? "—"}</dd></>}
+            {issue.confirmed_at && <><dt>Grabado</dt><dd>{fmtDateTime(issue.confirmed_at)} · {members.get(issue.confirmed_by) ?? "—"}</dd></>}
             {issue.posted_at && <><dt>Contabilizado</dt><dd>{fmtDateTime(issue.posted_at)} · egreso ERP <b>{issue.erp_doc}</b></dd></>}
             {issue.voided_at && <><dt>Anulado</dt><dd>{fmtDateTime(issue.voided_at)} · {members.get(issue.voided_by) ?? "—"} · {issue.void_reason}</dd></>}
             <dt>Registros de alimento</dt><dd>Cada línea creó un registro en su piscina con el documento {issueLabel(issue.doc_number)} (Historial).</dd>
@@ -152,7 +153,7 @@ export default async function DescargoPage({ params, searchParams }: { params: P
           <div className="panel-head"><h2>Anular</h2></div>
           <p className="panel-note">
             {status === "confirmado"
-              ? "Anula los registros de alimento de este descargo, saca su costo y devuelve la cantidad en el kardex. El número queda."
+              ? "Anula los registros de alimento de este descargo y saca su costo. El número queda."
               : "El borrador no afectó el stock. El número queda anulado."}
           </p>
           <form action={voidIssueAction} className="inline panel-body">

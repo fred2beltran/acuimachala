@@ -1,0 +1,107 @@
+import { SubmitButton } from "@/components/SubmitButton";
+import type { requireCompany } from "@/lib/data";
+import { saveSettings, saveWarehouse } from "./bodega-actions";
+
+type Db = Awaited<ReturnType<typeof requireCompany>>["supabase"];
+
+/**
+ * Ajustes › Descargo de bodega (solo administración): conexión del ERP y bodegas.
+ * Los productos (código, nombre, unidad, stock y costo) se leen del ERP y no se editan aquí.
+ */
+export async function DescargoBodegaAjustes({ db, cid }: { db: Db; cid: string }) {
+  const [settings, conns, whs, farms] = await Promise.all([
+    db.from("inventory_settings").select("*").eq("company_id", cid).maybeSingle(),
+    db.from("db_connections").select("id, name, mode, last_test_ok").eq("company_id", cid).order("name"),
+    db.from("warehouses").select("*").eq("company_id", cid).order("name"),
+    db.from("farms").select("id, code, name").eq("company_id", cid).order("code"),
+  ]);
+  if (settings.error?.code === "42P01" || whs.error?.code === "42P01") {
+    return (
+      <section className="panel" id="descargo-bodega" aria-labelledby="descargo-bodega-t">
+        <header className="panel-head"><h2 id="descargo-bodega-t">Descargo de bodega</h2></header>
+        <p className="panel-body muted">Falta ejecutar la migración <code>0018_descargo_alimento.sql</code> en Supabase.</p>
+      </section>
+    );
+  }
+  const st = settings.data as Record<string, any> | null;
+  const connections = (conns.data ?? []) as { id: string; name: string; mode: string; last_test_ok: boolean | null }[];
+  const warehouses = (whs.data ?? []) as { id: string; erp_code: string; name: string; farm_id: string | null; active: boolean }[];
+  const farmList = (farms.data ?? []) as { id: string; code: string; name: string }[];
+
+  const farmSelect = (value: string | null) => (
+    <select name="farm_id" defaultValue={value ?? ""}>
+      <option value="">—</option>
+      {farmList.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+    </select>
+  );
+
+  return (
+    <>
+      <section className="panel" id="descargo-bodega" aria-labelledby="descargo-bodega-t">
+        <header className="panel-head"><h2 id="descargo-bodega-t">Descargo de bodega</h2></header>
+        <p className="panel-note">
+          La app lee los productos (código, nombre, código de barras, unidad), su stock disponible y su costo promedio del inventario del ERP con una consulta fija de solo lectura, filtrada por empresa, sucursal y bodega. Los productos se crean y cambian en el ERP.
+          La conexión se crea abajo, en <a href="#conexiones">Conexiones</a>; por agente hace falta la versión 1.3.
+        </p>
+        <form action={saveSettings} className="form-stack panel-body">
+          <div className="form-row">
+            <label>Conexión
+              <select name="connection_id" defaultValue={st?.connection_id ?? ""}>
+                <option value="">Elegir…</option>
+                {connections.map((c) => <option key={c.id} value={c.id}>{c.name} · {c.mode === "agente" ? "por agente" : "directa"}{c.last_test_ok === false ? " · última prueba falló" : ""}</option>)}
+              </select>
+            </label>
+            <label>Tope por descargo para campo (USD)
+              <input name="confirm_limit_usd" inputMode="decimal" defaultValue={st?.confirm_limit_usd ?? ""} placeholder="Sin tope" />
+              <span className="field-hint">Más que esto queda en borrador y lo graba la administración.</span>
+            </label>
+          </div>
+          <div className="form-row">
+            <label>Empresa en el ERP (prbo_cod_empr)<input name="erp_company" defaultValue={st?.erp_company ?? "1"} required maxLength={20} /></label>
+            <label>Sucursal en el ERP (prbo_cod_sucu)<input name="erp_branch" defaultValue={st?.erp_branch ?? "1"} required maxLength={20} /></label>
+          </div>
+          <div><SubmitButton>Guardar</SubmitButton></div>
+        </form>
+      </section>
+
+      <section className="panel" id="bodegas">
+        <div className="panel-head"><h2>Bodegas del descargo</h2><span className="count">{warehouses.length}</span></div>
+        <p className="panel-note">El código es el de la bodega en el ERP (prbo_cod_bode). La camaronera de la bodega se propone en el descargo.</p>
+        <div className="table-wrap">
+          <table className="data">
+            <thead><tr><th>Código ERP</th><th>Nombre</th><th>Camaronera</th><th>Activa</th><th><span className="sr-only">Guardar</span></th></tr></thead>
+            <tbody>
+              {warehouses.map((w) => (
+                <tr key={w.id}>
+                  <td colSpan={5}>
+                    <form action={saveWarehouse} className="inline wh-row">
+                      <input type="hidden" name="id" value={w.id} />
+                      <label className="sr-only" htmlFor={`c-${w.id}`}>Código</label>
+                      <input id={`c-${w.id}`} name="erp_code" defaultValue={w.erp_code} required maxLength={20} />
+                      <label className="sr-only" htmlFor={`n-${w.id}`}>Nombre</label>
+                      <input id={`n-${w.id}`} name="name" defaultValue={w.name} required maxLength={80} />
+                      {farmSelect(w.farm_id)}
+                      <select name="active" defaultValue={w.active ? "1" : "0"} aria-label="Activa"><option value="1">Activa</option><option value="0">Inactiva</option></select>
+                      <SubmitButton className="secondary small">Guardar</SubmitButton>
+                    </form>
+                  </td>
+                </tr>
+              ))}
+              <tr>
+                <td colSpan={5}>
+                  <form action={saveWarehouse} className="inline wh-row">
+                    <input name="erp_code" placeholder="Código ERP" aria-label="Código ERP de la bodega nueva" required maxLength={20} />
+                    <input name="name" placeholder="Nombre" aria-label="Nombre de la bodega nueva" required maxLength={80} />
+                    {farmSelect(null)}
+                    <input type="hidden" name="active" value="1" />
+                    <SubmitButton className="small">Agregar bodega</SubmitButton>
+                  </form>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </>
+  );
+}
