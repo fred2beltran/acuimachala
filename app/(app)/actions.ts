@@ -65,28 +65,6 @@ export async function updatePond(f: FormData) {
   redirect(`/piscinas?ok=${encodeURIComponent(`Piscina ${str(f, "name")} actualizada`)}`);
 }
 
-export async function startCycle(f: FormData) {
-  const { supabase, membership } = await requireCompany();
-  const pondId = str(f, "pond_id");
-  const { data: pond } = await supabase.from("ponds").select("company_id").eq("id", pondId ?? "").maybeSingle();
-  const { data, error } = await supabase
-    .from("cycles")
-    .insert({
-      company_id: pond?.company_id ?? membership.company_id,
-      pond_id: pondId,
-      stocking_date: str(f, "stocking_date"),
-      larvae_stocked: n(f, "larvae_stocked"),
-      stocking_weight_g: n(f, "stocking_weight_g") ?? 0,
-      larvae_cost: n(f, "larvae_cost") ?? 0,
-      hatchery: str(f, "hatchery"),
-    })
-    .select("id")
-    .single();
-  if (error) fail("/piscinas", error.code === "23505" ? "Esa piscina ya tiene un ciclo abierto" : friendly(error), "&form=siembra");
-  await supabase.from("ponds").update({ status: "activa" }).eq("id", pondId!);
-  redirect(`/ciclos/${data.id}?ok=${encodeURIComponent("Siembra registrada")}`);
-}
-
 type Kind = RecordKind;
 const KINDS: Kind[] = ["feedings", "water_readings", "samplings", "harvests", "expenses"];
 const isKind = (k: string): k is Kind => (KINDS as string[]).includes(k);

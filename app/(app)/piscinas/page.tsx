@@ -7,7 +7,7 @@ import { IconField } from "@/components/icons";
 import { fmt, requireCompany, today } from "@/lib/data";
 import { fmtDate } from "@/lib/format";
 import { daysBetween } from "@/lib/kpis";
-import { createPond, startCycle, updatePond } from "../actions";
+import { createPond, updatePond } from "../actions";
 
 export const metadata: Metadata = { title: "Piscinas" };
 
@@ -63,7 +63,7 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
   const limit = membership.companies.pond_limit;
   const atLimit = rows.length >= limit;
   // El panel se abre por la dirección, y vuelve a abrirse si el formulario devolvió un error.
-  const panel = isAdmin ? (form === "piscina" || nuevo === "piscina" ? "piscina" : form === "siembra" || nuevo === "siembra" ? "siembra" : null) : null;
+  const panel = isAdmin ? (form === "piscina" || nuevo === "piscina" ? "piscina" : null) : null;
   const qs = (p: Record<string, string | undefined>) => {
     const u = new URLSearchParams();
     Object.entries(p).forEach(([k, v]) => v && u.set(k, v));
@@ -83,7 +83,7 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
         </div>
         {isAdmin && (
           <div className="page-actions">
-            {free.length > 0 && <Link href={qs({ ver: verParam, nuevo: "siembra" })} scroll={false} className="btn btn-ghost btn-sm">Nueva siembra</Link>}
+            {free.length > 0 && <Link href="/piscinas/siembra" className="btn btn-ghost btn-sm">Nueva siembra</Link>}
             <Link href={qs({ ver: verParam, nuevo: "piscina" })} scroll={false} className="btn btn-sm">Nueva piscina</Link>
           </div>
         )}
@@ -151,7 +151,7 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
                             <IconField size={16} /><span className="hide-sm">Registrar</span>
                           </Link>
                         ) : isAdmin ? (
-                          <Link href={qs({ ver: verParam, nuevo: "siembra", piscina: r.id })} scroll={false} className="btn btn-ghost btn-sm" aria-label={`Sembrar ${r.name}`}>Sembrar</Link>
+                          <Link href={`/piscinas/siembra?piscina=${r.id}`} className="btn btn-ghost btn-sm" aria-label={`Sembrar ${r.name}`}>Sembrar</Link>
                         ) : null}
                         {isAdmin && <Link href={qs({ ver: verParam, editar: r.id })} scroll={false} className="btn btn-ghost btn-sm" aria-label={`Editar ${r.name}`}>Editar</Link>}
                       </td>
@@ -225,32 +225,6 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
         </Drawer>
       )}
 
-      {panel === "siembra" && (
-        <Drawer title="Nueva siembra" closeHref={qs({ ver: verParam })}>
-          {form === "siembra" && <Flash ok={ok} error={error} />}
-          {free.length === 0 ? (
-            <p className="muted">Todas las piscinas tienen un ciclo abierto. Cierra un ciclo o crea una piscina nueva para sembrar.</p>
-          ) : (
-            <form action={startCycle} className="form-stack">
-              <label>Piscina
-                <select name="pond_id" required defaultValue={free.some((r) => r.id === piscina) ? piscina : free[0].id}>
-                  {free.map((r) => <option key={r.id} value={r.id}>{manyFarms && r.farm ? `Cam. ${r.farm.code} · ` : ""}{r.name} · {fmt(r.hectares, 2)} ha</option>)}
-                </select>
-              </label>
-              <label>Fecha de siembra<input name="stocking_date" type="date" defaultValue={day} required /></label>
-              <div className="form-row">
-                <label>Larvas sembradas<input name="larvae_stocked" type="number" inputMode="numeric" min="1" required /></label>
-                <label>Peso de siembra (g)<input name="stocking_weight_g" type="number" inputMode="decimal" step="0.001" min="0" defaultValue="0" /></label>
-              </div>
-              <div className="form-row">
-                <label>Costo de larva (USD)<input name="larvae_cost" type="number" inputMode="decimal" step="0.01" min="0" /></label>
-                <label>Laboratorio<input name="hatchery" /></label>
-              </div>
-              <SubmitButton pending="Sembrando…">Registrar siembra</SubmitButton>
-            </form>
-          )}
-        </Drawer>
-      )}
     </>
   );
 }
