@@ -53,7 +53,7 @@ export function AppNav({ company, isAdmin, isOwner, signOut, pendingByAction }: 
     { key: "bodega", href: "/bodega", label: "Descargo de bodega", icon: <IconWarehouse /> },
     ...(isAdmin ? [
       { key: "cosechas", href: accionHref("cosechas"), label: "Cosechas", icon: <IconHarvest />, prefetch: false },
-      { key: "siembras", href: "/piscinas?nuevo=siembra", label: "Siembras", icon: <IconSeed /> },
+      { key: "siembras", href: "/piscinas/siembra", label: "Siembras", icon: <IconSeed /> },
       { key: "costos-reg", href: "/costos/registros", label: "Costos", icon: <IconMoney /> },
     ] : []),
   ];
@@ -78,11 +78,11 @@ export function AppNav({ company, isAdmin, isOwner, signOut, pendingByAction }: 
   const active = (key: string): boolean => {
     switch (key) {
       case "alimento": case "muestreos": case "agua": case "cosechas": return accion === key;
-      case "siembras": return path === "/piscinas" && search.get("nuevo") === "siembra";
+      case "siembras": return path === "/piscinas/siembra";
       case "costos-reg": return path.startsWith("/costos/registros");
       case "centros": return path.startsWith("/costos") && !path.startsWith("/costos/registros");
       case "inicio": return path === "/";
-      case "piscinas": return (path.startsWith("/piscinas") && search.get("nuevo") !== "siembra") || path.startsWith("/ciclos");
+      case "piscinas": return (path.startsWith("/piscinas") && path !== "/piscinas/siembra") || path.startsWith("/ciclos");
       default: return path.startsWith(`/${key}`);
     }
   };
