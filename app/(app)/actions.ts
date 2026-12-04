@@ -34,7 +34,8 @@ export async function createPond(f: FormData) {
     company_id: membership.company_id,
     name: str(f, "name"),
     hectares: n(f, "hectares"),
-    status: str(f, "status") ?? "preparacion",
+    // Una piscina nueva no tiene ciclo: queda Activa recién al sembrarla.
+    status: str(f, "status") === "seca" ? "seca" : "preparacion",
     // Camaronera (migración 0009); sin elegir, la base pone la única que haya.
     ...(str(f, "farm_id") ? { farm_id: str(f, "farm_id") } : {}),
   });
@@ -49,10 +50,13 @@ export async function updatePond(f: FormData) {
   const back = "/piscinas";
   const extra = `&form=editar&editar=${id}`;
   if (membership.role !== "admin") fail(back, "Solo la administración puede editar piscinas.", extra);
+  // "Activa" sigue al ciclo: con ciclo abierto queda Activa; sin ciclo, solo En preparación o Seca.
+  const { data: open } = await supabase.from("cycles").select("id").eq("pond_id", id).is("closed_at", null).limit(1);
+  const status = open?.length ? "activa" : str(f, "status") === "seca" ? "seca" : "preparacion";
   const { error } = await supabase.from("ponds").update({
     name: str(f, "name"),
     hectares: n(f, "hectares"),
-    status: str(f, "status") ?? "preparacion",
+    status,
     ...(str(f, "farm_id") ? { farm_id: str(f, "farm_id") } : {}),
   }).eq("id", id).eq("company_id", membership.company_id);
   if (error) fail(back, error.code === "23505" ? "Ya existe una piscina con ese nombre en esa camaronera" : friendly(error), extra);
