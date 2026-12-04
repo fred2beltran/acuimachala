@@ -12,6 +12,8 @@ import { createPond, startCycle, updatePond } from "../actions";
 export const metadata: Metadata = { title: "Piscinas" };
 
 const STATUS: Record<string, string> = { activa: "Activa", preparacion: "En preparación", seca: "Seca" };
+/** "Activa" solo con un ciclo abierto: el estado guardado puede haber quedado viejo o puesto a mano. */
+const pondState = (status: string, hasOpenCycle: boolean) => (hasOpenCycle ? "activa" : status === "activa" ? "preparacion" : status);
 const FILTERS = [
   { id: "todas", label: "Todas" },
   { id: "cultivo", label: "En cultivo" },
@@ -44,7 +46,7 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
       const closed = cycles.filter((c) => c.closed_at != null);
       const days = open ? Math.max(0, daysBetween(open.stocking_date, day)) : null;
       const farm = pondFarm.get(p.id);
-      return { id: p.id, name: p.name, hectares: Number(p.hectares), status: p.status, open, last: closed[0] ?? null, closedCount: closed.length, days, farm };
+      return { id: p.id, name: p.name, hectares: Number(p.hectares), status: pondState(p.status, open != null), open, last: closed[0] ?? null, closedCount: closed.length, days, farm };
     })
     // Por camaronera y, dentro, en orden natural: P2 antes de P10.
     .sort((a, b) => (a.farm?.code ?? "").localeCompare(b.farm?.code ?? "", "es", { numeric: true }) || a.name.localeCompare(b.name, "es", { numeric: true }));
@@ -184,10 +186,10 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
             <label>Estado del estanque
               <select name="status" defaultValue="preparacion">
                 <option value="preparacion">En preparación</option>
-                <option value="activa">Activa</option>
                 <option value="seca">Seca</option>
               </select>
             </label>
+            <p className="muted small-note">Queda Activa al registrar su siembra.</p>
             <SubmitButton>Agregar piscina</SubmitButton>
           </form>
         </Drawer>
@@ -207,13 +209,16 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
             )}
             <label>Nombre<input name="name" required defaultValue={editing.name} autoComplete="off" /></label>
             <label>Hectáreas<input name="hectares" type="number" inputMode="decimal" step="0.01" min="0.01" required defaultValue={String(editing.hectares)} /></label>
-            <label>Estado del estanque
-              <select name="status" defaultValue={editing.status}>
-                <option value="preparacion">En preparación</option>
-                <option value="activa">Activa</option>
-                <option value="seca">Seca</option>
-              </select>
-            </label>
+            {editing.open ? (
+              <p className="muted small-note">Estado del estanque: Activa (tiene un ciclo abierto). Cambia al cerrar el ciclo.</p>
+            ) : (
+              <label>Estado del estanque
+                <select name="status" defaultValue={editing.status}>
+                  <option value="preparacion">En preparación</option>
+                  <option value="seca">Seca</option>
+                </select>
+              </label>
+            )}
             <p className="muted small-note">El número al final del nombre es el código de la piscina en el ERP (P07 → 007). Al cambiar de camaronera se mueven sus corridas y costos.</p>
             <SubmitButton>Guardar</SubmitButton>
           </form>
