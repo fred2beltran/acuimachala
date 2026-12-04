@@ -98,7 +98,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
 
   // Solo las camaroneras con piscinas en cultivo.
   const used = new Set(rows.map((r) => r.farmId));
-  const farms = farmRows.filter((f) => used.has(f.id)).map((f) => ({ id: f.id, label: `${f.code} ${f.name}` }));
+  const farms = farmRows.filter((f) => used.has(f.id)).map((f) => ({ id: f.id, label: f.name || f.code }));
 
   return (
     <DashboardView

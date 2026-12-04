@@ -81,7 +81,7 @@ export async function loadActionData(db: Db, companyId: string) {
   cycles.sort((a, b) => (order.get(a.farm_id ?? "") ?? 999) - (order.get(b.farm_id ?? "") ?? 999) || naturalPond(a, b));
   // Solo las camaroneras que tienen piscinas en cultivo.
   const used = new Set(cycles.map((c) => c.farm_id));
-  const farms: FarmOption[] = farmRows.filter((f) => used.has(f.id)).map((f) => ({ id: f.id, label: `${f.code} ${f.name}` }));
+  const farms: FarmOption[] = farmRows.filter((f) => used.has(f.id)).map((f) => ({ id: f.id, label: f.name || f.code }));
   return { cycles, farms, today };
 }
 
