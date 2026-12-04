@@ -21,10 +21,13 @@ const FILTERS = [
 ] as const;
 type Filter = (typeof FILTERS)[number]["id"];
 
-type Search = { error?: string; ok?: string; form?: string; ver?: string; nuevo?: string; piscina?: string; editar?: string };
+type Search = { error?: string; ok?: string; form?: string; ver?: string; cam?: string; nuevo?: string; piscina?: string; editar?: string };
+type Farm = { id: string; code: string; name: string };
+/** Nombre de la camaronera para mostrar: su nombre; el código solo si no tiene nombre. */
+const farmName = (f: Farm | undefined) => (f ? f.name?.trim() || `Camaronera ${f.code}` : "Sin camaronera");
 
 export default async function PondsPage({ searchParams }: { searchParams: Promise<Search> }) {
-  const { error, ok, form, ver, nuevo, piscina, editar } = await searchParams;
+  const { error, ok, form, ver, cam, nuevo, piscina, editar } = await searchParams;
   const { supabase, membership } = await requireCompany();
   const isAdmin = membership.role === "admin";
   const { data } = await supabase.from("ponds").select("id, name, hectares, status, cycles(id, stocking_date, closed_at)").order("name");
@@ -33,10 +36,9 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
     supabase.from("farms").select("id, code, name").eq("company_id", membership.company_id).order("code"),
     supabase.from("ponds").select("id, farm_id"),
   ]);
-  const farms = farmsRes.error ? [] : (farmsRes.data ?? []) as { id: string; code: string; name: string }[];
+  const farms = farmsRes.error ? [] : (farmsRes.data ?? []) as Farm[];
   const farmById = new Map(farms.map((x) => [x.id, x]));
   const pondFarm = new Map(pondFarmRes.error ? [] : (pondFarmRes.data ?? []).map((x) => [x.id as string, farmById.get(x.farm_id as string)]));
-  const manyFarms = farms.filter((x) => x.code !== "00").length > 1 || farms.some((x) => x.code === "00");
 
   const day = today();
   const rows = (data ?? [])
@@ -55,9 +57,29 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
   const free = rows.filter((r) => !r.open);
   const totalHa = rows.reduce((a, r) => a + r.hectares, 0);
   const cultureHa = inCulture.reduce((a, r) => a + r.hectares, 0);
+
+  // P01 existe en varias camaroneras: la lista se agrupa por camaronera y se puede ver una sola.
+  const farmKey = (r: { farm?: Farm }) => r.farm?.id ?? "-";
+  const farmTabs = [...new Map(rows.map((r) => [farmKey(r), r.farm])).entries()].map(([id, f]) => ({ id, label: farmName(f), n: rows.filter((r) => farmKey(r) === id).length }));
+  const manyFarms = farmTabs.length > 1;
+  const camId = manyFarms && farmTabs.some((t) => t.id === cam) ? cam : undefined;
+  const inFarm = camId ? rows.filter((r) => farmKey(r) === camId) : rows;
+
   const filter: Filter = FILTERS.some((f) => f.id === ver) ? (ver as Filter) : "todas";
-  const visible = filter === "cultivo" ? inCulture : filter === "libres" ? free : rows;
-  const countOf = (f: Filter) => (f === "cultivo" ? inCulture.length : f === "libres" ? free.length : rows.length);
+  const pick = (f: Filter) => (f === "cultivo" ? inFarm.filter((r) => r.open) : f === "libres" ? inFarm.filter((r) => !r.open) : inFarm);
+  const visible = pick(filter);
+  const countOf = (f: Filter) => pick(f).length;
+  const groups = farmTabs
+    .map((t) => {
+      const all = inFarm.filter((r) => farmKey(r) === t.id);
+      const open = all.filter((r) => r.open);
+      return {
+        ...t,
+        rows: visible.filter((r) => farmKey(r) === t.id),
+        summary: `${all.length} ${all.length === 1 ? "piscina" : "piscinas"} · ${fmt(all.reduce((a, r) => a + r.hectares, 0), 1)} ha · ${open.length} en cultivo`,
+      };
+    })
+    .filter((g) => g.rows.length > 0);
 
   const editing = editar ? rows.find((r) => r.id === editar) : undefined;
   const limit = membership.companies.pond_limit;
@@ -71,6 +93,7 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
     return s ? `/piscinas?${s}` : "/piscinas";
   };
   const verParam = filter === "todas" ? undefined : filter;
+  const keep = { ver: verParam, cam: camId };
 
   return (
     <>
@@ -84,7 +107,7 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
         {isAdmin && (
           <div className="page-actions">
             {free.length > 0 && <Link href="/piscinas/siembra" className="btn btn-ghost btn-sm">Nueva siembra</Link>}
-            <Link href={qs({ ver: verParam, nuevo: "piscina" })} scroll={false} className="btn btn-sm">Nueva piscina</Link>
+            <Link href={qs({ ...keep, nuevo: "piscina" })} scroll={false} className="btn btn-sm">Nueva piscina</Link>
           </div>
         )}
       </header>
@@ -103,15 +126,27 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
       ) : (
         <section className="panel" aria-labelledby="lista">
           <header className="panel-head">
-            <h2 id="lista">Todas las piscinas</h2>
+            <h2 id="lista">{camId ? farmTabs.find((t) => t.id === camId)?.label : "Todas las piscinas"}</h2>
             <nav className="chips" aria-label="Filtrar piscinas">
               {FILTERS.map((f) => (
-                <Link key={f.id} href={qs({ ver: f.id === "todas" ? undefined : f.id })} aria-current={filter === f.id ? "true" : undefined} scroll={false} replace>
+                <Link key={f.id} href={qs({ ver: f.id === "todas" ? undefined : f.id, cam: camId })} aria-current={filter === f.id ? "true" : undefined} scroll={false} replace>
                   {f.label}<span className="chip-n">{countOf(f.id)}</span>
                 </Link>
               ))}
             </nav>
           </header>
+          {manyFarms && (
+            <nav className="chips chips-farms" aria-label="Camaronera">
+              <Link href={qs({ ver: verParam })} aria-current={!camId ? "true" : undefined} scroll={false} replace>
+                Todas las camaroneras<span className="chip-n">{rows.length}</span>
+              </Link>
+              {farmTabs.map((t) => (
+                <Link key={t.id} href={qs({ ver: verParam, cam: t.id })} aria-current={camId === t.id ? "true" : undefined} scroll={false} replace>
+                  {t.label}<span className="chip-n">{t.n}</span>
+                </Link>
+              ))}
+            </nav>
+          )}
           <div className="table-wrap">
             <table className="ponds">
               <thead>
@@ -125,8 +160,14 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
                   <th scope="col"><span className="sr-only">Acciones</span></th>
                 </tr>
               </thead>
-              <tbody>
-                {visible.map((r) => {
+              {groups.map((g) => (
+              <tbody key={g.id}>
+                {manyFarms && !camId && (
+                  <tr className="group-row">
+                    <th scope="rowgroup" colSpan={7}>{g.label}<span className="group-sum">{g.summary}</span></th>
+                  </tr>
+                )}
+                {g.rows.map((r) => {
                   const target = r.open ?? r.last;
                   return (
                     <tr key={r.id}>
@@ -134,7 +175,7 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
                         {target
                           ? <Link href={`/ciclos/${target.id}`} className="row-link">{r.name}</Link>
                           : <span className="row-name">{r.name}</span>}
-                        <span className="cell-sub">{manyFarms && r.farm ? `Cam. ${r.farm.code} · ` : ""}{fmt(r.hectares, 2)} ha</span>
+                        <span className="cell-sub">{fmt(r.hectares, 2)} ha</span>
                       </th>
                       <td>
                         {r.open
@@ -153,13 +194,14 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
                         ) : isAdmin ? (
                           <Link href={`/piscinas/siembra?piscina=${r.id}`} className="btn btn-ghost btn-sm" aria-label={`Sembrar ${r.name}`}>Sembrar</Link>
                         ) : null}
-                        {isAdmin && <Link href={qs({ ver: verParam, editar: r.id })} scroll={false} className="btn btn-ghost btn-sm" aria-label={`Editar ${r.name}`}>Editar</Link>}
+                        {isAdmin && <Link href={qs({ ...keep, editar: r.id })} scroll={false} className="btn btn-ghost btn-sm" aria-label={`Editar ${r.name}`}>Editar</Link>}
                       </td>
                     </tr>
                   );
                 })}
-                {visible.length === 0 && <tr><td colSpan={7} className="muted">Ninguna piscina en este grupo.</td></tr>}
               </tbody>
+              ))}
+              {visible.length === 0 && <tbody><tr><td colSpan={7} className="muted">Ninguna piscina en este grupo.</td></tr></tbody>}
             </table>
           </div>
           <p className="panel-foot">
@@ -169,13 +211,13 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
       )}
 
       {panel === "piscina" && (
-        <Drawer title="Nueva piscina" closeHref={qs({ ver: verParam })}>
+        <Drawer title="Nueva piscina" closeHref={qs(keep)}>
           {form === "piscina" && <Flash ok={ok} error={error} />}
           {atLimit && <p className="alert">Esta camaronera llegó al máximo de {limit} piscinas configurado. Pide al administrador del sistema que lo amplíe.</p>}
           <form action={createPond} className="form-stack">
             {farms.length > 1 && (
               <label>Camaronera
-                <select name="farm_id" defaultValue={farms.find((x) => x.code !== "00")?.id}>
+                <select name="farm_id" defaultValue={camId && camId !== "-" ? camId : farms.find((x) => x.code !== "00")?.id}>
                   {farms.map((x) => <option key={x.id} value={x.id}>{x.code} · {x.name}</option>)}
                 </select>
               </label>
@@ -196,7 +238,7 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
       )}
 
       {isAdmin && editing && (
-        <Drawer title={`Editar ${editing.name}`} closeHref={qs({ ver: verParam })}>
+        <Drawer title={`Editar ${editing.name}`} closeHref={qs(keep)}>
           {form === "editar" && <Flash ok={ok} error={error} />}
           <form action={updatePond} className="form-stack">
             <input type="hidden" name="id" value={editing.id} />

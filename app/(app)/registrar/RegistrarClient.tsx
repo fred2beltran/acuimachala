@@ -210,7 +210,14 @@ export default function RegistrarClient({ companyId, cycles: serverCycles, farms
               <label className="filter-wide">Piscina
                 <select value={selected ? cycleId : ""} onChange={(e) => setCycleId(e.target.value)}>
                   <option value="">Elegir…</option>
-                  {visible.map((c) => <option key={c.id} value={c.id}>{c.pond}{farms.length > 1 && !farmId ? ` · ${farmLabel(c.farm_id) ?? ""}` : ""}</option>)}
+                  {farms.length > 1 && !farmId
+                    // Con «Todas», agrupadas por camaronera: P01 se repite entre camaroneras.
+                    ? [...new Set(visible.map((c) => c.farm_id ?? ""))].map((fid) => (
+                        <optgroup key={fid || "-"} label={farmLabel(fid || null) ?? "Sin camaronera"}>
+                          {visible.filter((c) => (c.farm_id ?? "") === fid).map((c) => <option key={c.id} value={c.id}>{c.pond}</option>)}
+                        </optgroup>
+                      ))
+                    : visible.map((c) => <option key={c.id} value={c.id}>{c.pond}</option>)}
                 </select>
               </label>
             )}

@@ -124,16 +124,19 @@ export default async function HistorialPage({ searchParams }: { searchParams: Pr
           <label>Camaronera
             <select name="camaronera" defaultValue={farmId}>
               <option value="">Todas</option>
-              {farms.map((f) => <option key={f.id} value={f.id}>{f.code} {f.name}</option>)}
+              {farms.map((f) => <option key={f.id} value={f.id}>{f.name || f.code}</option>)}
             </select>
           </label>
         )}
         <label>Piscina
           <select name="piscina" defaultValue={pondId}>
             <option value="">Todas</option>
-            {ponds.filter((p) => !farmId || p.farm_id === farmId).map((p) => (
-              <option key={p.id} value={p.id}>{p.name}{farms.length > 1 && !farmId && farmOf(p) ? ` · ${farmOf(p)!.code}` : ""}</option>
-            ))}
+            {farms.length > 1 && !farmId
+              // Con «Todas», agrupadas por camaronera: P01 se repite entre camaroneras.
+              ? [...farms.map((f) => ({ key: f.id, label: f.name || f.code, list: ponds.filter((p) => p.farm_id === f.id) })), { key: "-", label: "Sin camaronera", list: ponds.filter((p) => !farmOf(p)) }]
+                  .filter((g) => g.list.length > 0)
+                  .map((g) => <optgroup key={g.key} label={g.label}>{g.list.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup>)
+              : ponds.filter((p) => !farmId || p.farm_id === farmId).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
         </label>
         <label>Desde<input type="date" name="desde" defaultValue={desde} max={today} /></label>
