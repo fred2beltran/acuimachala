@@ -164,7 +164,13 @@ export function CostForm({ action, companyId, options, initial, cycleId, default
               <span className="field-label">Ciclo</span>
               <select name="cycle_id" value={cycle} onChange={(e) => setCycle(e.target.value)} required>
                 <option value="">Elegir ciclo…</option>
-                {options.cycles.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+                {options.farms.length > 1
+                  // Agrupados por camaronera: P01 se repite entre camaroneras.
+                  ? [...options.farms.map((f) => ({ key: f.id, label: f.name, list: options.cycles.filter((c) => c.farm_id === f.id) })),
+                     { key: "-", label: "Sin camaronera", list: options.cycles.filter((c) => !options.farms.some((f) => f.id === c.farm_id)) }]
+                      .filter((g) => g.list.length > 0)
+                      .map((g) => <optgroup key={g.key} label={g.label}>{g.list.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</optgroup>)
+                  : options.cycles.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
               </select>
             </label>
           )}

@@ -899,6 +899,8 @@ figure.chart.growth-chart svg { cursor: default; }
 .chart .series-ref { fill: none; stroke: var(--muted); stroke-width: 2; stroke-dasharray: 6 4; }
 .drawer .growth-chart { margin: var(--space-2) 0 var(--space-3); }
 .filter-bar .btn { white-space: nowrap; }
+.filter-status { align-self: end; min-height: 44px; display: inline-flex; align-items: center; font-size: var(--text-sm); color: var(--muted); }
+.filter-bar[data-pending] ~ * { opacity: .6; transition: opacity .15s; }
 /* Ajustes: curva de referencia propia */
 .ref-table { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); align-items: start; }
 .ref-table label { display: grid; gap: var(--space-1); }
