@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { entryStatus, entryTotals, monthRange } from "./diarios";
+import { consolidateMonth, entryStatus, entryTotals, monthDoc, monthRange, monthStatus } from "./diarios";
 
 describe("monthRange", () => {
   it("primer y último día del mes", () => {
@@ -25,4 +25,36 @@ describe("entryStatus", () => {
     expect(entryStatus({ status: "listo", exported_at: "2026-12-05" }).text).toBe("Exportado");
     expect(entryStatus({ status: "incompleto", exported_at: null }).cls).toBe("amarillo");
   });
+});
+
+describe("consolidateMonth", () => {
+  it("suma el mes: debe por cuenta y centro, haber por cuenta sin centro", () => {
+    const L = (a: string, cc: string | null, d: number, c: number) => ({ account_code: a, account_name: a === "1.1.03.01.001" ? "INV" : "AVC", cost_center_code: cc, debit: d, credit: c });
+    const out = consolidateMonth([
+      L("1.2.03.01.001", "1.12.002.2601.20", 1000, 0), L("1.1.03.01.001", null, 0, 1000),
+      L("1.2.03.01.001", "1.12.002.2601.30", 100.55, 0), L("1.2.03.01.001", "1.12.002.2601.20", 50, 0), L("1.1.03.01.001", null, 0, 150.55),
+    ]);
+    expect(out).toEqual([
+      { line_no: 1, account_code: "1.2.03.01.001", account_name: "AVC", cost_center_code: "1.12.002.2601.20", debit: 1050, credit: 0 },
+      { line_no: 2, account_code: "1.2.03.01.001", account_name: "AVC", cost_center_code: "1.12.002.2601.30", debit: 100.55, credit: 0 },
+      { line_no: 3, account_code: "1.1.03.01.001", account_name: "INV", cost_center_code: null, debit: 0, credit: 1150.55 },
+    ]);
+  });
+  it("orden numérico de centros (2601.9 antes que 2601.10)", () => {
+    const out = consolidateMonth([
+      { account_code: "1", account_name: null, cost_center_code: "1.12.010", debit: 1, credit: 0 },
+      { account_code: "1", account_name: null, cost_center_code: "1.12.9", debit: 1, credit: 0 },
+    ]);
+    expect(out.map((l) => l.cost_center_code)).toEqual(["1.12.9", "1.12.010"]);
+  });
+});
+
+describe("monthStatus", () => {
+  it("incompleto si algún movimiento vivo lo está", () => {
+    expect(monthStatus([{ status: "listo", exported_at: null }, { status: "incompleto", exported_at: null }]).text).toBe("Incompleto");
+    expect(monthStatus([{ status: "listo", exported_at: null }, { status: "anulado", exported_at: null }]).text).toBe("Listo");
+    expect(monthStatus([{ status: "listo", exported_at: "x" }]).text).toBe("Exportado");
+    expect(monthStatus([]).text).toBe("Sin movimientos");
+  });
+  it("monthDoc", () => expect(monthDoc("2026-12")).toBe("Diario 12/2026"));
 });

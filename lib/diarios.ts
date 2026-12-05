@@ -30,3 +30,46 @@ export function entryTotals(lines: Line[]) {
   const credit = r2(lines.reduce((s, l) => s + Number(l.credit || 0), 0));
   return { debit, credit, balanced: debit === credit };
 }
+
+export type MonthLine = {
+  account_code: string | null; account_name: string | null; cost_center_code: string | null;
+  debit: number | string; credit: number | string;
+};
+export type ConsolidatedLine = { line_no: number; account_code: string | null; account_name: string | null; cost_center_code: string | null; debit: number; credit: number };
+
+/**
+ * Un solo diario por mes: suma las líneas de todos los movimientos del mes. El debe se agrupa por cuenta y
+ * centro de costo; el haber, por cuenta (sin centro). Primero el debe, luego el haber, por cuenta y centro.
+ */
+export function consolidateMonth(lines: MonthLine[]): ConsolidatedLine[] {
+  const acc = new Map<string, Omit<ConsolidatedLine, "line_no">>();
+  for (const l of lines) {
+    const d = Number(l.debit || 0);
+    const c = Number(l.credit || 0);
+    for (const [side, amt] of [["D", d], ["C", c]] as const) {
+      if (!amt) continue;
+      const center = side === "D" ? l.cost_center_code : null;
+      const key = `${side}|${l.account_code ?? ""}|${center ?? ""}`;
+      const cur = acc.get(key) ?? { account_code: l.account_code, account_name: l.account_name, cost_center_code: center, debit: 0, credit: 0 };
+      if (side === "D") cur.debit = r2(cur.debit + amt); else cur.credit = r2(cur.credit + amt);
+      if (!cur.account_name && l.account_name) cur.account_name = l.account_name;
+      acc.set(key, cur);
+    }
+  }
+  const cmp = (a?: string | null, b?: string | null) => (a ?? "￿").localeCompare(b ?? "￿", "en", { numeric: true });
+  return [...acc.values()]
+    .sort((a, b) => Number(b.debit > 0) - Number(a.debit > 0) || cmp(a.account_code, b.account_code) || cmp(a.cost_center_code, b.cost_center_code))
+    .map((l, i) => ({ line_no: i + 1, ...l }));
+}
+
+/** Estado del diario del mes según sus movimientos (sin los anulados). */
+export function monthStatus(entries: { status: string; exported_at: string | null }[]): { text: string; cls: string } {
+  const live = entries.filter((e) => e.status !== "anulado");
+  if (live.length === 0) return { text: "Sin movimientos", cls: "neutral" };
+  if (live.every((e) => e.exported_at)) return ENTRY_STATUS.exportado;
+  if (live.some((e) => e.status === "incompleto" && !e.exported_at)) return ENTRY_STATUS.incompleto;
+  return ENTRY_STATUS.listo;
+}
+
+/** "2026-12" → "Diario 12/2026". */
+export const monthDoc = (month: string) => `Diario ${month.slice(5, 7)}/${month.slice(0, 4)}`;
