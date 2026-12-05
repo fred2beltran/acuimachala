@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { DashboardView, type PondRow } from "@/components/dashboard/DashboardView";
 import { computeCycleKpis, waterAlerts } from "@/lib/kpis";
-import { loadCycleData, requireCompany } from "@/lib/data";
+import { loadCyclesData, requireCompany } from "@/lib/data";
+import { fetchAll } from "@/lib/costos-data";
 import { dayIn } from "@/lib/acciones";
 import { feedSignals, survivalSignals } from "@/lib/dashboard";
 import { bestReference, companyReference, growthPoints, weekStart, type Run } from "@/lib/crecimiento";
@@ -41,50 +42,50 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const farmOfPond = new Map<string, string | null>(pondsRes.error ? [] : (pondsRes.data ?? []).map((p: any) => [p.id, p.farm_id ?? null]));
   const open = (openRes.data ?? []) as unknown as { id: string; pond_id: string; ponds: { name: string } | null }[];
 
-  const cycles = await Promise.all(
-    open.map(async (c): Promise<PondRow | null> => {
-      const loaded = await loadCycleData(supabase, c.id);
-      if (!loaded) return null;
-      const { raw, data } = loaded;
-      const k = computeCycleKpis(data, day);
-      const lastWater = raw.water[0] ?? null;
-      const alerts = lastWater ? waterAlerts(lastWater, ranges) : [];
-      const signals = [...survivalSignals(data.samplings, Number(raw.cycle.larvae_stocked)), ...feedSignals(data.feedings, raw.cycle.stocking_date, day)];
-      const status = pondStatus({ alerts, lastWaterAt: lastWater?.taken_at ?? null, lastSamplingDate: raw.samplings[0]?.date ?? null, stockingDate: raw.cycle.stocking_date, now, signals });
-      const stocking = raw.cycle.stocking_date as string;
-      return {
-        id: c.id,
-        pondId: c.pond_id,
-        farmId: farmOfPond.get(c.pond_id) ?? null,
-        pond: c.ponds?.name ?? "Piscina",
+  // Curva de referencia: la cargada en Ajustes o, si no hay, la mejor corrida anterior de la
+  // piscina y, si no tiene, la mejor de la finca. Sus muestreos se leen a la vez que los ciclos.
+  const closed = (closedRes.error ? [] : closedRes.data ?? []) as unknown as { id: string; pond_id: string; stocking_date: string; closed_at: string; ponds: { name: string } | null }[];
+  const closedSamplings = !ownRef && closed.length && open.length ? readClosedSamplings(supabase, closed.map((c) => c.id)) : null;
+  // Todos los ciclos abiertos en pocas consultas (antes eran 7 consultas por piscina).
+  const loadedById = await loadCyclesData(supabase, open.map((c) => c.id), { water: "recent" });
+  const cycles = open.map((c): PondRow | null => {
+    const loaded = loadedById.get(c.id);
+    if (!loaded) return null;
+    const { raw, data } = loaded;
+    const k = computeCycleKpis(data, day);
+    const lastWater = raw.water[0] ?? null;
+    const alerts = lastWater ? waterAlerts(lastWater, ranges) : [];
+    const signals = [...survivalSignals(data.samplings, Number(raw.cycle.larvae_stocked)), ...feedSignals(data.feedings, raw.cycle.stocking_date, day)];
+    const status = pondStatus({ alerts, lastWaterAt: lastWater?.taken_at ?? null, lastSamplingDate: raw.samplings[0]?.date ?? null, stockingDate: raw.cycle.stocking_date, now, signals });
+    const stocking = raw.cycle.stocking_date as string;
+    return {
+      id: c.id,
+      pondId: c.pond_id,
+      farmId: farmOfPond.get(c.pond_id) ?? null,
+      pond: c.ponds?.name ?? "Piscina",
+      stocking,
+      k, status, hectares: data.hectares, lastWater,
+      weight: weightSeries(data.samplings),
+      growth: growthPoints(stocking, data.samplings),
+      oxygen: waterSeries(raw.water.slice(0, 30), "oxygen_mg_l"),
+      feedings: data.feedings.map((f) => ({ date: f.date, kg: f.kg })),
+      today: {
         stocking,
-        k, status, hectares: data.hectares, lastWater,
-        weight: weightSeries(data.samplings),
-        growth: growthPoints(stocking, data.samplings),
-        oxygen: waterSeries(raw.water.slice(0, 30), "oxygen_mg_l"),
-        feedings: data.feedings.map((f) => ({ date: f.date, kg: f.kg })),
-        today: {
-          stocking,
-          fedToday: data.feedings.some((f) => f.date === day),
-          waterToday: !!lastWater && dayIn(new Date(lastWater.taken_at)) === day,
-          sampledWeek: data.samplings.some((s) => s.date >= weekStart(day)),
-        },
-        reference: null,
-      };
-    }),
-  );
+        fedToday: data.feedings.some((f) => f.date === day),
+        waterToday: !!lastWater && dayIn(new Date(lastWater.taken_at)) === day,
+        sampledWeek: data.samplings.some((s) => s.date >= weekStart(day)),
+      },
+      reference: null,
+    };
+  });
   const rows = cycles
     .filter((x): x is PondRow => x != null)
     .sort((a, b) => ORDER[a.status.light] - ORDER[b.status.light] || a.pond.localeCompare(b.pond, "es", { numeric: true }));
 
-  // Curva de referencia: la cargada en Ajustes o, si no hay, la mejor corrida anterior de la
-  // piscina y, si no tiene, la mejor de la finca.
-  const closed = (closedRes.error ? [] : closedRes.data ?? []) as unknown as { id: string; pond_id: string; stocking_date: string; closed_at: string; ponds: { name: string } | null }[];
   if (ownRef) {
     for (const r of rows) r.reference = ownRef;
-  } else if (closed.length && rows.length) {
-    const samp = await supabase.from("samplings").select("cycle_id, date, avg_weight_g, voided_at").in("cycle_id", closed.map((c) => c.id)).limit(5000);
-    const list = ((samp.error ? (await supabase.from("samplings").select("cycle_id, date, avg_weight_g").in("cycle_id", closed.map((c) => c.id)).limit(5000)).data : samp.data) ?? []) as any[];
+  } else if (closedSamplings && rows.length) {
+    const list = await closedSamplings;
     const byCycle = new Map<string, { date: string; avg_weight_g: number }[]>();
     for (const s of list) {
       if (s.voided_at) continue;
@@ -106,4 +107,14 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       ok={sp.ok} estado={sp.estado} ver={sp.ver} camaronera={sp.camaronera} piscina={sp.piscina}
     />
   );
+}
+
+type ClosedSampling = { cycle_id: string; date: string; avg_weight_g: number; voided_at?: string | null };
+
+/** Muestreos de las corridas cerradas, en páginas de 1000 (antes se cortaban en las primeras 1000 filas). */
+async function readClosedSamplings(supabase: Awaited<ReturnType<typeof requireCompany>>["supabase"], ids: string[]): Promise<ClosedSampling[]> {
+  const read = (cols: string) =>
+    fetchAll<ClosedSampling>((a, b) => supabase.from("samplings").select(cols).in("cycle_id", ids).order("id").range(a, b) as any);
+  // Sin la migración 0011 no existe voided_at.
+  return read("cycle_id, date, avg_weight_g, voided_at").catch(() => read("cycle_id, date, avg_weight_g").catch(() => []));
 }
