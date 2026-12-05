@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { FarmPondSelects, FilterForm } from "@/components/FilterForm";
 import { requireCompany } from "@/lib/data";
 import { addDays, dayIn } from "@/lib/acciones";
 import { fmtDate, fmtDateTime } from "@/lib/format";
@@ -102,7 +103,6 @@ export default async function HistorialPage({ searchParams }: { searchParams: Pr
   items.sort((a, b) => b.day.localeCompare(a.day) || a.pond.localeCompare(b.pond, "es", { numeric: true }) || b.doc.localeCompare(a.doc));
   const truncated = results.some((r) => r.rows.length >= LIMIT);
   const counts = Object.fromEntries(kinds.map((k, i) => [k, results[i].rows.length])) as Record<Kind, number>;
-  const farmOf = (p: { farm_id?: string | null }) => farms.find((f) => f.id === p.farm_id);
 
   return (
     <>
@@ -113,37 +113,23 @@ export default async function HistorialPage({ searchParams }: { searchParams: Pr
         </div>
       </div>
 
-      <form className="filter-bar" method="get">
+      <FilterForm key={[tipo, farmId, pondId, desde, hasta, withVoided].join("|")} label="Filtrar el historial">
         <label>Tipo
           <select name="tipo" defaultValue={tipo ?? ""}>
             <option value="">Todos</option>
             {KINDS.map((k) => <option key={k} value={k}>{RECORD_LABEL[k]}</option>)}
           </select>
         </label>
-        {farms.length > 1 && (
-          <label>Camaronera
-            <select name="camaronera" defaultValue={farmId}>
-              <option value="">Todas</option>
-              {farms.map((f) => <option key={f.id} value={f.id}>{f.name || f.code}</option>)}
-            </select>
-          </label>
-        )}
-        <label>Piscina
-          <select name="piscina" defaultValue={pondId}>
-            <option value="">Todas</option>
-            {farms.length > 1 && !farmId
-              // Con «Todas», agrupadas por camaronera: P01 se repite entre camaroneras.
-              ? [...farms.map((f) => ({ key: f.id, label: f.name || f.code, list: ponds.filter((p) => p.farm_id === f.id) })), { key: "-", label: "Sin camaronera", list: ponds.filter((p) => !farmOf(p)) }]
-                  .filter((g) => g.list.length > 0)
-                  .map((g) => <optgroup key={g.key} label={g.label}>{g.list.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup>)
-              : ponds.filter((p) => !farmId || p.farm_id === farmId).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
-        </label>
+        <FarmPondSelects
+          farms={farms.map((f) => ({ id: f.id, label: f.name || f.code }))}
+          ponds={ponds.map((p) => ({ id: p.id, name: p.name, farmId: p.farm_id ?? null }))}
+          farmId={farmId} pondId={pondId}
+        />
         <label>Desde<input type="date" name="desde" defaultValue={desde} max={today} /></label>
         <label>Hasta<input type="date" name="hasta" defaultValue={hasta} max={today} /></label>
         <label className="check-row filter-check"><input type="checkbox" name="anulados" value="1" defaultChecked={withVoided} /><span>Ver anulados</span></label>
-        <div className="form-end"><button>Filtrar</button></div>
-      </form>
+        {(tipo || farmId || pondId || sp.desde || sp.hasta || withVoided) && <div className="form-end"><Link href="/historial" scroll={false} className="btn btn-ghost">Quitar filtros</Link></div>}
+      </FilterForm>
 
       <section className="panel">
         <header className="panel-head">

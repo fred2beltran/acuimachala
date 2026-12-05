@@ -148,6 +148,11 @@ export function DescargoForm(p: Props) {
 
   const touch = () => { dirty.current = true; setSaveState("cambios"); setMsg((m) => (m?.list ? null : m)); };
   const setH = <K extends keyof IssueHeader>(k: K, v: IssueHeader[K]) => { touch(); setHeader((h) => ({ ...h, [k]: v })); };
+  /** Al cambiar la camaronera, las líneas con una piscina de otra camaronera quedan sin piscina (P01 se repite entre camaroneras). */
+  const setFarm = (farmId: string) => {
+    setH("farm_id", farmId);
+    if (farmId) setLines((ls) => ls.map((l) => (l.cycle_id && cycleFarm.get(l.cycle_id) !== farmId ? { ...l, cycle_id: "" } : l)));
+  };
   const setLine = (key: string, patch: Partial<IssueLine>) => { touch(); setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l))); };
   const removeLine = (key: string) => { touch(); setLines((ls) => ls.filter((l) => l.key !== key)); scanRef.current?.focus(); };
   // Foco inmediato (sin esperar un cuadro): el escáner y el teclado rápido no deben adelantarse.
@@ -376,7 +381,7 @@ export function DescargoForm(p: Props) {
               onChange={(e) => {
                 const w = p.warehouses.find((x) => x.id === e.target.value);
                 setH("warehouse_id", e.target.value);
-                if (w?.farm_id && !header.farm_id) setH("farm_id", w.farm_id);
+                if (w?.farm_id && !header.farm_id) setFarm(w.farm_id);
               }}>
               <option value="">Elegir…</option>
               {p.warehouses.map((w) => <option key={w.id} value={w.id}>{w.label}</option>)}
@@ -384,7 +389,7 @@ export function DescargoForm(p: Props) {
             {tried && check.header.warehouse_id && <span className="field-error">{check.header.warehouse_id}</span>}
           </label>
           <label>Camaronera
-            <select value={header.farm_id} onChange={(e) => setH("farm_id", e.target.value)}>
+            <select value={header.farm_id} onChange={(e) => setFarm(e.target.value)}>
               <option value="">Todas</option>
               {p.farms.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
             </select>

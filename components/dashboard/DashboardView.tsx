@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Drawer } from "@/components/Drawer";
+import { FarmPondSelects, FilterForm } from "@/components/FilterForm";
 import { Flash } from "@/components/Flash";
 import { GrowthChart } from "@/components/GrowthChart";
 import { Sparkline } from "@/components/Sparkline";
@@ -112,27 +113,11 @@ export function DashboardView({ company, day, rows: allRows, farms, ranges, isAd
       <Flash ok={ok} />
 
       {allRows.length > 1 && (
-        <form className="filter-bar" method="get" aria-label="Filtrar el tablero">
-          {farms.length > 1 && (
-            <label>Camaronera
-              <select name="camaronera" defaultValue={farmId ?? ""}>
-                <option value="">Todas</option>
-                {farms.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
-              </select>
-            </label>
-          )}
-          <label>Piscina
-            <select name="piscina" defaultValue={pondId ?? ""}>
-              <option value="">Todas</option>
-              {[...inFarm].sort((a, b) => a.pond.localeCompare(b.pond, "es", { numeric: true })).map((r) => <option key={r.id} value={r.id}>{r.pond}</option>)}
-            </select>
-          </label>
+        <FilterForm key={`${farmId ?? ""}|${pondId ?? ""}|${estadoParam ?? ""}`} label="Filtrar el tablero">
+          <FarmPondSelects farms={farms} ponds={allRows.map((r) => ({ id: r.id, name: r.pond, farmId: r.farmId }))} farmId={farmId} pondId={pondId} />
           {estadoParam && <input type="hidden" name="estado" value={estadoParam} />}
-          <div className="form-end">
-            <button>Filtrar</button>
-            {(farmId || pondId) && <Link href="/" className="btn btn-ghost">Quitar filtros</Link>}
-          </div>
-        </form>
+          {(farmId || pondId) && <div className="form-end"><Link href={estadoParam ? `/?estado=${estadoParam}` : "/"} scroll={false} className="btn btn-ghost">Quitar filtros</Link></div>}
+        </FilterForm>
       )}
 
       {allRows.length === 0 ? (
