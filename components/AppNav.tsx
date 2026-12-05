@@ -6,7 +6,7 @@ import { accionHref, parseAccion, type Accion } from "@/lib/acciones";
 import { load, QUEUE_EVENT, QUEUE_KEY } from "@/lib/offline-queue";
 import { BrandLogo } from "./BrandLogo";
 import {
-  IconAdmin, IconCosts, IconFeed, IconHarvest, IconHistory, IconHome, IconMoney, IconMore, IconPlus, IconPonds, IconSample, IconSeed, IconSettings, IconTeam, IconWarehouse, IconWater,
+  IconAdmin, IconCosts, IconFeed, IconHarvest, IconHistory, IconHome, IconLedger, IconMoney, IconMore, IconPlus, IconPonds, IconSample, IconSeed, IconSettings, IconTeam, IconWarehouse, IconWater,
 } from "./icons";
 import { ThemeToggle } from "./ThemeToggle";
 
@@ -67,6 +67,7 @@ export function AppNav({ company, isAdmin, isOwner, signOut, pendingByAction }: 
     ...(isAdmin || isOwner ? [{ label: "Administración", items: [
       ...(isAdmin ? [
         { key: "centros", href: "/costos", label: "Centros de costo", icon: <IconCosts /> },
+        { key: "cuentas", href: "/cuentas-contables", label: "Cuentas contables", icon: <IconLedger /> },
         { key: "equipo", href: "/equipo", label: "Equipo", icon: <IconTeam /> },
         { key: "ajustes", href: "/ajustes", label: "Ajustes", icon: <IconSettings /> },
       ] : []),
