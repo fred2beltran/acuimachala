@@ -6,60 +6,97 @@ import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { fmt, requireCompany } from "@/lib/data";
 import { fmtDate } from "@/lib/format";
-import { entryStatus, entryTotals, monthRange, SOURCES, type Source } from "@/lib/diarios";
+import { consolidateMonth, entryStatus, entryTotals, monthDoc, monthRange, monthStatus, SOURCES, type MonthLine, type Source } from "@/lib/diarios";
 import { markExported, rebuildEntries } from "./actions";
 
 export const metadata: Metadata = { title: "Diarios contables" };
 export const dynamic = "force-dynamic";
 
-type Search = { periodo?: string; mov?: string; estado?: string; ver?: string; ok?: string; error?: string };
+type Search = { periodo?: string; ver?: string; ok?: string; error?: string };
 type Entry = {
   id: string; source: Source; date: string; doc: string | null; description: string | null; status: string; missing: string | null;
   total_debit: number; total_credit: number; exported_at: string | null;
 };
-type Line = { line_no: number; account_code: string | null; account_name: string | null; cost_center_code: string | null; debit: number; credit: number; description: string | null };
+type Line = MonthLine & { line_no: number };
 
-/** Diario contable de cada movimiento (descargo de bodega y siembra), armado con las cuentas por producto. */
+function LinesTable({ rows }: { rows: Line[] }) {
+  const t = entryTotals(rows);
+  return (
+    <div className="table-wrap">
+      <table className="data">
+        <thead>
+          <tr><th scope="col">Cuenta</th><th scope="col">Centro de costo ERP</th><th scope="col" className="num">Débito</th><th scope="col" className="num">Crédito</th></tr>
+        </thead>
+        <tbody>
+          {rows.map((l) => (
+            <tr key={l.line_no}>
+              <td><span className="cell-main">{l.account_code ?? "Sin cuenta"}</span>{l.account_name && <span className="cell-sub">{l.account_name}</span>}</td>
+              <td>{l.cost_center_code ?? ""}</td>
+              <td className="num">{fmt(Number(l.debit), 2)}</td>
+              <td className="num">{fmt(Number(l.credit), 2)}</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row" colSpan={2}>Totales{t.balanced ? "" : " (no cuadra)"}</th>
+            <td className="num"><b>{fmt(t.debit, 2)}</b></td>
+            <td className="num"><b>{fmt(t.credit, 2)}</b></td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  );
+}
+
+/**
+ * Un solo diario contable por mes, con fecha del último día: suma los descargos y siembras del mes.
+ * Debajo, el detalle por movimiento para revisar de dónde sale cada valor.
+ */
 export default async function DiariosPage({ searchParams }: { searchParams: Promise<Search> }) {
   const sp = await searchParams;
   const { supabase: db, membership } = await requireCompany();
   if (membership.role !== "admin") redirect("/");
   const cid = membership.company_id;
   const r = monthRange(sp.periodo ?? "");
-  const mov = sp.mov && sp.mov in SOURCES ? (sp.mov as Source) : null;
 
-  let query = db.from("accounting_entries")
+  const res = await db.from("accounting_entries")
     .select("id, source, date, doc, description, status, missing, total_debit, total_credit, exported_at")
     .eq("company_id", cid).gte("date", r.from).lte("date", r.to).order("date").order("doc").range(0, 4999);
-  if (mov) query = query.eq("source", mov);
-  if (sp.estado === "exportado") query = query.not("exported_at", "is", null);
-  else if (sp.estado) query = query.eq("status", sp.estado).is("exported_at", null);
-  const res = await query;
   const missingTable = res.error && ["42P01", "PGRST205"].includes(res.error.code ?? "");
   const entries = (res.data ?? []) as Entry[];
-  const incomplete = entries.filter((e) => e.status === "incompleto");
-  const pendingExport = entries.filter((e) => e.status === "listo" && !e.exported_at).length;
-  const totals = entryTotals(entries.filter((e) => e.status !== "anulado").map((e) => ({ debit: e.total_debit, credit: e.total_credit })));
+  const live = entries.filter((e) => e.status !== "anulado");
+  const incomplete = live.filter((e) => e.status === "incompleto" && !e.exported_at);
+  const pendingExport = live.filter((e) => !e.exported_at).length;
+  const status = monthStatus(entries);
 
-  const keep = { periodo: r.month, ...(mov ? { mov } : {}), ...(sp.estado ? { estado: sp.estado } : {}) };
-  const here = `/diarios?${new URLSearchParams(keep)}`;
+  const monthLines = live.length
+    ? ((await db.from("accounting_entry_lines")
+        .select("account_code, account_name, cost_center_code, debit, credit, accounting_entries!inner(date, status)")
+        .eq("company_id", cid).gte("accounting_entries.date", r.from).lte("accounting_entries.date", r.to)
+        .neq("accounting_entries.status", "anulado").range(0, 49999)).data ?? []) as unknown as MonthLine[]
+    : [];
+  const diario = consolidateMonth(monthLines);
+
+  const here = `/diarios?periodo=${r.month}`;
   const open = sp.ver ? entries.find((e) => e.id === sp.ver) : undefined;
   const lines = open
-    ? ((await db.from("accounting_entry_lines").select("line_no, account_code, account_name, cost_center_code, debit, credit, description").eq("entry_id", open.id).order("line_no")).data ?? []) as Line[]
+    ? ((await db.from("accounting_entry_lines").select("line_no, account_code, account_name, cost_center_code, debit, credit").eq("entry_id", open.id).order("line_no")).data ?? []) as Line[]
     : [];
-  const openTotals = entryTotals(lines);
 
   return (
     <>
       <div className="page-head">
         <div>
           <h1>Diarios contables</h1>
-          <p className="page-sub">Un asiento por cada descargo de bodega y siembra: debe a la cuenta del producto con el centro de costo de la etapa, haber a la cuenta de inventario.</p>
+          <p className="page-sub">Un diario por mes, con fecha del último día: debe a la cuenta de cada producto con el centro de costo de la etapa, haber a la cuenta de inventario.</p>
         </div>
         {!missingTable && (
-          <div className="page-actions">
-            <a className="btn btn-ghost" href={`/diarios/excel?${new URLSearchParams(keep)}`}>Descargar Excel</a>
-          </div>
+          <form className="page-actions" method="get">
+            <label className="sr-only" htmlFor="periodo">Mes</label>
+            <input id="periodo" type="month" name="periodo" defaultValue={r.month} />
+            <button className="secondary">Ver</button>
+          </form>
         )}
       </div>
       {!open && <Flash ok={sp.ok} error={sp.error} />}
@@ -70,43 +107,45 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
         <>
           {incomplete.length > 0 && (
             <section className="notice amarillo stack" role="status">
-              <p><b>{incomplete.length} {incomplete.length === 1 ? "diario incompleto" : "diarios incompletos"}.</b> Configura las cuentas en <Link href="/cuentas-contables">Cuentas contables</Link> y luego pulsa «Actualizar diarios del mes».</p>
+              <p><b>{incomplete.length} {incomplete.length === 1 ? "movimiento sin cuentas" : "movimientos sin cuentas"}: el diario del mes no está completo.</b> Configúralas en <Link href="/cuentas-contables">Cuentas contables</Link> y luego pulsa «Actualizar diario del mes».</p>
             </section>
           )}
-          <section className="panel" aria-labelledby="lista">
+
+          <section className="panel" aria-labelledby="diario">
             <header className="panel-head">
-              <h2 id="lista">Diarios</h2>
-              <span className="panel-meta">Debe {fmt(totals.debit, 2)} · Haber {fmt(totals.credit, 2)}</span>
+              <h2 id="diario">{monthDoc(r.month)} · {fmtDate(r.to)}</h2>
+              <span className={`status ${status.cls}`}>{status.text}</span>
             </header>
-            <form className="filter-bar" method="get">
-              <label>Mes<input type="month" name="periodo" defaultValue={r.month} /></label>
-              <label>Movimiento
-                <select name="mov" defaultValue={mov ?? ""}>
-                  <option value="">Todos</option>
-                  {Object.entries(SOURCES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                </select>
-              </label>
-              <label>Estado
-                <select name="estado" defaultValue={sp.estado ?? ""}>
-                  <option value="">Todos</option>
-                  <option value="listo">Listo</option>
-                  <option value="incompleto">Incompleto</option>
-                  <option value="exportado">Exportado</option>
-                  <option value="anulado">Anulado</option>
-                </select>
-              </label>
-              <button className="secondary">Ver</button>
-            </form>
-            {entries.length === 0 ? (
-              <p className="panel-body empty">No hay diarios en este mes. Se generan al confirmar un descargo o grabar una siembra; para los movimientos anteriores pulsa «Actualizar diarios del mes».</p>
+            {diario.length === 0 ? (
+              <p className="panel-body empty">No hay movimientos en este mes. El diario se arma con los descargos confirmados y las siembras; para los movimientos anteriores a esta opción pulsa «Actualizar diario del mes».</p>
             ) : (
+              <LinesTable rows={diario} />
+            )}
+            <div className="panel-actions">
+              {diario.length > 0 && <a className="btn btn-ghost" href={`/diarios/excel?periodo=${r.month}`}>Descargar Excel</a>}
+              <form action={rebuildEntries}>
+                <input type="hidden" name="periodo" value={r.month} />
+                <SubmitButton className="secondary" pending="Actualizando…">Actualizar diario del mes</SubmitButton>
+              </form>
+              {pendingExport > 0 && incomplete.length === 0 && (
+                <form action={markExported}>
+                  <input type="hidden" name="periodo" value={r.month} />
+                  <SubmitButton className="secondary" pending="Marcando…" confirm={`¿Marcar el ${monthDoc(r.month)} como exportado? Sus movimientos ya no se volverán a armar.`}>Marcar como exportado</SubmitButton>
+                </form>
+              )}
+            </div>
+            <p className="panel-foot">Exportado: el diario ya no cambia aunque cambien las cuentas. Si después entra un movimiento con fecha de ese mes, el diario vuelve a quedar pendiente.</p>
+          </section>
+
+          {entries.length > 0 && (
+            <section className="panel" aria-labelledby="detalle">
+              <header className="panel-head"><h2 id="detalle">Movimientos del mes</h2><span className="count">{entries.length}</span></header>
               <div className="table-wrap">
                 <table className="data">
                   <thead>
                     <tr>
-                      <th scope="col">Fecha</th><th scope="col">Documento</th><th scope="col">Movimiento</th><th scope="col">Glosa</th>
-                      <th scope="col" className="num">Debe</th><th scope="col" className="num">Haber</th><th scope="col">Estado</th>
-                      <th scope="col"><span className="sr-only">Acciones</span></th>
+                      <th scope="col">Fecha</th><th scope="col">Documento</th><th scope="col">Movimiento</th><th scope="col">Detalle</th>
+                      <th scope="col" className="num">Valor</th><th scope="col">Estado</th><th scope="col"><span className="sr-only">Acciones</span></th>
                     </tr>
                   </thead>
                   <tbody>
@@ -119,7 +158,6 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
                           <td>{SOURCES[e.source] ?? e.source}</td>
                           <td><span className="cell-main">{e.description}</span>{e.missing && e.status !== "anulado" && <span className="cell-sub">{e.missing}</span>}</td>
                           <td className="num">{fmt(Number(e.total_debit), 2)}</td>
-                          <td className="num">{fmt(Number(e.total_credit), 2)}</td>
                           <td><span className={`status ${st.cls}`}>{st.text}</span></td>
                           <td className="row-actions"><Link className="btn btn-ghost btn-sm" href={`${here}&ver=${e.id}`} scroll={false}>Ver</Link></td>
                         </tr>
@@ -128,55 +166,17 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
                   </tbody>
                 </table>
               </div>
-            )}
-            <div className="panel-actions">
-              <form action={rebuildEntries}>
-                <input type="hidden" name="periodo" value={r.month} />
-                <SubmitButton className="secondary" pending="Actualizando…">Actualizar diarios del mes</SubmitButton>
-              </form>
-              {pendingExport > 0 && (
-                <form action={markExported}>
-                  <input type="hidden" name="periodo" value={r.month} />
-                  <SubmitButton className="secondary" pending="Marcando…" confirm={`¿Marcar ${pendingExport} diarios listos como exportados? Ya no se volverán a armar.`}>Marcar listos como exportados</SubmitButton>
-                </form>
-              )}
-            </div>
-            <p className="panel-foot">Los diarios exportados no cambian aunque cambien las cuentas. Un descargo anulado deja su diario anulado.</p>
-          </section>
+            </section>
+          )}
         </>
       )}
 
       {open && (
-        <Drawer title={`${open.doc ?? "Diario"} · ${fmtDate(open.date)}`} closeHref={here}>
+        <Drawer title={`${open.doc ?? "Movimiento"} · ${fmtDate(open.date)}`} closeHref={here}>
           <p><span className={`status ${entryStatus(open).cls}`}>{entryStatus(open).text}</span> {open.description}</p>
           {open.missing && open.status !== "anulado" && <p className="alert">{open.missing}</p>}
-          <div className="table-wrap">
-            <table className="data">
-              <thead>
-                <tr><th scope="col">Cuenta</th><th scope="col">Centro de costo ERP</th><th scope="col" className="num">Débito</th><th scope="col" className="num">Crédito</th></tr>
-              </thead>
-              <tbody>
-                {lines.map((l) => (
-                  <tr key={l.line_no}>
-                    <td><span className="cell-main">{l.account_code ?? "Sin cuenta"}</span>{l.account_name && <span className="cell-sub">{l.account_name}</span>}</td>
-                    <td>{l.cost_center_code ?? ""}</td>
-                    <td className="num">{fmt(Number(l.debit), 2)}</td>
-                    <td className="num">{fmt(Number(l.credit), 2)}</td>
-                  </tr>
-                ))}
-              </tbody>
-              <tfoot>
-                <tr>
-                  <th scope="row" colSpan={2}>Totales{openTotals.balanced ? "" : " (no cuadra)"}</th>
-                  <td className="num"><b>{fmt(openTotals.debit, 2)}</b></td>
-                  <td className="num"><b>{fmt(openTotals.credit, 2)}</b></td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
-          <div className="page-actions">
-            <a className="btn btn-ghost btn-sm" href={`/diarios/excel?id=${open.id}`}>Descargar Excel</a>
-          </div>
+          <p className="panel-note">Así entra este movimiento en el {monthDoc(r.month)}.</p>
+          <LinesTable rows={lines} />
         </Drawer>
       )}
     </>

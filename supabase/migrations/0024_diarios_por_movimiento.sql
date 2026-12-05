@@ -1,4 +1,7 @@
--- 0024: diario contable de cada movimiento (descargos de bodega y siembras).
+-- 0024: diario contable mensual (descargos de bodega y siembras).
+--
+-- Cada movimiento guarda aquí sus líneas; la pantalla Diarios contables las suma en un solo diario por mes,
+-- con fecha del último día del mes.
 --
 -- Se ejecuta una vez en el editor SQL de Supabase, después de 0023. No borra datos y se puede repetir.
 --
