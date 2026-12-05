@@ -74,6 +74,9 @@ export const IconLogo = ({ size = 26 }: P) => (
 export const IconLedger = ({ size = 22 }: P) => (
   <svg {...base(size)}><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z" /><path d="M5 17a3 3 0 0 1 3-3h11" /><path d="M9 8h6M9 11h4" /></svg>
 );
+export const IconJournal = ({ size = 22 }: P) => (
+  <svg {...base(size)}><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 8h8M8 12h8M8 16h5" /></svg>
+);
 export const IconWarehouse = ({ size = 22 }: P) => (
   <svg {...base(size)}><path d="M3 9 12 4l9 5v11H3z" /><path d="M7 20v-7h10v7" /><path d="M7 16h10" /></svg>
 );
