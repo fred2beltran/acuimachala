@@ -7,6 +7,13 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.13.1 — sin publicar
+
+- Descargo con «Camaronera: Todas»: en «Varias piscinas» se marcan todas las piscinas de todas las camaroneras con un clic.
+- Las piscinas salen ordenadas por camaronera y luego por piscina (P2 antes que P10), en «Varias piscinas» y en el selector de cada línea.
+
+Sin migraciones.
+
 ## 0.13.0 — sin publicar
 
 Alimento para varias piscinas en un paso y la camaronera siempre visible.

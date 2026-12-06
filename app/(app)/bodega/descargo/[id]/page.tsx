@@ -75,7 +75,11 @@ export default async function DescargoPage({ params, searchParams }: { params: P
       corrida: corrida?.name ?? null, stages,
     };
   };
-  const cycles = allCycles.filter((c) => !c.closed_at).map(toOption).sort((a, b) => a.label.localeCompare(b.label, "es", { numeric: true }));
+  // Orden: camaronera (como en la lista de camaroneras) y luego piscina (P2 antes que P10).
+  const farmOrder = new Map(farms.map((f, i) => [f.id, i]));
+  const byFarmPond = (a: CycleOption, b: CycleOption) =>
+    (farmOrder.get(a.farm_id ?? "") ?? farms.length) - (farmOrder.get(b.farm_id ?? "") ?? farms.length) || a.pond.localeCompare(b.pond, "es", { numeric: true });
+  const cycles = allCycles.filter((c) => !c.closed_at).map(toOption).sort(byFarmPond);
   const lineCycles = allCycles.filter((c) => c.closed_at).map(toOption);
   const members = new Map(((membersRes.data ?? []) as { user_id: string; email: string }[]).map((m) => [m.user_id, m.email]));
   const closedPeriods = ((periodsRes.data ?? []) as { period: string }[]).map((p) => p.period.slice(0, 7));
