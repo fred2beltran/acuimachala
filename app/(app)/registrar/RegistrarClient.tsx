@@ -197,7 +197,7 @@ export default function RegistrarClient({ companyId, cycles: serverCycles, farms
         <div className="panel empty"><h2>No hay piscinas en cultivo</h2><p>Registra una siembra en <Link href="/piscinas">Piscinas</Link> (con señal) para empezar a registrar.</p></div>
       ) : (
         <>
-          <div className="filter-bar">
+          {(farms.length > 1 || !bulk) && <div className="filter-bar">
             {farms.length > 1 && (
               <label>Camaronera
                 <select value={farmId} onChange={(e) => setFarmId(e.target.value)}>
@@ -221,7 +221,7 @@ export default function RegistrarClient({ companyId, cycles: serverCycles, farms
                 </select>
               </label>
             )}
-          </div>
+          </div>}
 
           {bulk ? (
             <BulkEntry accion={accion as Exclude<Accion, "cosechas">} cycles={visible} today={today} ranges={ranges} companyId={companyId} enqueue={enqueue} setMsg={setMsg} online={online} />
