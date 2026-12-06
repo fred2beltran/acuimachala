@@ -450,7 +450,7 @@ export function DescargoForm(p: Props) {
             <table className="data bulk-table issue-table">
               <thead>
                 <tr>
-                  <th>#</th><th>Producto</th><th>Piscina</th><th>Centro de costo</th><th className="num">Cantidad</th><th className="num">kg</th>
+                  <th>#</th><th>Producto</th><th>Piscina</th><th>Etapa</th><th className="num">Cantidad</th><th className="num">kg</th>
                   <th className="num">Costo unit. USD</th><th className="num">Subtotal USD</th><th className="num col-avail">Disponible</th>{canEdit && <th><span className="sr-only">Quitar</span></th>}
                 </tr>
               </thead>
@@ -494,14 +494,14 @@ export function DescargoForm(p: Props) {
                         ) : (cycleById.get(l.cycle_id)?.pond ?? "—")}
                         {cycleById.get(l.cycle_id)?.corrida && <span className="cell-sub">{cycleById.get(l.cycle_id)?.corrida}</span>}
                       </td>
-                      <td data-l="Centro de costo">
+                      <td data-l="Etapa">
                         {(() => {
                           const stages = cycleById.get(l.cycle_id)?.stages ?? [];
                           const current = stages.find((s) => s.code === l.phase_code);
                           if (!canEdit) return current?.label ?? l.phase_code;
                           if (!l.cycle_id) return <span className="muted">Elige la piscina</span>;
                           return (
-                            <select className="issue-stage" data-line={l.key} data-f="stage" aria-label={`Centro de costo de la línea ${idx + 1}`}
+                            <select className="issue-stage" data-line={l.key} data-f="stage" aria-label={`Etapa de la línea ${idx + 1}`}
                               value={l.phase_code} onChange={(e) => setLine(l.key, { phase_code: e.target.value })}>
                               {!current && <option value={l.phase_code}>{l.phase_code}</option>}
                               {stages.map((s) => <option key={s.code} value={s.code}>{s.label}</option>)}
