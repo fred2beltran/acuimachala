@@ -59,7 +59,7 @@ async function saveExplain(f: FormData) {
   const on = f.get("explain_mode") === "on";
   const { error } = await supabase.from("companies").update({ explain_mode: on }).eq("id", membership.company_id);
   if (error) {
-    const msg = error.code === "42703" || error.code === "PGRST204" ? "Falta ejecutar la migración 0026_modo_explicativo.sql en Supabase" : error.message;
+    const msg = error.code === "42703" || error.code === "PGRST204" || error.code === "42501" ? "Falta ejecutar la migración 0026_modo_explicativo.sql en Supabase (completa, con el permiso del final)" : error.message;
     redirect("/ajustes?error=" + encodeURIComponent(msg) + "#ayudas");
   }
   revalidatePath("/", "layout");

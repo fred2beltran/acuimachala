@@ -5,3 +5,6 @@
 -- Sin esta migración la app funciona igual, con las ayudas siempre visibles.
 
 alter table public.companies add column if not exists explain_mode boolean not null default true;
+
+-- La tabla companies solo deja actualizar columnas con permiso explícito (0001, 0005).
+grant update (explain_mode) on public.companies to authenticated;
