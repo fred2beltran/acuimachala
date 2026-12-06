@@ -1118,3 +1118,4 @@ button.ind-close:hover:not(:disabled) { background: var(--surface-2); color: var
 .multi-pond input[type="radio"], .multi-pond input[type="checkbox"] { width: 20px; height: 20px; min-height: 0; padding: 0; margin: 0; flex: none; accent-color: var(--accent); }
 .multi-group legend label { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; cursor: pointer; }
 .multi-mode > label:not(.multi-num) { min-height: 40px; }
+.multi-all { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-bottom: var(--space-2); padding: 0 var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--card); cursor: pointer; }

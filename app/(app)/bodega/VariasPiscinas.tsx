@@ -95,6 +95,13 @@ export function VariasPiscinas({ item, cycles, farms, used, onAdd, onCancel }: {
         {needsKg && <label className="multi-num">kg por {item.unitName}<input inputMode="decimal" value={kgUnit} onChange={(e) => setKgUnit(e.target.value)} /></label>}
       </fieldset>
 
+      {groups.length > 1 && (
+        <label className="multi-all">
+          <input type="checkbox" checked={cycles.length > 0 && cycles.every((c) => checked.has(c.id))}
+            onChange={(e) => toggleGroup(cycles.map((c) => c.id), e.target.checked)} />
+          <b>Todas las piscinas</b> <span className="muted">· {groups.length} camaroneras, {cycles.length} piscinas</span>
+        </label>
+      )}
       <div className="multi-groups">
         {groups.map((g) => {
           const ids = g.cs.map((c) => c.id);
