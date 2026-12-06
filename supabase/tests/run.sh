@@ -12,6 +12,10 @@ P="psql -h $TMP -p $PORT -U postgres -v ON_ERROR_STOP=1 -q"
 $P -c "create database t" >/dev/null
 $P -d t -f "$DIR/auth_stub.sql"
 for f in "$DIR"/../migrations/*.sql; do $P -d t -f "$f"; done
+# Las pruebas anteriores a 0028 crean alimento, costos y movimientos a mano: se corren sin esos bloqueos.
+$P -d t -c "alter table public.feedings disable trigger feedings_only_from_issue; alter table public.expenses disable trigger expenses_no_manual; alter table public.cost_movements disable trigger cost_movements_no_manual;"
 $P -d t -f "$DIR/rls_test.sql"
 $P -d t -f "$DIR/costos_test.sql"
 $P -d t -f "$DIR/descargo_test.sql"
+$P -d t -c "alter table public.feedings enable trigger feedings_only_from_issue; alter table public.expenses enable trigger expenses_no_manual; alter table public.cost_movements enable trigger cost_movements_no_manual;"
+$P -d t -f "$DIR/coherencia_test.sql"

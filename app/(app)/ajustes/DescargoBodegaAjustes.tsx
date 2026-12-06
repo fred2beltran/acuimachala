@@ -60,6 +60,10 @@ export async function DescargoBodegaAjustes({ db, cid }: { db: Db; cid: string }
             <label>Empresa en el ERP (prbo_cod_empr)<input name="erp_company" defaultValue={st?.erp_company ?? "1"} required maxLength={20} /></label>
             <label>Sucursal en el ERP (prbo_cod_sucu)<input name="erp_branch" defaultValue={st?.erp_branch ?? "1"} required maxLength={20} /></label>
           </div>
+          <label>Producto camarón cosechado (código en el ERP)
+            <input name="harvest_item_code" defaultValue={st?.harvest_item_code ?? ""} maxLength={40} placeholder="Ej. código del camarón entero" />
+            <span className="field-hint">Con sus cuentas (Cuentas contables, movimiento Cosecha) se arma el diario de cada cosecha: débito inventario de camarón, crédito animales vivos.</span>
+          </label>
           <div><SubmitButton>Guardar</SubmitButton></div>
         </form>
       </section>

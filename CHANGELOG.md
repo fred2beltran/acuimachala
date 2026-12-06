@@ -7,6 +7,17 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.12.0 — sin publicar
+
+Cada cosecha genera su diario contable cuadrado.
+
+- Débito: inventario de camarón cosechado (cuenta débito del producto camarón del ERP, movimiento Cosecha). Crédito: 1.2.03.01.001 Animales vivos (cuenta crédito del mismo producto). Valor: costo acumulado de la corrida.
+- El costo se reparte entre las cosechas de la corrida según las libras. Los raleos se valoran cuando llega la cosecha final (o se cierra la corrida); antes quedan «incompletos».
+- El producto camarón se elige en Ajustes › Descargo de bodega. Cosecha anulada: su diario queda anulado.
+- Asiento provisional, a ajustar con las directrices técnicas de cosecha.
+
+Migraciones: `0030_diario_cosecha`.
+
 ## 0.11.0 — sin publicar
 
 El descargo de bodega sirve para cualquier producto del ERP y funciona sin señal.

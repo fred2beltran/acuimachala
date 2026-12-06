@@ -51,7 +51,7 @@ function LinesTable({ rows }: { rows: Line[] }) {
 }
 
 /**
- * Un solo diario contable por mes, con fecha del último día: suma los descargos y siembras del mes.
+ * Un solo diario contable por mes, con fecha del último día: suma los descargos, siembras y cosechas del mes.
  * Debajo, el detalle por movimiento para revisar de dónde sale cada valor.
  */
 export default async function DiariosPage({ searchParams }: { searchParams: Promise<Search> }) {
@@ -119,7 +119,7 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
               <span className={`status ${status.cls}`}>{status.text}</span>
             </header>
             {diario.length === 0 ? (
-              <p className="panel-body empty">No hay movimientos en este mes. El diario se arma con los descargos confirmados y las siembras; para los movimientos anteriores a esta opción pulsa «Actualizar diario del mes».</p>
+              <p className="panel-body empty">No hay movimientos en este mes. El diario se arma con los descargos confirmados, las siembras y las cosechas; para los movimientos anteriores a esta opción pulsa «Actualizar diario del mes».</p>
             ) : (
               <LinesTable rows={diario} />
             )}
