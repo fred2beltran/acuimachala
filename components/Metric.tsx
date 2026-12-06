@@ -1,10 +1,13 @@
 import { fmt } from "@/lib/data";
+import type { IndicadorKey } from "@/lib/indicadores";
+import { IndicatorInfo } from "./IndicatorInfo";
 
 /** Celda de una cuadrícula de métricas (`.metric-grid`). Fuera de rango: rojo y aviso para lector de pantalla. */
-export function Metric({ label, value, bad = false, sub }: { label: string; value: string; bad?: boolean; sub?: string }) {
+/** `info`: muestra el botón «+» con la explicación del indicador. */
+export function Metric({ label, value, bad = false, sub, info }: { label: string; value: string; bad?: boolean; sub?: string; info?: IndicadorKey }) {
   return (
     <div className={`metric${bad ? " is-bad" : ""}`}>
-      <dt>{label}</dt>
+      <dt>{label}{info && <IndicatorInfo k={info} />}</dt>
       <dd>{value}{bad && <span className="sr-only"> (fuera de rango)</span>}</dd>
       {sub && <dd className="metric-sub">{sub}</dd>}
     </div>

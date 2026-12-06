@@ -45,3 +45,18 @@ export function pondStatus(input: {
     ? { light: "amarillo", label: LIGHT_LABEL.amarillo, reasons }
     : { light: "verde", label: LIGHT_LABEL.verde, reasons: ["Agua en rango y muestreo al día"] };
 }
+
+/** Qué hacer ante cada motivo del semáforo, en palabras simples, y qué registrar después. */
+export type Todo = { text: string; accion: "alimento" | "agua" | "muestreos" };
+export function todoFor(reason: string): Todo {
+  const r = reason.toLowerCase();
+  if (r.startsWith("oxígeno bajo")) return { text: "Prender aireadores, hacer recambio y bajar la ración hasta que el oxígeno suba. Volver a medir.", accion: "agua" };
+  if (r.startsWith("ph fuera")) return { text: "Revisar recambio y encalado. Volver a medir en la tarde.", accion: "agua" };
+  if (r.startsWith("temperatura fuera")) return { text: "Ajustar la ración (el camarón come menos) y volver a medir.", accion: "agua" };
+  if (r.includes("supervivencia cayó")) return { text: "Buscar mortalidad en orillas y compuertas, revisar salud y confirmar con otro conteo.", accion: "muestreos" };
+  if (r.includes("alimento bajó")) return { text: "Revisar las charolas: el camarón está comiendo menos. Mirar agua y salud.", accion: "alimento" };
+  if (r.includes("alimento")) return { text: "Anotar el alimento que se está dando.", accion: "alimento" };
+  if (r.includes("agua")) return { text: "Medir oxígeno, pH y temperatura.", accion: "agua" };
+  if (r.includes("muestreo")) return { text: "Hacer un grameo (y conteo si se puede).", accion: "muestreos" };
+  return { text: "Revisar la piscina.", accion: "alimento" };
+}

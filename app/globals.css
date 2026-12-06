@@ -351,6 +351,7 @@ h2 { font-size: var(--text-md); font-weight: 600; letter-spacing: -.01em; }
   .bento > .tile:nth-child(2), .bento > .tile:nth-child(3) { grid-column: span 2; }
   .bento > .tile:nth-child(1) { grid-column: span 2; }
   .bento > .tile:nth-child(4) { grid-column: span 4; }
+  .bento > .tile.tile-full { grid-column: 1 / -1; }
 }
 
 /* Sparklines */
@@ -1012,4 +1013,44 @@ table.issue-table td.col-avail.error { color: var(--error); }
 @media (max-width: 767px) {
   .cycle-steps ol { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cycle-steps li { padding: var(--space-2); }
+}
+
+/* Botón «+» de cada indicador y su tarjeta (components/IndicatorInfo.tsx, popover nativo). */
+button.ind-btn { display: inline-grid; place-items: center; width: 22px; height: 22px; min-height: 0; padding: 0; margin-left: var(--space-1); vertical-align: middle; border: 1px solid var(--line-strong); border-radius: 999px; background: transparent; color: var(--accent); font: 700 var(--text-sm)/1 var(--font-sans); letter-spacing: 0; text-transform: none; position: relative; }
+button.ind-btn::after { content: ""; position: absolute; inset: -11px; }
+button.ind-btn:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); }
+.ind-pop { width: min(420px, calc(100vw - 32px)); max-height: calc(100vh - 64px); overflow: auto; margin: auto; padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--card); color: var(--text); box-shadow: var(--shadow-overlay); font: 400 var(--text-sm)/1.5 var(--font-sans); text-transform: none; letter-spacing: normal; text-align: left; white-space: normal; }
+.ind-pop:popover-open { display: grid; gap: var(--space-3); }
+.ind-pop::backdrop { background: rgba(15, 23, 42, .35); }
+.ind-pop-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.ind-pop-head b { font-family: var(--font-display); font-size: var(--text-md); }
+button.ind-close { min-height: 36px; width: 36px; padding: 0; background: transparent; color: var(--muted); font-size: var(--text-lg); }
+button.ind-close:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
+.ind-sec { display: grid; gap: 2px; color: var(--text-2); }
+.ind-sec b { font-size: var(--text-xs); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.ind-ej { padding: var(--space-2) var(--space-3); border-radius: var(--radius); background: var(--accent-soft); color: var(--text); font-variant-numeric: tabular-nums; }
+
+/* Semáforo de piscinas en Inicio: conteo por color, motivo, qué hacer y datos clave. */
+.semaforo.has-critical { border-color: var(--error-line); }
+.semaforo h2 { display: flex; align-items: center; }
+.sema-counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); padding: var(--space-3) var(--space-4); }
+.sema-count { display: flex; align-items: center; gap: var(--space-2); min-height: 52px; padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); color: var(--text); text-decoration: none; }
+.sema-count b { font-family: var(--font-display); font-size: var(--text-xl); font-variant-numeric: tabular-nums; }
+.sema-count span:last-child { font-size: var(--text-sm); color: var(--text-2); }
+.sema-count:hover { background: var(--surface-2); }
+.sema-count[aria-current="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.sema-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.sema-list li { display: grid; grid-template-columns: 7.5rem 1fr auto; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); }
+.sema-list li + li { border-top: 1px solid var(--line); }
+.sema-main { display: grid; gap: 2px; min-width: 0; }
+.sema-main .row-link { font-weight: 700; }
+.sema-why { color: var(--text); font-size: var(--text-sm); }
+.sema-todo, .sema-kpis { color: var(--text-2); font-size: var(--text-sm); }
+.sema-kpis { color: var(--muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+@media (max-width: 767px) {
+  .sema-counts { padding: var(--space-3); }
+  .sema-count { flex-direction: column; align-items: flex-start; gap: 0; }
+  .sema-list li { grid-template-columns: 1fr; gap: var(--space-2); padding: var(--space-3); }
+  .sema-list .status { justify-self: start; }
+  .sema-list .btn { justify-self: start; }
 }

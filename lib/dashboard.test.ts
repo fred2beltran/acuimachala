@@ -46,3 +46,15 @@ describe("farmTotals", () => {
   });
   it("pctChange", () => { expect(pctChange(110, 100)).toBeCloseTo(10); expect(pctChange(5, 0)).toBeNull(); });
 });
+
+import { todoFor } from "./pond-status";
+describe("todoFor", () => {
+  it("da una acción para cada motivo del semáforo", () => {
+    expect(todoFor("Oxígeno bajo: 2.5 mg/L (mín. 3)").accion).toBe("agua");
+    expect(todoFor("Supervivencia cayó 20 puntos en el último muestreo").accion).toBe("muestreos");
+    expect(todoFor("Alimento bajó 40 % frente al promedio de 7 días").text).toMatch(/charolas/);
+    expect(todoFor("Sin registros de alimento").accion).toBe("alimento");
+    expect(todoFor("Sin lecturas de agua").accion).toBe("agua");
+    expect(todoFor("Último muestreo hace 12 días").accion).toBe("muestreos");
+  });
+});
