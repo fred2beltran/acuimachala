@@ -1,5 +1,7 @@
 "use client";
-// Descargo de alimento en una sola pantalla: cabecera, grilla con escáner y totales.
+// Descargo de bodega (alimento e insumos) en una sola pantalla: cabecera, grilla con escáner y totales.
+// Sin señal: busca en el último stock leído y deja el descargo en el teléfono; al volver la señal
+// components/ColaDescargos.tsx lo envía y el servidor solo lo graba si el saldo del ERP alcanza.
 // Teclado: Enter agrega (en el escáner) o pasa al siguiente campo; Tab navega; Supr en un campo vacío
 // borra la línea; Ctrl+S guarda el borrador; Ctrl+Enter graba. Autoguardado cada 30 s.
 import Link from "next/link";
@@ -7,8 +9,9 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import {
-  available, checkIssue, CONSUMPTION_TYPES, findDuplicate, issueLabel, lineFromItem, lineKg, lineSubtotal, matchItems, mergeLines, num,
-  scanLookup, STATUS_LABEL, STATUS_TONE, type IssueHeader, type IssueLine, type IssueStatus, type StockItem,
+  available, checkIssue, CONSUMPTION_TYPES, findDuplicate, ISSUE_QUEUE_EVENT, issueLabel, issueQueueKey, KIND_LABEL, lineFromItem, lineKg, lineSubtotal,
+  matchItems, mergeLines, num, scanLookup, STATUS_LABEL, STATUS_TONE, stockCacheKey,
+  type IssueHeader, type IssueLine, type IssueStatus, type QueuedIssue, type StockItem,
 } from "@/lib/bodega";
 import { fmtDateTime } from "@/lib/format";
 import { confirmIssueAction, saveIssueAction, stockAction } from "./actions";
@@ -59,6 +62,8 @@ export function DescargoForm(p: Props) {
   const draftKey = (id: string | null) => `acui.descargo.copia.${p.companyId}.${p.userId}.${id ?? "nuevo"}`;
 
   const [id, setId] = useState<string | null>(p.issue?.id ?? null);
+  // Id propio del descargo nuevo: si se reenvía (sin señal, sin respuesta), la base no lo duplica.
+  const clientId = useRef(uuid());
   const [docNumber, setDocNumber] = useState<number | null>(p.issue?.doc_number ?? null);
   const status: IssueStatus = p.issue?.status ?? "borrador";
   const canEdit = status === "borrador" && (!p.issue || p.isAdmin || p.issue.created_by === p.userId);
@@ -69,6 +74,8 @@ export function DescargoForm(p: Props) {
   const [stockAt, setStockAt] = useState<string | null>(p.initialStock && "at" in p.initialStock ? p.initialStock.at : null);
   const [stockMsg, setStockMsg] = useState<string | null>(p.initialStock && "error" in p.initialStock ? p.initialStock.error : null);
   const [stockBusy, setStockBusy] = useState(false);
+  /** El stock viene de lo guardado en el teléfono (sin señal). */
+  const [stockCached, setStockCached] = useState(false);
   const [scan, setScan] = useState("");
   const [hi, setHi] = useState(0);
   const [saveState, setSaveState] = useState<SaveState>("limpio");
@@ -120,11 +127,28 @@ export function DescargoForm(p: Props) {
   const refreshStock = useCallback(async (warehouseId: string) => {
     if (!warehouseId) return;
     setStockBusy(true);
-    const r = await stockAction(warehouseId).catch(() => ({ ok: false as const, message: "No hubo respuesta del servidor al leer el stock" }));
+    let offline = false;
+    const r = await stockAction(warehouseId).catch(() => { offline = true; return { ok: false as const, message: "No hubo respuesta del servidor al leer el stock" }; });
     setStockBusy(false);
     loadedFor.current = warehouseId;
-    if (r.ok) { setItems(r.items); setStockAt(r.at); setStockMsg(null); }
-    else { setItems(null); setStockMsg(r.message); }
+    const cacheKey = stockCacheKey(p.companyId, warehouseId);
+    if (r.ok) {
+      setItems(r.items); setStockAt(r.at); setStockMsg(null); setStockCached(false);
+      store(cacheKey, { items: r.items, at: r.at });
+      return;
+    }
+    // Sin señal: el último stock leído en este teléfono, para poder armar el descargo.
+    const cached = offline || !navigator.onLine ? load<{ items: StockItem[]; at: string }>(cacheKey) : null;
+    if (cached) { setItems(cached.items); setStockAt(cached.at); setStockMsg(null); setStockCached(true); }
+    else { setItems(null); setStockMsg(r.message); setStockCached(false); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // El stock que trae la página también queda en el teléfono.
+  useEffect(() => {
+    if (canEdit && p.initialStock && "items" in p.initialStock && p.initialHeader.warehouse_id)
+      store(stockCacheKey(p.companyId, p.initialHeader.warehouse_id), p.initialStock);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -212,7 +236,7 @@ export function DescargoForm(p: Props) {
     e.preventDefault();
     if (f === "cycle") focusField(key, "qty");
     // Si la unidad del ERP no es kg, los kg se escriben a mano.
-    else if (f === "qty" && lines.find((l) => l.key === key)?.unit !== "kg") focusField(key, "kg");
+    else if (f === "qty" && (() => { const l = lines.find((x) => x.key === key); return l && l.kind !== "insumo" && l.unit !== "kg"; })()) focusField(key, "kg");
     else scanRef.current?.focus();
   }
 
@@ -221,7 +245,7 @@ export function DescargoForm(p: Props) {
     if (!header.warehouse_id && !lines.length) return null;
     setBusy("guardar");
     setSaveState("guardando");
-    const r = await saveIssueAction(id, header, lines).catch(() => ({ ok: false as const, message: "No hubo respuesta del servidor: revisa la señal y vuelve a guardar" }));
+    const r = await saveIssueAction(id, header, lines, clientId.current).catch(() => ({ ok: false as const, message: "No hubo respuesta del servidor: revisa la señal y vuelve a guardar" }));
     setBusy("");
     if (!r.ok) {
       setSaveState("error");
@@ -264,15 +288,16 @@ export function DescargoForm(p: Props) {
       return;
     }
     if (check.warnings.length && !window.confirm(`Revisa antes de grabar:\n\n${check.warnings.map((w) => `• ${w}`).join("\n")}\n\n¿Grabar de todas formas?`)) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return keepOnPhone();
     setBusy("confirmar");
     setMsg(null);
     let r: Awaited<ReturnType<typeof confirmIssueAction>>;
     try {
-      r = await confirmIssueAction(id, header, lines);
+      r = await confirmIssueAction(id, header, lines, clientId.current);
     } catch {
-      // El servidor no respondió (señal, tiempo agotado): el botón no debe quedarse en «Confirmando…».
+      // Sin respuesta (señal, tiempo agotado): queda en el teléfono y se reenvía sin duplicarse.
       setBusy("");
-      setMsg({ text: "No hubo respuesta del servidor al grabar. Recarga la página: si el descargo aparece Grabado, ya quedó; si sigue en Borrador, grábalo de nuevo.", error: true });
+      keepOnPhone();
       return;
     }
     setBusy("");
@@ -290,8 +315,24 @@ export function DescargoForm(p: Props) {
     store(draftKey(r.id), null);
     store(draftKey(null), null);
     dirty.current = false;
-    router.replace(`/bodega/descargo/${r.id}?ok=${encodeURIComponent(`${issueLabel(r.doc_number)} grabado: ${r.lines} registro${r.lines === 1 ? "" : "s"} de alimento`)}`);
+    router.replace(`/bodega/descargo/${r.id}?ok=${encodeURIComponent(`${issueLabel(r.doc_number)} grabado: ${r.lines} línea${r.lines === 1 ? "" : "s"}`)}`);
     router.refresh();
+  }
+
+  /** Sin señal: el descargo queda en el teléfono y el formulario queda listo para otro. */
+  function keepOnPhone() {
+    const key = issueQueueKey(p.companyId, p.userId);
+    const queue = load<QueuedIssue[]>(key) ?? [];
+    const entry: QueuedIssue = { clientId: id ?? clientId.current, id, header, lines, at: new Date().toISOString() };
+    store(key, [...queue.filter((q) => q.clientId !== entry.clientId), entry]);
+    window.dispatchEvent(new Event(ISSUE_QUEUE_EVENT));
+    store(draftKey(id), null);
+    store(draftKey(null), null);
+    dirty.current = false;
+    clientId.current = uuid();
+    setId(null); setDocNumber(null); setLines([]); setTried(false); setSaveState("limpio");
+    setMsg({ text: `Sin señal: el descargo quedó guardado en este teléfono (${queue.length + 1} pendiente${queue.length ? "s" : ""}). Se graba solo cuando vuelva la señal, después de revisar el saldo en el ERP.` });
+    scanRef.current?.focus();
   }
 
   async function saveAndNew() {
@@ -351,7 +392,7 @@ export function DescargoForm(p: Props) {
     <div className="issue">
       <div className="page-head">
         <div>
-          <p className="crumbs"><Link href="/bodega">Bodega</Link> › Descargo de alimento</p>
+          <p className="crumbs"><Link href="/bodega">Bodega</Link> › Descargo de bodega</p>
           <div className="title-with-status">
             <h1>{issueLabel(docNumber)}</h1>
             <span className={`status ${STATUS_TONE[status]}`}>{STATUS_LABEL[status]}</span>
@@ -434,6 +475,7 @@ export function DescargoForm(p: Props) {
             )}
             <p className="scan-meta">
               {stockMsg ? <span className="error">{stockMsg}</span>
+                : stockAt && stockCached ? <span className="warn">Sin señal: stock leído del ERP {fmtDateTime(stockAt)}. Al grabar queda en el teléfono y, al volver la señal, se graba solo si el saldo del ERP alcanza.</span>
                 : stockAt ? <>Stock y costo del ERP leídos {fmtDateTime(stockAt)}, tal cual, en la unidad del ERP.</>
                 : null}
             </p>
@@ -470,7 +512,7 @@ export function DescargoForm(p: Props) {
                       <td data-l="#" className="num">{idx + 1}</td>
                       <th scope="row">
                         {l.item_name}
-                        <span className="row-note">{l.item_code} · {unitLabel}</span>
+                        <span className="row-note">{l.item_code} · {unitLabel} · {KIND_LABEL[l.kind ?? "alimento"]}</span>
                         {(errs.length > 0 || (c?.warnings.length ?? 0) > 0) && (
                           <span className={`row-msg ${errs.length ? "error" : "warn"}`}>
                             {[...errs, ...(c?.warnings ?? [])].join(" · ")}
@@ -517,7 +559,7 @@ export function DescargoForm(p: Props) {
                         ) : fmtN(num(l.qty) ?? 0, 3)}
                       </td>
                       <td data-l="kg" className="num">
-                        {canEdit && l.unit !== "kg" ? (
+                        {l.kind === "insumo" ? <span className="muted" title="Insumo: no es alimento, no lleva kg">—</span> : canEdit && l.unit !== "kg" ? (
                           <input inputMode="decimal" data-line={l.key} data-f="kg" aria-label={`Kilos de la línea ${idx + 1}`}
                             value={l.kg} aria-invalid={!!showErr(l.key, "kg") || undefined}
                             onChange={(e) => setLine(l.key, { kg: e.target.value })} onKeyDown={(e) => onCellKey(e, l.key, "kg")} />

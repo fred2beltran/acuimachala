@@ -10,7 +10,7 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { DescargoForm, type CycleOption } from "../../DescargoForm";
 import { postIssueAction, voidIssueAction } from "../../actions";
 
-export const metadata: Metadata = { title: "Descargo de alimento" };
+export const metadata: Metadata = { title: "Descargo de bodega" };
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
@@ -42,7 +42,7 @@ export default async function DescargoPage({ params, searchParams }: { params: P
   ]);
 
   if (whRes.error?.code === "42P01") {
-    return <div className="panel empty"><h1>Descargo de alimento</h1><p>Falta ejecutar la migración <code>0018_descargo_alimento.sql</code> en Supabase.</p></div>;
+    return <div className="panel empty"><h1>Descargo de bodega</h1><p>Falta ejecutar la migración <code>0018_descargo_alimento.sql</code> en Supabase.</p></div>;
   }
   const issue = issueRes.data as Record<string, any> | null;
   if (!isNew && !issue) notFound();
@@ -85,6 +85,7 @@ export default async function DescargoPage({ params, searchParams }: { params: P
   const lines: IssueLine[] = ((linesRes.data ?? []) as Record<string, any>[]).map((l) => ({
     key: l.id, item_code: l.item_code, item_name: l.item_name, unit: l.unit, unit_name: l.unit_name ?? (l.unit === "kg" ? "KG" : "SACO"), cycle_id: l.cycle_id ?? "", phase_code: l.phase_code ?? "30",
     qty: l.qty == null ? "" : String(Number(l.qty)), kg: l.kg == null ? "" : String(Number(l.kg)), unit_cost: l.unit_cost == null ? "" : String(Number(l.unit_cost)),
+    kind: l.kind === "insumo" ? "insumo" : "alimento",
   }));
   const status: IssueStatus = issue?.status ?? "borrador";
 
@@ -131,7 +132,7 @@ export default async function DescargoPage({ params, searchParams }: { params: P
             {issue.confirmed_at && <><dt>Grabado</dt><dd>{fmtDateTime(issue.confirmed_at)} · {members.get(issue.confirmed_by) ?? "—"}</dd></>}
             {issue.posted_at && <><dt>Contabilizado</dt><dd>{fmtDateTime(issue.posted_at)} · egreso ERP <b>{issue.erp_doc}</b></dd></>}
             {issue.voided_at && <><dt>Anulado</dt><dd>{fmtDateTime(issue.voided_at)} · {members.get(issue.voided_by) ?? "—"} · {issue.void_reason}</dd></>}
-            <dt>Registros de alimento</dt><dd>Cada línea creó un registro en su piscina con el documento {issueLabel(issue.doc_number)} (Historial).</dd>
+            <dt>Qué generó</dt><dd>Cada línea de alimento creó un registro de alimento en su piscina con el documento {issueLabel(issue.doc_number)} (Historial). Cada insumo cargó su costo a la etapa de la corrida. Todo el descargo tiene su diario contable.</dd>
           </dl>
         </section>
       )}
@@ -153,7 +154,7 @@ export default async function DescargoPage({ params, searchParams }: { params: P
           <div className="panel-head"><h2>Anular</h2></div>
           <p className="panel-note">
             {status === "confirmado"
-              ? "Anula los registros de alimento de este descargo y saca su costo. El número queda."
+              ? "Anula los registros de alimento y el costo de los insumos de este descargo, y su diario. El número queda."
               : "El borrador no afectó el stock. El número queda anulado."}
           </p>
           <form action={voidIssueAction} className="inline panel-body">

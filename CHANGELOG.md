@@ -7,6 +7,17 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.11.0 — sin publicar
+
+El descargo de bodega sirve para cualquier producto del ERP y funciona sin señal.
+
+- Cada línea es **alimento** (crea el registro de alimento de la piscina, como antes) o **insumo** (cal, probiótico, melaza, combustible…): el insumo no pide kg y carga su costo a la etapa de la corrida. La app lo decide por la línea, grupo, categoría o nombre del producto en el ERP (balanceado o alimento = alimento).
+- Sin señal: se busca en el último stock leído en el teléfono y, al grabar, el descargo queda en el teléfono. Cuando vuelve la señal se envía solo; el servidor lee el saldo del ERP en ese momento y lo graba solo si alcanza. Si no alcanza, queda como borrador con el motivo.
+- Un descargo reenviado nunca se graba dos veces.
+- El descargo nuevo se puede abrir sin señal (se guarda en el teléfono como Registrar).
+
+Migraciones: `0029_descargo_insumos_sin_senal`.
+
 ## 0.10.0 — sin publicar
 
 Todo lo que mueve dinero o inventario entra por el ERP y genera su diario cuadrado.
