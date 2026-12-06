@@ -205,7 +205,7 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
             </table>
           </div>
           <p className="panel-foot">
-            Toca una piscina para abrir su ficha. Cada piscina sigue los mismos pasos: preparar, sembrar, engorde (registro diario) y cosechar y cerrar.
+            Toca una piscina para abrir su ficha.<span className="explica"> Cada piscina sigue los mismos pasos: preparar, sembrar, engorde (registro diario) y cosechar y cerrar.</span>
           </p>
         </section>
       )}

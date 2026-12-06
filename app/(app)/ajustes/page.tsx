@@ -51,6 +51,21 @@ async function save(f: FormData) {
   redirect("/ajustes?ok=1");
 }
 
+/** Modo explicativo: muestra u oculta las ayudas (botón «+», pasos del ciclo) para todos los usuarios. */
+async function saveExplain(f: FormData) {
+  "use server";
+  const { supabase, membership } = await requireCompany();
+  if (membership.role !== "admin") redirect("/");
+  const on = f.get("explain_mode") === "on";
+  const { error } = await supabase.from("companies").update({ explain_mode: on }).eq("id", membership.company_id);
+  if (error) {
+    const msg = error.code === "42703" || error.code === "PGRST204" ? "Falta ejecutar la migración 0026_modo_explicativo.sql en Supabase" : error.message;
+    redirect("/ajustes?error=" + encodeURIComponent(msg) + "#ayudas");
+  }
+  revalidatePath("/", "layout");
+  redirect(`/ajustes?ok=${encodeURIComponent(on ? "Modo explicativo activado" : "Modo explicativo desactivado")}#ayudas`);
+}
+
 /** Guarda la curva de referencia propia (reemplaza la anterior). Vacía, vuelve a la mejor corrida. */
 async function saveReference(f: FormData) {
   "use server";
@@ -92,6 +107,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const editing = conexion === "nueva" ? null : conns.find((x) => x.id === conexion);
   const okMsg = ok === "curva" ? "Curva de referencia guardada" : ok === "curva-borrada" ? "Curva borrada: el tablero vuelve a usar la mejor corrida anterior" : ok === "1" ? "Cambios guardados" : ok;
   const r = rangesOf(c);
+  const explainRes = await supabase.from("companies").select("explain_mode").eq("id", membership.company_id).maybeSingle();
+  const explainMissing = !!explainRes.error;
+  const explain = (explainRes.data as { explain_mode?: boolean } | null)?.explain_mode !== false;
   return (
     <>
       <header className="page-head">
@@ -101,6 +119,21 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         </div>
       </header>
       <Flash ok={okMsg} error={error} />
+      <form action={saveExplain} className="settings">
+        <section className="panel" aria-labelledby="ayudas-t" id="ayudas">
+          <header className="panel-head">
+            <h2 id="ayudas-t">Modo explicativo</h2>
+            <span className={`status ${explain ? "verde" : "neutral"}`}>{explain ? "Activado" : "Desactivado"}</span>
+          </header>
+          <p className="panel-note">Muestra las ayudas para quien está aprendiendo: el botón <b>+</b> que explica cada indicador y cómo se calcula, los pasos del ciclo de la piscina y qué se anota en cada registro. Desactívalo cuando el equipo ya conozca la app. Vale para todos los usuarios de la camaronera.</p>
+          {explainMissing && <p className="panel-note">Para guardar este ajuste hay que ejecutar la migración <b>0026_modo_explicativo.sql</b> en Supabase. Mientras tanto, las ayudas se ven siempre.</p>}
+          <div className="panel-body">
+            <label className="check-row"><input type="checkbox" name="explain_mode" defaultChecked={explain} /><span>Mostrar las ayudas</span></label>
+          </div>
+          <div className="panel-actions"><SubmitButton>Guardar</SubmitButton></div>
+        </section>
+      </form>
+
       <form action={save} className="settings">
         <section className="panel" aria-labelledby="empresa">
           <header className="panel-head"><h2 id="empresa">Camaronera</h2></header>

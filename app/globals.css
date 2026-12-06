@@ -1054,3 +1054,6 @@ button.ind-close:hover:not(:disabled) { background: var(--surface-2); color: var
   .sema-list .status { justify-self: start; }
   .sema-list .btn { justify-self: start; }
 }
+
+/* Modo explicativo apagado (Ajustes): se ocultan las ayudas. */
+.explica-off .ind-btn, .explica-off .ind-pop, .explica-off .cycle-steps, .explica-off .explica { display: none !important; }

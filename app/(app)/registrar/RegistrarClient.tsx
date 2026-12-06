@@ -173,7 +173,7 @@ export default function RegistrarClient({ companyId, cycles: serverCycles, farms
       <div className="page-head">
         <div>
           <h1>{meta.label}</h1>
-          <p className="page-sub"><b>{QUE_SE_ANOTA[accion]}</b></p>
+          <p className="page-sub explica"><b>{QUE_SE_ANOTA[accion]}</b></p>
           <p className="page-sub">
             {accion === "alimento" && cycles.length > 0 && <>Hoy: {cycles.filter(fedToday).length} de {cycles.length} piscinas con alimento · </>}
             {online ? "Con señal: se envía al guardar." : "Sin señal: queda en el teléfono y se envía al volver la conexión."}
