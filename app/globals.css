@@ -982,7 +982,7 @@ button.link-btn:hover:not(:disabled) { background: transparent; }
   .bulk-foot.issue-foot .issue-actions > * { width: auto; flex: 1 1 calc(50% - var(--space-2)); }
   .bulk-foot.issue-foot .issue-actions > :last-child { flex-basis: 100%; }
   table.issue-table td.row-actions { align-self: end; }
-  table.issue-table tbody td[data-l="Piscina"], table.issue-table tbody td[data-l="Centro de costo"] { grid-column: 1 / -1; }
+  table.issue-table tbody td[data-l="Piscina"], table.issue-table tbody td[data-l="Etapa"] { grid-column: 1 / -1; }
   table.issue-table td .cell-sub { max-width: none; }
 }
 @media print { .issue-foot { position: static; } }
@@ -1068,4 +1068,18 @@ button.ind-close:hover:not(:disabled) { background: var(--surface-2); color: var
   .cycle-steps li { flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: var(--space-2) 4px; }
   .cycle-step-text span { display: none; }
   .cycle-step-text b { font-size: var(--text-xs); line-height: 1.25; }
+}
+
+/* Descargo y siembra en el celular: barra de botones baja (Grabar grande, el resto en una fila
+   pequeña), sin atajos de teclado, y el buscador con su botón en la misma línea. */
+@media (max-width: 639px) {
+  .bulk-foot.issue-foot { padding: var(--space-2) var(--space-3); gap: var(--space-2); }
+  .bulk-foot.issue-foot .issue-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+  .bulk-foot.issue-foot .issue-actions > * { flex: 1 1 0; width: auto; min-width: 0; min-height: 40px; padding: 6px 8px; font-size: var(--text-sm); white-space: normal; line-height: 1.2; }
+  .bulk-foot.issue-foot .issue-actions > :last-child { flex: 1 1 100%; min-height: 48px; font-size: var(--text-md); }
+  .issue-actions kbd { display: none; }
+  .scan-row { flex-wrap: nowrap; }
+  .scan-row input { flex: 1 1 auto; min-width: 0; min-height: 44px; font-size: var(--text-md); }
+  .scan-row button { flex: 0 0 auto; min-height: 44px; padding: 6px 10px; font-size: var(--text-sm); }
+  .issue-head input[type="date"] { min-width: 0; width: 100%; }
 }
