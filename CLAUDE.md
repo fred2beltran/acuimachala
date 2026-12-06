@@ -20,6 +20,13 @@ npx vitest run
 NEXT_PUBLIC_SUPABASE_URL=https://example.supabase.co NEXT_PUBLIC_SUPABASE_ANON_KEY=dummy npx next build
 ```
 
+## Versiones y migraciones
+
+- La versión está en `package.json` y se ve en el menú y en Ajustes. Al publicar una versión: sube el número, agrega su sección arriba en `CHANGELOG.md` (con las migraciones que trae) y, tras fusionar, etiqueta `main` con `vX.Y.Z`.
+- Migraciones: `supabase/migrations/NNNN_nombre.sql`, repetibles, se ejecutan a mano en el editor SQL de Supabase. **Cada migración nueva termina registrándose**:
+  `insert into public.schema_migrations (version, name) values ('NNNN', 'nombre') on conflict (version) do nothing;`
+  Ajustes › Versión y base de datos compara los archivos del repositorio con esa tabla y avisa las pendientes.
+
 ## Seguridad
 
 Nunca pongas claves de Supabase ni otras credenciales en el código, en commits ni en mensajes.
