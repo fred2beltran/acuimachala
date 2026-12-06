@@ -14,6 +14,7 @@ import { isPrivateHost } from "@/lib/conexiones";
 import { ConnectionForm, type ConnectionView } from "./ConnectionForm";
 import { deleteConnection, testSavedConnection } from "./conexiones-actions";
 import { DescargoBodegaAjustes } from "./DescargoBodegaAjustes";
+import { APP_COMMIT, APP_VERSION, migrationFiles, pendingMigrations } from "@/lib/version";
 
 const PLACEHOLDER = ["15 1,0", "30 3,2", "45 6,5", "60 10,1", "75 13,8", "90 17,5"].join(String.fromCharCode(10));
 
@@ -107,6 +108,10 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const editing = conexion === "nueva" ? null : conns.find((x) => x.id === conexion);
   const okMsg = ok === "curva" ? "Curva de referencia guardada" : ok === "curva-borrada" ? "Curva borrada: el tablero vuelve a usar la mejor corrida anterior" : ok === "1" ? "Cambios guardados" : ok;
   const r = rangesOf(c);
+  // Migraciones del repositorio frente a las registradas en Supabase (migración 0027).
+  const migRes = await supabase.from("schema_migrations").select("version");
+  const files = migrationFiles();
+  const pending = migRes.error ? [] : pendingMigrations(files, (migRes.data ?? []).map((x: { version: string }) => x.version));
   const explainRes = await supabase.from("companies").select("explain_mode").eq("id", membership.company_id).maybeSingle();
   const explainMissing = !!explainRes.error;
   const explain = (explainRes.data as { explain_mode?: boolean } | null)?.explain_mode !== false;
@@ -119,6 +124,22 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         </div>
       </header>
       <Flash ok={okMsg} error={error} />
+      <section className="panel" aria-labelledby="version-t" id="version">
+        <header className="panel-head">
+          <h2 id="version-t">Versión y base de datos</h2>
+          <span className="panel-meta">v{APP_VERSION}{APP_COMMIT && ` · ${APP_COMMIT}`}</span>
+        </header>
+        {migRes.error ? (
+          <p className="panel-note">Para saber qué migraciones faltan, ejecuta en Supabase la migración <b>0027_registro_migraciones.sql</b>.</p>
+        ) : pending.length === 0 ? (
+          <p className="panel-note">La base de datos está al día: las {files.length} migraciones de esta versión están aplicadas.</p>
+        ) : (
+          <div className="panel-body">
+            <p className="alert">Faltan {pending.length === 1 ? "1 migración" : `${pending.length} migraciones`} en Supabase. Ejecútalas en orden en el editor SQL; cada una se registra sola al terminar.</p>
+            <ul>{pending.map((m) => <li key={m.version}><code>{m.version}_{m.name}.sql</code></li>)}</ul>
+          </div>
+        )}
+      </section>
       <form action={saveExplain} className="settings">
         <section className="panel" aria-labelledby="ayudas-t" id="ayudas">
           <header className="panel-head">

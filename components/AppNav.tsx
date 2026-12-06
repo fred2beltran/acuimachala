@@ -9,6 +9,7 @@ import {
   IconAdmin, IconCosts, IconFeed, IconHarvest, IconHistory, IconHome, IconMore, IconPlus, IconPonds, IconSample, IconSeed, IconSettings, IconTeam, IconWarehouse, IconWater,
 } from "./icons";
 import { ThemeToggle } from "./ThemeToggle";
+import { versionLabel } from "@/lib/version";
 
 type Props = {
   appName: string;
@@ -122,6 +123,7 @@ export function AppNav({ company, isAdmin, isOwner, signOut, pendingByAction }: 
           ))}
         </nav>
         <div className="side-foot"><ThemeToggle />{signOut}</div>
+        <p className="muted small" title="Versión de la app">{versionLabel()}</p>
       </aside>
 
       <header className="top">
@@ -139,7 +141,7 @@ export function AppNav({ company, isAdmin, isOwner, signOut, pendingByAction }: 
       {sheet === "mas" && (
         <div className="sheet" id="menu-mas" role="dialog" aria-label="Más opciones">
           {moreItems.map((it) => link(it, "sheet-link"))}
-          <div className="sheet-footer">{signOut}</div>
+          <div className="sheet-footer">{signOut}<p className="muted small">Versión {versionLabel()}</p></div>
         </div>
       )}
 
