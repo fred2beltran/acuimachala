@@ -26,7 +26,7 @@ export const metadata: Metadata = { title: "Ciclo" };
 const TABS = [
   { id: "resumen", label: "Resumen" },
   // Solo administración y con el ciclo abierto: el registro diario va en Registrar (funciona sin señal).
-  { id: "registrar", label: "Cosecha y cierre" },
+  { id: "registrar", label: "Cosechar" },
   { id: "graficos", label: "Gráficos" },
   { id: "historial", label: "Historial" },
 ] as const;

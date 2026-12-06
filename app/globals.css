@@ -1057,3 +1057,15 @@ button.ind-close:hover:not(:disabled) { background: var(--surface-2); color: var
 
 /* Modo explicativo apagado (Ajustes): se ocultan las ayudas. */
 .explica-off .ind-btn, .explica-off .ind-pop, .explica-off .cycle-steps, .explica-off .explica { display: none !important; }
+
+/* Celular (con barra inferior): menús que no se salen de la pantalla, botón Guardar siempre
+   a la vista en las cargas por piscina y pasos del ciclo compactos. */
+@media (max-width: 899px) {
+  .sheet { max-height: calc(100dvh - var(--bottom-nav-h) - 72px - env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; }
+  .panel:has(> .bulk-foot) { overflow: clip; }
+  .panel > .bulk-foot { position: sticky; bottom: calc(var(--bottom-nav-h) + env(safe-area-inset-bottom)); z-index: 5; background: var(--card); }
+  .cycle-steps ol { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-1); }
+  .cycle-steps li { flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: var(--space-2) 4px; }
+  .cycle-step-text span { display: none; }
+  .cycle-step-text b { font-size: var(--text-xs); line-height: 1.25; }
+}
