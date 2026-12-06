@@ -20,9 +20,13 @@ export async function middleware(request: NextRequest) {
       },
     },
   });
-  const { data } = await supabase.auth.getUser();
+  // getClaims valida el token con las claves públicas del proyecto (en caché) y renueva la sesión
+  // si venció, sin una llamada a Auth en cada petición como getUser. Si el proyecto aún usa la
+  // clave JWT antigua (simétrica), consulta a Auth igual que antes. Las páginas vuelven a
+  // validar al usuario con requireCompany.
+  const { data } = await supabase.auth.getClaims();
   const path = request.nextUrl.pathname;
-  if (!data.user) {
+  if (!data?.claims?.sub) {
     // Visitante sin sesión en la raíz: ve la página pública de presentación (misma dirección).
     if (path === "/") {
       const url = request.nextUrl.clone();

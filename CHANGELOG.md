@@ -7,6 +7,16 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.12.1 — sin publicar
+
+La app responde más rápido; no cambia la forma de usarla.
+
+- Inicio y el Excel de ciclos leen los ciclos abiertos en pocas consultas por lotes, no siete por piscina.
+- Una sola validación de usuario y empresa por página; el middleware valida el token sin ir a Auth.
+- Pantalla de carga al navegar.
+
+Migraciones: `0025_rendimiento` (índices y costo indirecto por lote). Ya está en la lista de Ajustes › Versión y base de datos como pendiente.
+
 ## 0.12.0 — sin publicar
 
 Cada cosecha genera su diario contable cuadrado.

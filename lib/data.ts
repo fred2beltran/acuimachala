@@ -1,6 +1,8 @@
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { supabaseServer } from "./supabase/server";
+import { fetchAll } from "./costos-data";
 import type { CycleData } from "./kpis";
 
 export type Membership = { company_id: string; role: "admin" | "campo"; companies: { name: string; plan: string; pond_limit: number; plan_expires_at: string | null; oxygen_min: number; ph_min: number; ph_max: number; temp_min: number; temp_max: number } };
@@ -11,7 +13,11 @@ export const COMPANY_COOKIE = "zora_empresa";
  * Usuario y empresa activa. Si pertenece a varias empresas (por ejemplo la suya y la demo),
  * la activa es la elegida en el menú (cookie); si no eligió, la primera. Sin empresa, lo manda a crearla.
  */
-export async function requireCompany() {
+export const requireCompany = cache(loadCompany);
+
+// El menú (layout) y la página la piden en la misma carga: con `cache` se consulta una sola vez
+// por petición (antes eran dos llamadas a Auth y dos lecturas de memberships por cada pantalla).
+async function loadCompany() {
   const supabase = await supabaseServer();
   const { data: auth } = await supabase.auth.getUser();
   if (!auth.user) redirect("/login");
@@ -44,7 +50,10 @@ export async function requireCompany() {
   return { supabase, user: auth.user, membership, memberships: all };
 }
 
-export async function loadCycleData(supabase: Awaited<ReturnType<typeof supabaseServer>>, cycleId: string, opts: { allWater?: boolean } = {}) {
+type Db = Awaited<ReturnType<typeof supabaseServer>>;
+type Rows = Record<string, any>[];
+
+export async function loadCycleData(supabase: Db, cycleId: string, opts: { allWater?: boolean } = {}) {
   const [cycle, feedings, samplings, harvests, expenses, water, indirect] = await Promise.all([
     supabase.from("cycles").select("*, ponds(name, hectares)").eq("id", cycleId).single(),
     supabase.from("feedings").select("*").eq("cycle_id", cycleId).order("date", { ascending: false }),
@@ -56,14 +65,118 @@ export async function loadCycleData(supabase: Awaited<ReturnType<typeof supabase
     supabase.rpc("cycle_indirect_cost", { p_cycle: cycleId }),
   ]);
   if (cycle.error || !cycle.data) return null;
-  const c = cycle.data;
+  return buildCycle(cycle.data, {
+    feedings: feedings.data ?? [],
+    samplings: samplings.data ?? [],
+    harvests: harvests.data ?? [],
+    expenses: expenses.data ?? [],
+    water: water.data ?? [],
+  }, indirect.error ? 0 : Number(indirect.data ?? 0));
+}
+
+export type LoadedCycle = NonNullable<ReturnType<typeof buildCycle>>;
+
+/** Días hacia atrás de agua que lee el Inicio en un solo pedido (luego completa las que falten). */
+const WATER_DAYS = 30;
+/** Lecturas de agua que usa el Inicio por piscina (última lectura y gráfico de oxígeno). */
+const WATER_RECENT = 30;
+/** Ciclos por consulta: mantiene la URL corta y cada página bajo el límite de 1000 filas. */
+const CHUNK = 25;
+
+/**
+ * Igual que loadCycleData pero para muchos ciclos a la vez: unas pocas consultas por tabla
+ * (en lotes de ciclos y páginas de 1000 filas) en vez de 7 consultas por ciclo.
+ * `water: "recent"` trae las lecturas de agua recientes (lo que usa el Inicio); `"none"`, ninguna.
+ */
+export async function loadCyclesData(supabase: Db, cycleIds: string[], opts: { water?: "recent" | "none" } = {}): Promise<Map<string, LoadedCycle>> {
+  const out = new Map<string, LoadedCycle>();
+  const ids = [...new Set(cycleIds)];
+  if (ids.length === 0) return out;
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += CHUNK) chunks.push(ids.slice(i, i + CHUNK));
+
+  const byCycle = (rows: Rows) => {
+    const m = new Map<string, Rows>();
+    for (const r of rows) {
+      const list = m.get(r.cycle_id);
+      if (list) list.push(r);
+      else m.set(r.cycle_id, [r]);
+    }
+    return m;
+  };
+  // Lee una tabla para todos los ciclos, por lotes en paralelo y paginando cada lote.
+  const readAll = async (table: string, dateCol: string, extra?: (q: any) => any) => {
+    const parts = await Promise.all(chunks.map((chunk) =>
+      fetchAll<Record<string, any>>((a, b) => {
+        let q: any = supabase.from(table).select("*").in("cycle_id", chunk);
+        if (extra) q = extra(q);
+        return q.order(dateCol, { ascending: false }).order("id").range(a, b);
+      }).catch(() => [] as Rows),
+    ));
+    return byCycle(parts.flat());
+  };
+
+  const since = new Date(Date.now() - WATER_DAYS * 86_400_000);
+  const [cycleParts, feedings, samplings, harvests, expenses, water, indirect] = await Promise.all([
+    Promise.all(chunks.map(async (chunk) => (await supabase.from("cycles").select("*, ponds(name, hectares)").in("id", chunk)).data ?? [])),
+    readAll("feedings", "date"),
+    readAll("samplings", "date"),
+    readAll("harvests", "date"),
+    readAll("expenses", "date"),
+    opts.water === "recent" ? readAll("water_readings", "taken_at", (q) => q.gte("taken_at", since.toISOString())) : Promise.resolve(new Map<string, Rows>()),
+    loadIndirectCosts(supabase, chunks),
+  ]);
+  const cycles = cycleParts.flat() as Record<string, any>[];
+
+  // Agua: si una piscina sembrada antes de la ventana tiene menos de WATER_RECENT lecturas en ella,
+  // se completa con sus últimas lecturas (como antes), para que el Inicio muestre lo mismo.
+  if (opts.water === "recent") {
+    const sinceDay = since.toISOString().slice(0, 10);
+    const missing = cycles.filter((c) => (water.get(c.id)?.length ?? 0) < WATER_RECENT && String(c.stocking_date) < sinceDay).map((c) => c.id as string);
+    await Promise.all(missing.map(async (id) => {
+      const { data } = await supabase.from("water_readings").select("*").eq("cycle_id", id).order("taken_at", { ascending: false }).limit(200);
+      if (data) water.set(id, data);
+    }));
+  }
+
+  for (const c of cycles) {
+    const built = buildCycle(c, {
+      feedings: feedings.get(c.id) ?? [],
+      samplings: samplings.get(c.id) ?? [],
+      harvests: harvests.get(c.id) ?? [],
+      expenses: expenses.get(c.id) ?? [],
+      water: water.get(c.id) ?? [],
+    }, indirect.get(c.id) ?? 0);
+    if (built) out.set(c.id, built);
+  }
+  return out;
+}
+
+/** Costos indirectos de varios ciclos: una consulta por lote (migración 0025) o, sin ella, una por ciclo. */
+async function loadIndirectCosts(supabase: Db, chunks: string[][]) {
+  const out = new Map<string, number>();
+  await Promise.all(chunks.map(async (chunk) => {
+    const batch = await supabase.rpc("cycles_indirect_cost", { p_cycles: chunk });
+    if (!batch.error) {
+      for (const r of (batch.data ?? []) as { cycle_id: string; total: number | string }[]) out.set(r.cycle_id, Number(r.total ?? 0));
+      return;
+    }
+    await Promise.all(chunk.map(async (id) => {
+      const one = await supabase.rpc("cycle_indirect_cost", { p_cycle: id });
+      out.set(id, one.error ? 0 : Number(one.data ?? 0));
+    }));
+  }));
+  return out;
+}
+
+function buildCycle(c: any, rows: { feedings: Rows; samplings: Rows; harvests: Rows; expenses: Rows; water: Rows }, indirectCost: number) {
   // Todo lo leído (con los anulados, para el historial y el Excel) y lo vigente (para indicadores y gráficos).
   const all = {
-    feedings: (feedings.data ?? []).map(num),
-    samplings: (samplings.data ?? []).map(num),
-    harvests: (harvests.data ?? []).map(num),
-    expenses: (expenses.data ?? []).map(num),
-    water: (water.data ?? []).map(num),
+    feedings: rows.feedings.map(num),
+    samplings: rows.samplings.map(num),
+    harvests: rows.harvests.map(num),
+    expenses: rows.expenses.map(num),
+    water: rows.water.map(num),
   };
   // Los registros anulados (migración 0011) no cuentan en los indicadores.
   const act = {
@@ -75,12 +188,12 @@ export async function loadCycleData(supabase: Awaited<ReturnType<typeof supabase
   };
   const data: CycleData = {
     cycle: c,
-    hectares: Number(c.ponds.hectares),
+    hectares: Number(c.ponds?.hectares),
     feedings: act.feedings,
     samplings: act.samplings,
     harvests: act.harvests,
     expenses: act.expenses,
-    indirectCost: indirect.error ? 0 : Number(indirect.data ?? 0),
+    indirectCost,
   };
   return { raw: { cycle: c, ...act, all }, data };
 }
