@@ -172,7 +172,7 @@ export async function restoreRecord(kind: Kind, cycleId: string, f: FormData) {
   redirect(`${path}?tab=historial&ok=${encodeURIComponent(`Registro ${docLabel(kind, data.doc_number)} reactivado`)}`);
 }
 
-/** Corrige los datos de la siembra. El costo de larva del libro (etapa 20) se actualiza solo. */
+/** Corrige los datos de la siembra (fecha, larvas, peso, laboratorio). El costo de larva sale del ERP y no se cambia aquí. */
 export async function updateStocking(cycleId: string, f: FormData) {
   const { supabase } = await requireCompany();
   const { error } = await supabase
@@ -181,7 +181,6 @@ export async function updateStocking(cycleId: string, f: FormData) {
       stocking_date: str(f, "stocking_date"),
       larvae_stocked: n(f, "larvae_stocked"),
       stocking_weight_g: n(f, "stocking_weight_g") ?? 0,
-      larvae_cost: n(f, "larvae_cost") ?? 0,
       hatchery: str(f, "hatchery"),
     })
     .eq("id", cycleId);

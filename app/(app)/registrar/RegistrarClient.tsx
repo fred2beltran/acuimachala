@@ -6,7 +6,7 @@ import { fmtDate, fmtDateTime } from "@/lib/format";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { buildRow, KIND_LABEL, load, QUEUE_KEY, save, syncQueue, type Pending } from "@/lib/offline-queue";
 import { isMissingColumn, withoutDetail } from "@/lib/registro";
-import { ACCIONES, accionHref, feedRef, parseAccion, type Accion } from "@/lib/acciones";
+import { ACCIONES, accionHref, FEED_HREF, feedRef, parseAccion, type Accion } from "@/lib/acciones";
 import { BulkEntry, ctxOf } from "./BulkEntry";
 import type { ActionCycle, FarmOption } from "@/lib/acciones-data";
 import { confirmRecord, formValues, RecordFields } from "@/components/RecordFields";
@@ -162,7 +162,7 @@ export default function RegistrarClient({ companyId, cycles: serverCycles, farms
 
   const actionNav = (
     <nav className="page-tabs action-tabs" aria-label="Qué registrar">
-      {(Object.keys(ACCIONES) as Accion[]).filter((a) => isAdmin || !ACCIONES[a].adminOnly).map((a) => (
+      {(Object.keys(ACCIONES) as Accion[]).filter((a) => a !== "alimento" && (isAdmin || !ACCIONES[a].adminOnly)).map((a) => (
         <Link key={a} href={accionHref(a)} prefetch={false} aria-current={a === accion ? "page" : undefined}>{ACCIONES[a].label}</Link>
       ))}
     </nav>
@@ -177,10 +177,9 @@ export default function RegistrarClient({ companyId, cycles: serverCycles, farms
           <p className="page-sub">
             {accion === "alimento" && cycles.length > 0 && <>Hoy: {cycles.filter(fedToday).length} de {cycles.length} piscinas con alimento · </>}
             {online ? "Con señal: se envía al guardar." : "Sin señal: queda en el teléfono y se envía al volver la conexión."}
-            {accion === "alimento" && <> · Si el alimento sale de bodega, usa el <Link href="/bodega/descargo/nuevo">descargo de bodega</Link>: descuenta el stock y crea estos registros.</>}
           </p>
         </div>
-        {meta.bulk && (
+        {meta.bulk && accion !== "alimento" && (
           <div className="seg-switch" role="group" aria-label="Cuántas piscinas">
             <button type="button" aria-pressed={mode === "una"} onClick={() => setMode("una")}>Una piscina</button>
             <button type="button" aria-pressed={mode === "varias"} onClick={() => setMode("varias")}>Varias piscinas</button>
@@ -191,7 +190,13 @@ export default function RegistrarClient({ companyId, cycles: serverCycles, farms
       {listDate && <p className="page-sub">Lista de piscinas guardada el {fmtDateTime(listDate)}</p>}
       {msg && <p className={`flash ${msg.error ? "flash-error" : "flash-ok"}`} role="status">{msg.text}</p>}
 
-      {meta.adminOnly && !isAdmin ? (
+      {accion === "alimento" ? (
+        <div className="panel empty">
+          <h2>El alimento se registra con un descargo de bodega</h2>
+          <p>Así sale de la bodega del ERP con su stock, su costo y su diario contable. Elige los productos y las piscinas en el descargo.</p>
+          <Link className="btn" href={FEED_HREF}>Nuevo descargo de bodega</Link>
+        </div>
+      ) : meta.adminOnly && !isAdmin ? (
         <div className="panel empty"><h2>Solo para administradores</h2><p>Las cosechas las registra la administración. Pide a un administrador que la registre.</p></div>
       ) : cycles.length === 0 ? (
         <div className="panel empty"><h2>No hay piscinas en cultivo</h2><p>Registra una siembra en <Link href="/piscinas">Piscinas</Link> (con señal) para empezar a registrar.</p></div>

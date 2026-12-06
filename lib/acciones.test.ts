@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { addDays, bulkTotals, checkFeedLine, checkSamplingLine, checkWaterLine, samplingPreview, waterOutOfRange, dayIn, feedDropWarning, feedRef, parseAccion, pendingCounts, stageOf } from "./acciones";
+import { addDays, bulkTotals, checkFeedLine, checkSamplingLine, checkWaterLine, samplingPreview, waterOutOfRange, dayIn, feedDropWarning, feedRef, accionHref, parseAccion, pendingCounts, stageOf } from "./acciones";
 
 describe("parseAccion", () => {
-  it("acepta las acciones conocidas y por defecto es alimento", () => {
+  it("acepta las acciones conocidas y por defecto es agua (el alimento va por descargo)", () => {
     expect(parseAccion("agua")).toBe("agua");
     expect(parseAccion("muestreos")).toBe("muestreos");
-    expect(parseAccion("otra")).toBe("alimento");
-    expect(parseAccion(null)).toBe("alimento");
+    expect(parseAccion("otra")).toBe("agua");
+    expect(parseAccion(null)).toBe("agua");
+  });
+  it("el alimento lleva al descargo de bodega", () => {
+    expect(accionHref("alimento", "c1")).toBe("/bodega/descargo/nuevo");
+    expect(accionHref("agua", "c1")).toBe("/registrar?accion=agua&ciclo=c1");
   });
 });
 

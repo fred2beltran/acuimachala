@@ -7,6 +7,17 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.10.0 — sin publicar
+
+Todo lo que mueve dinero o inventario entra por el ERP y genera su diario cuadrado.
+
+- El alimento se registra solo con un descargo de bodega (productos, stock y costo del ERP). Registrar › Alimento lleva al descargo.
+- Ya no se registran costos a mano ni movimientos manuales del libro. Los anteriores quedan en «Costos manuales (histórico)»: se pueden anular, no editar.
+- El costo de la larva sale solo de la siembra con larva del ERP; «Corregir siembra» ya no lo cambia.
+- Agua y muestreos siguen registrándose a mano (son mediciones).
+
+Migraciones: `0028_sin_registros_manuales`.
+
 ## 0.9.0 — 2026-12-06
 
 Primera versión numerada, antes de entrar a producción.

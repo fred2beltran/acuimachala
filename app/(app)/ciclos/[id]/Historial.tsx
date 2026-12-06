@@ -3,9 +3,7 @@ import Link from "next/link";
 import { Drawer } from "@/components/Drawer";
 import { Flash } from "@/components/Flash";
 import { RecordForm } from "@/components/RecordFields";
-import { CostForm } from "@/components/CostForm";
 import type { CostOptions } from "@/lib/costos-registro";
-import { updateCost } from "../../costos/registros/actions";
 import { SubmitButton } from "@/components/SubmitButton";
 import { fmt } from "@/lib/data";
 import { fmtDate, fmtDateTime } from "@/lib/format";
@@ -116,7 +114,7 @@ export function Historial({
               <h2>{RECORD_LABEL[kind]}</h2><span className="count">{rows.length}</span>
               {limit != null && rows.length > limit && <span className="panel-meta">Últimos {limit}</span>}
             </header>
-            {kind === "expenses" && <p className="panel-note">Solo los costos de este ciclo. Los de todos los ciclos activos (indirectos) están en <Link href="/costos/registros">Costos › Registro de costos</Link> y llegan a este ciclo con el prorrateo.</p>}
+            {kind === "expenses" && <p className="panel-note">Solo los costos de este ciclo. Son registros manuales antiguos: los costos nuevos llegan desde el ERP.</p>}
             {rows.length === 0 ? <p className="panel-note">Sin registros todavía.</p> : (
               <div className="table-wrap">
                 <table className="data records">
@@ -173,19 +171,8 @@ export function Historial({
             </>
           ) : canEdit(editKind, rec) ? (
             <>
-              {editKind === "expenses" && costOptions && companyId ? (
-                <CostForm
-                  key={rec.id}
-                  action={updateCost}
-                  companyId={companyId}
-                  options={costOptions}
-                  initial={rec}
-                  ctx={ctx}
-                  back={`${base}`}
-                  retry={`${base}&editar=expenses.${rec.id}`}
-                  cancelHref={base}
-                  submitLabel="Guardar cambios"
-                />
+              {editKind === "expenses" || editKind === "feedings" ? (
+                <p className="muted small-note">{editKind === "feedings" ? "El alimento viene del descargo de bodega: se corrige anulando el descargo. Si es un registro manual antiguo, solo se puede anular." : "Costo registrado a mano (histórico): ya no se edita, solo se puede anular."}</p>
               ) : (
               <RecordForm
                 key={rec.id}

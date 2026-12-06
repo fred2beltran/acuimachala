@@ -72,7 +72,7 @@ export function AppNav({ company, isAdmin, isOwner, signOut, pendingByAction }: 
     ] },
     ...(isAdmin || isOwner ? [{ label: "Administración", items: [
       ...(isAdmin ? [
-        { key: "costos", href: "/costos/registros", label: "Costos y contabilidad", icon: <IconCosts /> },
+        { key: "costos", href: "/costos", label: "Costos y contabilidad", icon: <IconCosts /> },
         { key: "equipo", href: "/equipo", label: "Equipo", icon: <IconTeam /> },
         { key: "ajustes", href: "/ajustes", label: "Ajustes", icon: <IconSettings /> },
       ] : []),
@@ -83,7 +83,9 @@ export function AppNav({ company, isAdmin, isOwner, signOut, pendingByAction }: 
   const accion = path === "/registrar" ? parseAccion(search.get("accion")) : null;
   const active = (key: string): boolean => {
     switch (key) {
-      case "alimento": case "muestreos": case "agua": case "cosechas": return accion === key;
+      case "alimento": return path.startsWith("/bodega/descargo");
+      case "bodega": return path.startsWith("/bodega") && !path.startsWith("/bodega/descargo");
+      case "muestreos": case "agua": case "cosechas": return accion === key;
       case "siembras": return path === "/piscinas/siembra";
       // Costos, cuentas contables y diarios son una sola sección.
       case "costos": return path.startsWith("/costos") || path.startsWith("/cuentas-contables") || path.startsWith("/diarios");
