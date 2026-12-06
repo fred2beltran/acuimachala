@@ -2,6 +2,7 @@
 // Siembra simplificada, con el estilo del descargo de bodega: cabecera, larva del ERP y totales como factura.
 // Teclado: Ctrl+Enter graba.
 import Link from "next/link";
+import { CycleSteps } from "@/components/CycleSteps";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { num, type StockItem } from "@/lib/bodega";
@@ -131,9 +132,10 @@ export function SiembraForm(p: Props) {
         <div>
           <p className="crumbs"><Link href="/piscinas">Piscinas</Link> › Siembra</p>
           <h1>Nueva siembra</h1>
-          <p className="page-sub">Larvas de la bodega del ERP (línea {LARVA_LINE}). Al grabar se abre la corrida de la piscina y el costo va a su etapa Siembra.</p>
+          <p className="page-sub">Elige la piscina, la larva de la bodega y cuántas se sembraron. Al grabar empieza el ciclo de la piscina y ya se puede registrar alimento y agua. El costo de la larva se carga solo.</p>
         </div>
       </div>
+      <CycleSteps current={2} label="Pasos del ciclo: estás en la siembra" />
 
       {msg && <div className={`flash ${msg.error ? "flash-error" : "flash-ok"}`} role={msg.error ? "alert" : "status"}>{msg.text}</div>}
 

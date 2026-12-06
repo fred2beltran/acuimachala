@@ -5,8 +5,8 @@ import { useEffect, useMemo, useState } from "react";
 import type { Pending, Kind } from "@/lib/offline-queue";
 import { FIELDS, type RecordContext } from "@/lib/registro";
 import {
-  addDays, bulkTotals, checkFeedLine, checkSamplingLine, checkWaterLine, feedRef, samplingPreview, STAGE_LABEL, waterOutOfRange,
-  type Accion, type BulkCheck, type Stage,
+  addDays, bulkTotals, checkFeedLine, checkSamplingLine, checkWaterLine, feedRef, samplingPreview, waterOutOfRange,
+  type Accion, type BulkCheck,
 } from "@/lib/acciones";
 import type { ActionCycle } from "@/lib/acciones-data";
 import { fmtDate, fmtDateTime } from "@/lib/format";
@@ -131,8 +131,8 @@ function initialCommon(accion: BulkAccion, today: string): Common {
   return { date: today };
 }
 
-export function BulkEntry({ accion, cycles, today, stageFor, ranges, companyId, enqueue, setMsg, online }: {
-  accion: BulkAccion; cycles: ActionCycle[]; today: string; stageFor: (c: ActionCycle) => Stage; ranges?: WaterRanges; companyId: string;
+export function BulkEntry({ accion, cycles, today, ranges, companyId, enqueue, setMsg, online }: {
+  accion: BulkAccion; cycles: ActionCycle[]; today: string; ranges?: WaterRanges; companyId: string;
   enqueue: (items: Pending[]) => boolean; setMsg: (m: Msg) => void; online: boolean;
 }) {
   const cfg = CONFIG[accion];
@@ -213,14 +213,14 @@ export function BulkEntry({ accion, cycles, today, stageFor, ranges, companyId, 
       </div>
       <div className="panel-head">
         <h2>{cfg.title}</h2><span className="count">{cycles.length}</span>
-        <span className="panel-meta">La corrida y la etapa son las de cada piscina. Las filas vacías no se guardan.</span>
+        <span className="panel-meta">Se guarda en el ciclo abierto de cada piscina. Las filas vacías no se guardan.</span>
         {accion === "alimento" && <button type="button" className="secondary small" onClick={copyYesterday}>Copiar de ayer</button>}
       </div>
       <div className="bulk-scroll">
         <table className="data bulk-table">
           <thead>
             <tr>
-              <th>Piscina</th><th>Etapa</th>
+              <th>Piscina</th>
               {cfg.info.map((i) => <th key={i.label} className="num">{i.label}</th>)}
               {cfg.inputs.map((i) => <th key={i.name} className="num">{i.label}</th>)}
               {cfg.calc.map((i) => <th key={i.label} className="num">{i.label}</th>)}
@@ -234,7 +234,6 @@ export function BulkEntry({ accion, cycles, today, stageFor, ranges, companyId, 
               return (
                 <tr key={c.id} className={check.status === "error" ? "is-bad" : check.status === "aviso" ? "is-warn" : ""}>
                   <th scope="row">{c.pond}{day && cfg.hasRecordOn(c, day) && <span className="row-note">ya tiene ese día</span>}</th>
-                  <td data-l="Etapa"><span className="stage-chip">{STAGE_LABEL[stageFor(c)]}</span></td>
                   {cfg.info.map((i) => <td key={i.label} className="num" data-l={i.label}>{i.v(c, today)}</td>)}
                   {cfg.inputs.map((i) => (
                     <td key={i.name} className={`num${bad?.has(i.name) ? " cell-bad" : ""}`} data-l={i.label}>

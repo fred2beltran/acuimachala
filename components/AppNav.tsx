@@ -6,7 +6,7 @@ import { accionHref, parseAccion, type Accion } from "@/lib/acciones";
 import { load, QUEUE_EVENT, QUEUE_KEY } from "@/lib/offline-queue";
 import { BrandLogo } from "./BrandLogo";
 import {
-  IconAdmin, IconCosts, IconFeed, IconHarvest, IconHistory, IconHome, IconJournal, IconLedger, IconMoney, IconMore, IconPlus, IconPonds, IconSample, IconSeed, IconSettings, IconTeam, IconWarehouse, IconWater,
+  IconAdmin, IconCosts, IconFeed, IconHarvest, IconHistory, IconHome, IconMore, IconPlus, IconPonds, IconSample, IconSeed, IconSettings, IconTeam, IconWarehouse, IconWater,
 } from "./icons";
 import { ThemeToggle } from "./ThemeToggle";
 
@@ -26,8 +26,8 @@ type Item = { key: string; href: string; label: string; icon: React.ReactNode; c
 type Group = { label: string; items: Item[] };
 
 /**
- * Menú por acción. En computadora: barra lateral con Registrar, Seguimiento y Administración.
- * En el celular: barra fija abajo con Tablero, Registrar (abre las acciones), Piscinas y Más.
+ * Menú en tres bloques. En computadora: barra lateral con Hoy, Piscinas y Administración.
+ * En el celular: barra fija abajo con Inicio, Registrar (abre lo del día), Piscinas y Más.
  */
 export function AppNav({ company, isAdmin, isOwner, signOut, pendingByAction }: Props) {
   const path = usePathname();
@@ -46,33 +46,36 @@ export function AppNav({ company, isAdmin, isOwner, signOut, pendingByAction }: 
   useEffect(() => setSheet(null), [path, search]);
 
   const pend = (a: Accion) => pendingByAction?.[a] || undefined;
+  // Lo del día a día, en el orden en que se hace en el campo. Es lo mismo que abre «Registrar» en el celular.
   const registrar: Item[] = [
     { key: "alimento", href: accionHref("alimento"), label: "Alimento", icon: <IconFeed />, count: pend("alimento"), prefetch: false },
-    { key: "muestreos", href: accionHref("muestreos"), label: "Muestreos", icon: <IconSample />, count: pend("muestreos"), prefetch: false },
     { key: "agua", href: accionHref("agua"), label: "Agua", icon: <IconWater />, count: pend("agua"), prefetch: false },
-    { key: "bodega", href: "/bodega", label: "Descargo de bodega", icon: <IconWarehouse /> },
+    { key: "muestreos", href: accionHref("muestreos"), label: "Muestreos", icon: <IconSample />, count: pend("muestreos"), prefetch: false },
+    { key: "bodega", href: "/bodega", label: "Bodega", icon: <IconWarehouse /> },
     ...(isAdmin ? [
-      { key: "cosechas", href: accionHref("cosechas"), label: "Cosechas", icon: <IconHarvest />, prefetch: false },
-      { key: "siembras", href: "/piscinas/siembra", label: "Siembras", icon: <IconSeed /> },
-      { key: "costos-reg", href: "/costos/registros", label: "Costos", icon: <IconMoney /> },
+      { key: "siembras", href: "/piscinas/siembra", label: "Sembrar", icon: <IconSeed /> },
+      { key: "cosechas", href: accionHref("cosechas"), label: "Cosechar", icon: <IconHarvest />, prefetch: false },
     ] : []),
   ];
+  // Tres bloques: lo de hoy, las piscinas y su ciclo, y la administración (costos y contabilidad
+  // van solos, detrás, con lo que se registra).
   const groups: Group[] = [
-    { label: "Registrar", items: registrar },
-    { label: "Seguimiento", items: [
-      { key: "inicio", href: "/", label: "Tablero", icon: <IconHome /> },
+    { label: "Hoy", items: [
+      { key: "inicio", href: "/", label: "Inicio", icon: <IconHome /> },
+      ...registrar.filter((it) => it.key !== "siembras" && it.key !== "cosechas"),
+    ] },
+    { label: "Piscinas", items: [
       { key: "piscinas", href: "/piscinas", label: "Piscinas", icon: <IconPonds /> },
+      ...registrar.filter((it) => it.key === "siembras" || it.key === "cosechas"),
       { key: "historial", href: "/historial", label: "Historial", icon: <IconHistory /> },
     ] },
     ...(isAdmin || isOwner ? [{ label: "Administración", items: [
       ...(isAdmin ? [
-        { key: "centros", href: "/costos", label: "Centros de costo", icon: <IconCosts /> },
-        { key: "cuentas", href: "/cuentas-contables", label: "Cuentas contables", icon: <IconLedger /> },
-        { key: "diarios", href: "/diarios", label: "Diarios contables", icon: <IconJournal /> },
+        { key: "costos", href: "/costos/registros", label: "Costos y contabilidad", icon: <IconCosts /> },
         { key: "equipo", href: "/equipo", label: "Equipo", icon: <IconTeam /> },
         { key: "ajustes", href: "/ajustes", label: "Ajustes", icon: <IconSettings /> },
       ] : []),
-      ...(isOwner ? [{ key: "admin", href: "/admin", label: "Administración", icon: <IconAdmin /> }] : []),
+      ...(isOwner ? [{ key: "admin", href: "/admin", label: "Plataforma", icon: <IconAdmin /> }] : []),
     ] }] : []),
   ];
 
@@ -81,8 +84,8 @@ export function AppNav({ company, isAdmin, isOwner, signOut, pendingByAction }: 
     switch (key) {
       case "alimento": case "muestreos": case "agua": case "cosechas": return accion === key;
       case "siembras": return path === "/piscinas/siembra";
-      case "costos-reg": return path.startsWith("/costos/registros");
-      case "centros": return path.startsWith("/costos") && !path.startsWith("/costos/registros");
+      // Costos, cuentas contables y diarios son una sola sección.
+      case "costos": return path.startsWith("/costos") || path.startsWith("/cuentas-contables") || path.startsWith("/diarios");
       case "inicio": return path === "/";
       case "piscinas": return (path.startsWith("/piscinas") && path !== "/piscinas/siembra") || path.startsWith("/ciclos");
       default: return path.startsWith(`/${key}`);
@@ -108,7 +111,7 @@ export function AppNav({ company, isAdmin, isOwner, signOut, pendingByAction }: 
   return (
     <>
       <aside className="sidebar" aria-label="Menú">
-        <Link href="/" className="brand" title="Ir al tablero"><BrandLogo size="md" /></Link>
+        <Link href="/" className="brand" title="Ir al inicio"><BrandLogo size="md" /></Link>
         <div className="side-company">{company}</div>
         <nav className="side-nav" aria-label="Menú principal">
           {groups.map((g) => (
@@ -122,7 +125,7 @@ export function AppNav({ company, isAdmin, isOwner, signOut, pendingByAction }: 
       </aside>
 
       <header className="top">
-        <Link href="/" className="brand" title="Ir al tablero"><BrandLogo size="sm" slogan={false} /></Link>
+        <Link href="/" className="brand" title="Ir al inicio"><BrandLogo size="sm" slogan={false} /></Link>
         <div className="company">{company}</div>
         <ThemeToggle />
       </header>
@@ -141,7 +144,7 @@ export function AppNav({ company, isAdmin, isOwner, signOut, pendingByAction }: 
       )}
 
       <nav className="nav-bottom" aria-label="Menú principal">
-        <Link href="/" className="tab" aria-current={active("inicio") ? "page" : undefined}><span className="nav-icon"><IconHome /></span><span>Tablero</span></Link>
+        <Link href="/" className="tab" aria-current={active("inicio") ? "page" : undefined}><span className="nav-icon"><IconHome /></span><span>Inicio</span></Link>
         <button type="button" className="tab" aria-expanded={sheet === "registrar"} aria-controls="menu-registrar" aria-current={registrarOn ? "page" : undefined}
           onClick={() => setSheet((s) => (s === "registrar" ? null : "registrar"))}>
           <span className="nav-icon"><IconPlus />{unsent > 0 && <span className="badge" aria-label={`${unsent} pendientes de enviar`}>{unsent}</span>}</span>

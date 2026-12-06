@@ -17,7 +17,7 @@ const pondState = (status: string, hasOpenCycle: boolean) => (hasOpenCycle ? "ac
 const FILTERS = [
   { id: "todas", label: "Todas" },
   { id: "cultivo", label: "En cultivo" },
-  { id: "libres", label: "Sin ciclo" },
+  { id: "libres", label: "Para sembrar" },
 ] as const;
 type Filter = (typeof FILTERS)[number]["id"];
 
@@ -152,7 +152,7 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
               <thead>
                 <tr>
                   <th scope="col">Piscina</th>
-                  <th scope="col">Ciclo</th>
+                  <th scope="col">Paso</th>
                   <th scope="col" className="num">Días</th>
                   <th scope="col" className="hide-sm">Sembrada</th>
                   <th scope="col" className="hide-sm">Estanque</th>
@@ -180,7 +180,7 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
                       <td>
                         {r.open
                           ? <span className="status verde">En cultivo</span>
-                          : <span className="status neutral">Sin ciclo</span>}
+                          : <span className="status neutral">Para sembrar</span>}
                       </td>
                       <td className="num">{r.days ?? "—"}</td>
                       <td className="hide-sm">{r.open ? fmtDate(r.open.stocking_date) : r.last ? <span className="muted">Último cierre {fmtDate(r.last.closed_at)}</span> : <span className="muted">—</span>}</td>
@@ -205,7 +205,7 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
             </table>
           </div>
           <p className="panel-foot">
-            Toca una piscina para abrir su ciclo.
+            Toca una piscina para abrir su ficha. Cada piscina sigue los mismos pasos: preparar, sembrar, engorde (registro diario) y cosechar y cerrar.
           </p>
         </section>
       )}
@@ -223,7 +223,7 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
               </label>
             )}
             <label>Nombre<input name="name" required placeholder="P01" autoComplete="off" /></label>
-            <p className="muted small-note">El número al final del nombre es el de la piscina en el ERP: P01 en la camaronera 12 queda como 1.12.001. Para crear de una vez todas las piscinas del ERP, sube su Excel en Costos › Estructura del ERP.</p>
+            <p className="muted small-note">El número al final del nombre es el de la piscina en el ERP: P01 en la camaronera 12 queda como 1.12.001. Para crear de una vez todas las piscinas del ERP, sube su Excel en Administración › Costos y contabilidad › Centros y libro.</p>
             <label>Hectáreas<input name="hectares" type="number" inputMode="decimal" step="0.01" min="0.01" required /></label>
             <label>Estado del estanque
               <select name="status" defaultValue="preparacion">

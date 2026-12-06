@@ -5,6 +5,7 @@ import { Drawer } from "@/components/Drawer";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { requireCompany } from "@/lib/data";
+import { CostosTabs } from "../costos/CostosHead";
 import { MOVEMENTS, type Movement } from "@/lib/cuentas-contables";
 import { deleteAccount, importAccounts, saveAccount } from "./actions";
 
@@ -70,6 +71,7 @@ export default async function CuentasContablesPage({ searchParams }: { searchPar
           </div>
         )}
       </div>
+      <CostosTabs active="/cuentas-contables" />
       {!showDrawer && <Flash ok={sp.ok} error={sp.error} />}
 
       {missingTable ? (

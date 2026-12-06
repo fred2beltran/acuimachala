@@ -6,7 +6,7 @@ import { fmtDate, fmtDateTime } from "@/lib/format";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { buildRow, KIND_LABEL, load, QUEUE_KEY, save, syncQueue, type Pending } from "@/lib/offline-queue";
 import { isMissingColumn, withoutDetail } from "@/lib/registro";
-import { ACCIONES, accionHref, feedRef, parseAccion, stageOf, STAGE_LABEL, type Accion, type Stage } from "@/lib/acciones";
+import { ACCIONES, accionHref, feedRef, parseAccion, type Accion } from "@/lib/acciones";
 import { BulkEntry, ctxOf } from "./BulkEntry";
 import type { ActionCycle, FarmOption } from "@/lib/acciones-data";
 import { confirmRecord, formValues, RecordFields } from "@/components/RecordFields";
@@ -27,6 +27,13 @@ const uuid = () =>
   typeof crypto !== "undefined" && "randomUUID" in crypto
     ? crypto.randomUUID()
     : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (+c ^ (Math.random() * 16) >> (+c / 4)).toString(16));
+/** Qué se anota en cada acción, en palabras simples. */
+const QUE_SE_ANOTA: Record<Accion, string> = {
+  alimento: "Sacos o kilos de balanceado que se dieron hoy en cada piscina.",
+  agua: "Oxígeno, pH y temperatura medidos en la piscina.",
+  muestreos: "Una vez por semana: peso promedio del camarón (grameo) y, si se hizo, el conteo de población.",
+  cosechas: "Libras sacadas de la piscina. Después de la cosecha final, cierra el ciclo en la ficha de la piscina.",
+};
 const daysSince = (from: string, to: string) => Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000);
 
 
@@ -41,7 +48,6 @@ export default function RegistrarClient({ companyId, cycles: serverCycles, farms
   const [farms, setFarms] = useState(serverFarms);
   const [listDate, setListDate] = useState<string | null>(null);
   const [farmId, setFarmId] = useState("");
-  const [stage, setStage] = useState<"" | Stage>("");
   const [cycleId, setCycleId] = useState("");
   const [queue, setQueue] = useState<Pending[]>([]);
   const [msg, setMsg] = useState<{ text: string; error?: boolean } | null>(null);
@@ -126,8 +132,7 @@ export default function RegistrarClient({ companyId, cycles: serverCycles, farms
   const kind = meta.kind;
   const bulk = meta.bulk && mode === "varias";
   const today = day || localDate();
-  const stageFor = (c: ActionCycle) => stageOf(c.stocking_date, today, c.has_harvest);
-  const visible = cycles.filter((c) => (!farmId || c.farm_id === farmId) && (!stage || stageFor(c) === stage));
+  const visible = cycles.filter((c) => !farmId || c.farm_id === farmId);
   const farmLabel = (id: string | null) => farms.find((f) => f.id === id)?.label;
   const selected = visible.find((c) => c.id === cycleId);
   const queuedToday = new Set(queue.filter((p) => p.kind === "feedings" && p.row.date === today).map((p) => p.cycle_id));
@@ -168,6 +173,7 @@ export default function RegistrarClient({ companyId, cycles: serverCycles, farms
       <div className="page-head">
         <div>
           <h1>{meta.label}</h1>
+          <p className="page-sub"><b>{QUE_SE_ANOTA[accion]}</b></p>
           <p className="page-sub">
             {accion === "alimento" && cycles.length > 0 && <>Hoy: {cycles.filter(fedToday).length} de {cycles.length} piscinas con alimento · </>}
             {online ? "Con señal: se envía al guardar." : "Sin señal: queda en el teléfono y se envía al volver la conexión."}
@@ -200,12 +206,6 @@ export default function RegistrarClient({ companyId, cycles: serverCycles, farms
                 </select>
               </label>
             )}
-            <label>Etapa de la corrida
-              <select value={stage} onChange={(e) => setStage(e.target.value as "" | Stage)}>
-                <option value="">Todas</option>
-                {(Object.keys(STAGE_LABEL) as Stage[]).map((s) => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}
-              </select>
-            </label>
             {!bulk && (
               <label className="filter-wide">Piscina
                 <select value={selected ? cycleId : ""} onChange={(e) => setCycleId(e.target.value)}>
@@ -224,7 +224,7 @@ export default function RegistrarClient({ companyId, cycles: serverCycles, farms
           </div>
 
           {bulk ? (
-            <BulkEntry accion={accion as Exclude<Accion, "cosechas">} cycles={visible} today={today} stageFor={stageFor} ranges={ranges} companyId={companyId} enqueue={enqueue} setMsg={setMsg} online={online} />
+            <BulkEntry accion={accion as Exclude<Accion, "cosechas">} cycles={visible} today={today} ranges={ranges} companyId={companyId} enqueue={enqueue} setMsg={setMsg} online={online} />
           ) : (
             <section className="panel">
               {selected ? (
@@ -233,7 +233,6 @@ export default function RegistrarClient({ companyId, cycles: serverCycles, farms
                     {farmLabel(selected.farm_id) && <span>Camaronera <b>{farmLabel(selected.farm_id)}</b></span>}
                     <span>Piscina <b>{selected.pond}</b></span>
                     <span>Sembrada <b>{fmtDate(selected.stocking_date)}</b> · {Math.max(0, daysSince(selected.stocking_date, today))} días</span>
-                    <span className="stage-chip">Etapa {STAGE_LABEL[stageFor(selected)]}</span>
                   </div>
                   {kind === "feedings" && <FeedRefLine cycle={selected} today={today} />}
                   <form key={`${formKey}-${kind}-${selected.id}`} onSubmit={onSubmitOne} className="inline record-form panel-body" noValidate>
