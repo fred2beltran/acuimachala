@@ -57,7 +57,9 @@ export default async function HistorialPage({ searchParams }: { searchParams: Pr
   let ponds = (pondsRes.data ?? []) as { id: string; name: string; farm_id?: string | null }[];
   if (pondsRes.error) ponds = (((await db.from("ponds").select("id, name").eq("company_id", cid)).data) ?? []) as typeof ponds;
   ponds.sort((a, b) => a.name.localeCompare(b.name, "es", { numeric: true }));
-  const pondName = new Map(ponds.map((p) => [p.id, p.name]));
+  // «P01 · Camaronera»: P01 se repite entre camaroneras.
+  const farmOf = new Map(farms.map((f) => [f.id, f.name]));
+  const pondName = new Map(ponds.map((p) => [p.id, farms.length > 1 && p.farm_id && farmOf.get(p.farm_id) ? `${p.name} · ${farmOf.get(p.farm_id)}` : p.name]));
   const cycles = (cyclesRes.data ?? []) as { id: string; pond_id: string }[];
   const pondOfCycle = new Map(cycles.map((c) => [c.id, c.pond_id]));
 

@@ -10,14 +10,21 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import {
   available, checkIssue, CONSUMPTION_TYPES, findDuplicate, ISSUE_QUEUE_EVENT, issueLabel, issueQueueKey, KIND_LABEL, lineFromItem, lineKg, lineSubtotal,
-  matchItems, mergeLines, num, scanLookup, STATUS_LABEL, STATUS_TONE, stockCacheKey,
+  linesForPonds, matchItems, mergeLines, num, repeatLines, scanLookup, STATUS_LABEL, STATUS_TONE, stockCacheKey,
   type IssueHeader, type IssueLine, type IssueStatus, type QueuedIssue, type StockItem,
 } from "@/lib/bodega";
 import { fmtDateTime } from "@/lib/format";
 import { confirmIssueAction, saveIssueAction, stockAction } from "./actions";
+import { VariasPiscinas, type MultiPick } from "./VariasPiscinas";
 
 /** Corrida activa de una piscina (1.12.001.2601 …) y sus etapas, que son los centros de costo (1.12.001.2601.30 Engorde…). */
-export type CycleOption = { id: string; pond: string; farm_id: string | null; label: string; corrida?: string | null; stages?: { code: string; label: string }[] };
+export type CycleOption = {
+  id: string; pond: string; farm_id: string | null; label: string; corrida?: string | null; stages?: { code: string; label: string }[];
+  /** Nombre de la camaronera (P01 se repite entre camaroneras) y hectáreas de la piscina. */
+  farm?: string | null; hectares?: number | null;
+};
+/** Último descargo grabado de una camaronera, para «Repetir el último descargo». */
+export type LastIssue = { farm_id: string | null; doc_number: number; date: string; lines: IssueLine[] };
 export type Option = { id: string; label: string };
 
 type Props = {
@@ -35,6 +42,7 @@ type Props = {
   closedPeriods: string[];
   initialStock: { items: StockItem[]; at: string } | { error: string } | null;
   limitUsd: number | null;
+  lastIssues?: LastIssue[];
 };
 
 type SaveState = "limpio" | "cambios" | "guardando" | "guardado" | "error";
@@ -77,6 +85,9 @@ export function DescargoForm(p: Props) {
   /** El stock viene de lo guardado en el teléfono (sin señal). */
   const [stockCached, setStockCached] = useState(false);
   const [scan, setScan] = useState("");
+  /** Agregar el producto a una piscina o a varias en un paso. */
+  const [target, setTarget] = useState<"una" | "varias">("una");
+  const [multiItem, setMultiItem] = useState<StockItem | null>(null);
   const [hi, setHi] = useState(0);
   const [saveState, setSaveState] = useState<SaveState>("limpio");
   const [savedAt, setSavedAt] = useState<string | null>(null);
@@ -94,9 +105,10 @@ export function DescargoForm(p: Props) {
   // Elegida la camaronera, solo sus piscinas con corrida activa.
   const farmCycles = useMemo(() => (header.farm_id ? p.cycles.filter((c) => c.farm_id === header.farm_id) : p.cycles), [p.cycles, header.farm_id]);
   const cycleFarm = useMemo(() => new Map(p.cycles.map((c) => [c.id, c.farm_id])), [p.cycles]);
+  const farmName = useMemo(() => new Map(p.farms.map((f) => [f.id, f.label])), [p.farms]);
   const check = useMemo(
-    () => checkIssue(header, lines, itemMap, { today: p.today, isAdmin: p.isAdmin, limitUsd: p.limitUsd, closedPeriods: p.closedPeriods, openCycles, cycleFarm }),
-    [header, lines, itemMap, p.today, p.isAdmin, p.limitUsd, p.closedPeriods, openCycles, cycleFarm],
+    () => checkIssue(header, lines, itemMap, { today: p.today, isAdmin: p.isAdmin, limitUsd: p.limitUsd, closedPeriods: p.closedPeriods, openCycles, cycleFarm, farmName }),
+    [header, lines, itemMap, p.today, p.isAdmin, p.limitUsd, p.closedPeriods, openCycles, cycleFarm, farmName],
   );
   const suggestions = useMemo(() => (items && scan.trim() ? matchItems(items, scan) : []), [items, scan]);
 
@@ -186,6 +198,11 @@ export function DescargoForm(p: Props) {
   };
 
   function addItem(it: StockItem) {
+    if (target === "varias") {
+      flushSync(() => { setMultiItem(it); setScan(""); setHi(0); });
+      document.getElementById("multi-title")?.scrollIntoView({ block: "nearest" });
+      return;
+    }
     const prev = lines[lines.length - 1];
     const lastCycle = prev?.cycle_id || load<{ cycle_id?: string }>(prefKey)?.cycle_id || "";
     const line = lineFromItem(it, uuid(), farmCycles.some((c) => c.id === lastCycle) ? lastCycle : "");
@@ -196,6 +213,28 @@ export function DescargoForm(p: Props) {
       setHi(0);
     });
     focusField(line.key, "cycle");
+  }
+
+  /** Una línea por piscina elegida en «Varias piscinas». */
+  function addMulti(picks: MultiPick, kgPerUnit: number | null) {
+    if (!multiItem) return;
+    const add = linesForPonds(multiItem, picks, kgPerUnit, uuid);
+    touch();
+    setLines((ls) => [...ls, ...add]);
+    setMultiItem(null);
+    setMsg({ text: `Se agregaron ${add.length} línea${add.length === 1 ? "" : "s"} de ${multiItem.name}. Revisa cada una antes de grabar.` });
+    scanRef.current?.focus();
+  }
+
+  // «Repetir el último descargo» de la camaronera elegida (o el último de todos).
+  const lastIssue = p.lastIssues?.length ? (header.farm_id ? p.lastIssues.find((x) => x.farm_id === header.farm_id) : p.lastIssues[0]) ?? null : null;
+  function repeatLast() {
+    if (!lastIssue || !items) return;
+    const r = repeatLines(lastIssue.lines, itemMap, openCycles, uuid);
+    if (!r.lines.length) return setMsg({ text: `Ninguna línea de ${issueLabel(lastIssue.doc_number)} se puede repetir: las corridas se cerraron o los productos no están en esta bodega.`, error: true });
+    touch();
+    setLines(r.lines);
+    setMsg({ text: `Se copiaron ${r.lines.length} línea${r.lines.length === 1 ? "" : "s"} de ${issueLabel(lastIssue.doc_number)} (${lastIssue.date.split("-").reverse().join("/")}) con el costo de hoy.${r.dropped ? ` ${r.dropped} no se copiaron (corrida cerrada o producto sin stock en esta bodega).` : ""} Ajusta lo que cambió.` });
   }
 
   function onScanKey(e: React.KeyboardEvent<HTMLInputElement>) {
@@ -220,13 +259,13 @@ export function DescargoForm(p: Props) {
   /** Opciones de piscina: con una camaronera, sus piscinas activas; con «Todas», todas, agrupadas por camaronera. */
   const pondOptions = (current: string) => {
     const list = farmCycles.some((c) => c.id === current) || !current ? farmCycles : [...farmCycles, ...p.cycles.filter((c) => c.id === current)];
-    if (header.farm_id) return list.map((c) => <option key={c.id} value={c.id}>{c.pond}</option>);
+    if (header.farm_id) return list.map((c) => <option key={c.id} value={c.id}>{c.label}</option>);
     const groups = new Map<string, CycleOption[]>();
     for (const c of list) {
       const g = p.farms.find((f) => f.id === c.farm_id)?.label ?? "Sin camaronera";
       groups.set(g, [...(groups.get(g) ?? []), c]);
     }
-    return [...groups].map(([g, cs]) => <optgroup key={g} label={g}>{cs.map((c) => <option key={c.id} value={c.id}>{c.pond}</option>)}</optgroup>);
+    return [...groups].map(([g, cs]) => <optgroup key={g} label={g}>{cs.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</optgroup>);
   };
 
   /** Teclas dentro de la grilla: Enter avanza; Supr en un campo vacío borra la línea. */
@@ -444,8 +483,23 @@ export function DescargoForm(p: Props) {
         </fieldset>
 
         {canEdit && (
+          <div className="multi-bar">
+            <div className="seg-switch" role="group" aria-label="Agregar el producto a">
+              <button type="button" aria-pressed={target === "una"} onClick={() => { setTarget("una"); setMultiItem(null); }}>Una piscina</button>
+              <button type="button" aria-pressed={target === "varias"} onClick={() => setTarget("varias")}>Varias piscinas</button>
+            </div>
+            {lines.length === 0 && lastIssue && (
+              <button type="button" className="secondary" disabled={!items} onClick={repeatLast}
+                title="Copia piscinas, productos y cantidades; el costo es el de hoy">
+                Repetir el último descargo ({issueLabel(lastIssue.doc_number)} · {lastIssue.date.split("-").reverse().join("/")} · {lastIssue.lines.length} línea{lastIssue.lines.length === 1 ? "" : "s"})
+              </button>
+            )}
+          </div>
+        )}
+
+        {canEdit && (
           <div className="scan-box">
-            <label className="scan-label" htmlFor="scan">Escanear o buscar producto <span className="help">código, código de barras o nombre · Enter agrega</span></label>
+            <label className="scan-label" htmlFor="scan">Escanear o buscar producto <span className="help">código, código de barras o nombre · Enter {target === "varias" ? "elige las piscinas" : "agrega"}</span></label>
             <div className="scan-row">
               <input
                 id="scan" ref={scanRef} value={scan} autoComplete="off" spellCheck={false} enterKeyHint="enter"
@@ -480,6 +534,11 @@ export function DescargoForm(p: Props) {
                 : null}
             </p>
           </div>
+        )}
+
+        {canEdit && multiItem && (
+          <VariasPiscinas item={multiItem} cycles={farmCycles} farms={p.farms} used={usedByItem.get(multiItem.code) ?? 0}
+            onAdd={addMulti} onCancel={() => { setMultiItem(null); scanRef.current?.focus(); }} />
         )}
 
         <div className="panel-head">
@@ -534,7 +593,9 @@ export function DescargoForm(p: Props) {
                             {pondOptions(l.cycle_id)}
                           </select>
                         ) : (cycleById.get(l.cycle_id)?.pond ?? "—")}
-                        {cycleById.get(l.cycle_id)?.corrida && <span className="cell-sub">{cycleById.get(l.cycle_id)?.corrida}</span>}
+                        {(cycleById.get(l.cycle_id)?.farm || cycleById.get(l.cycle_id)?.corrida) && (
+                          <span className="cell-sub">{[cycleById.get(l.cycle_id)?.farm, cycleById.get(l.cycle_id)?.corrida].filter(Boolean).join(" · ")}</span>
+                        )}
                       </td>
                       <td data-l="Etapa">
                         {(() => {

@@ -7,6 +7,16 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.13.0 — sin publicar
+
+Alimento para varias piscinas en un paso y la camaronera siempre visible.
+
+- Descargo › «Varias piscinas»: buscas el producto, marcas las piscinas (agrupadas por camaronera, con «todas») y pones la cantidad por piscina, la misma para todas o repartiendo un total en partes iguales o según hectáreas. Los kg salen de la unidad del ERP («SACO 25 KG»). Crea una línea por piscina, que se revisa y corrige como cualquier otra.
+- «Repetir el último descargo»: copia piscinas, productos y cantidades del último descargo grabado de la camaronera, con el costo de hoy. No copia corridas cerradas ni productos sin stock en la bodega.
+- La camaronera se ve junto a cada piscina: selector («P01 · Camaronera»), líneas del descargo, impresión, Historial y Registrar. Aviso antes de grabar si un descargo mezcla camaroneras.
+
+Sin migraciones.
+
 ## 0.12.1 — sin publicar
 
 La app responde más rápido; no cambia la forma de usarla.

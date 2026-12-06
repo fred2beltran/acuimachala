@@ -21,7 +21,7 @@ export default async function ImprimirDescargo({ params }: { params: Promise<{ i
   const cid = membership.company_id;
   const [issueRes, linesRes, members, phasesRes] = await Promise.all([
     db.from("feed_issues").select("*, warehouses(name, erp_code), farms(code, name)").eq("id", id).eq("company_id", cid).maybeSingle(),
-    db.from("feed_issue_lines").select("*, cycles(ponds(name))").eq("issue_id", id).order("line_no"),
+    db.from("feed_issue_lines").select("*, cycles(ponds(name, farms(name)))").eq("issue_id", id).order("line_no"),
     db.rpc("company_members", { cid }),
     db.from("cost_phases").select("code, name").eq("company_id", cid),
   ]);
@@ -60,7 +60,7 @@ export default async function ImprimirDescargo({ params }: { params: Promise<{ i
           <tbody>
             {lines.map((l) => (
               <tr key={l.id}>
-                <td>{l.line_no}</td><td>{l.item_code}</td><td>{l.item_name}</td><td>{l.cycles?.ponds?.name ?? "—"}</td><td>{phaseName.get(l.phase_code ?? "30") ?? l.phase_code ?? "30"}</td>
+                <td>{l.line_no}</td><td>{l.item_code}</td><td>{l.item_name}</td><td>{l.cycles?.ponds?.name ?? "—"}{l.cycles?.ponds?.farms?.name && <span className="cell-sub">{l.cycles.ponds.farms.name}</span>}</td><td>{phaseName.get(l.phase_code ?? "30") ?? l.phase_code ?? "30"}</td>
                 <td className="num">{q(l.qty)}</td><td>{l.unit_name ?? l.unit}</td><td className="num">{q(l.kg)}</td><td className="num">{n(l.unit_cost, 4)}</td><td className="num">{n(l.subtotal)}</td>
               </tr>
             ))}

@@ -7,7 +7,7 @@ import { fmtDate, fmtDateTime } from "@/lib/format";
 import { loadWarehouseStock } from "@/lib/inventario-erp";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
-import { DescargoForm, type CycleOption } from "../../DescargoForm";
+import { DescargoForm, type CycleOption, type LastIssue } from "../../DescargoForm";
 import { postIssueAction, voidIssueAction } from "../../actions";
 
 export const metadata: Metadata = { title: "Descargo de bodega" };
@@ -30,7 +30,7 @@ export default async function DescargoPage({ params, searchParams }: { params: P
   const [whRes, farmsRes, cyclesRes, membersRes, periodsRes, issueRes, linesRes, histRes, centersRes, phasesRes] = await Promise.all([
     db.from("warehouses").select("id, name, erp_code, farm_id, active").eq("company_id", cid).order("name"),
     db.from("farms").select("id, code, name").eq("company_id", cid).order("code"),
-    db.from("cycles").select("id, closed_at, ponds(name, farm_id)").eq("company_id", cid),
+    db.from("cycles").select("id, closed_at, ponds(name, farm_id, hectares)").eq("company_id", cid),
     db.rpc("company_members", { cid }),
     db.from("cost_periods").select("period, status").eq("company_id", cid).neq("status", "abierto"),
     isNew ? Promise.resolve({ data: null, error: null }) : db.from("feed_issues").select("*").eq("id", id).eq("company_id", cid).maybeSingle(),
@@ -52,7 +52,7 @@ export default async function DescargoPage({ params, searchParams }: { params: P
   const warehouses = ((whRes.data ?? []) as { id: string; name: string; erp_code: string; farm_id: string | null; active: boolean }[])
     .filter((w) => w.active || w.id === issue?.warehouse_id)
     .map((w) => ({ id: w.id, label: `${w.name} (${w.erp_code})`, farm_id: w.farm_id }));
-  const allCycles = (cyclesRes.data ?? []) as unknown as { id: string; closed_at: string | null; ponds: { name: string; farm_id: string | null } | null }[];
+  const allCycles = (cyclesRes.data ?? []) as unknown as { id: string; closed_at: string | null; ponds: { name: string; farm_id: string | null; hectares: number | null } | null }[];
   type Center = { id: string; parent_id: string | null; code: string; path: string; name: string; kind: string; cycle_id: string | null };
   const centers = (centersRes.data ?? []) as Center[];
   const corridaOf = new Map(centers.filter((c) => c.cycle_id).map((c) => [c.cycle_id!, c]));
@@ -70,7 +70,8 @@ export default async function DescargoPage({ params, searchParams }: { params: P
       ? own.map((s) => ({ code: s.code, label: phaseName.get(s.code) ?? s.name }))
       : phases.map((ph) => ({ code: ph.code, label: ph.name }));
     return {
-      id: c.id, pond, farm_id: c.ponds?.farm_id ?? null, label: farms.length > 1 && farm ? `${pond} · ${farm}` : pond,
+      id: c.id, pond, farm_id: c.ponds?.farm_id ?? null, farm: farm ?? null, hectares: c.ponds?.hectares == null ? null : Number(c.ponds.hectares),
+      label: farm ? `${pond} · ${farm}` : pond,
       corrida: corrida?.name ?? null, stages,
     };
   };
@@ -82,12 +83,30 @@ export default async function DescargoPage({ params, searchParams }: { params: P
   const header: IssueHeader = issue
     ? { date: issue.date, warehouse_id: issue.warehouse_id ?? "", farm_id: issue.farm_id ?? "", area: issue.area ?? "", consumption_type: issue.consumption_type, reference: issue.reference ?? "", notes: issue.notes ?? "" }
     : { date: dayIn(), warehouse_id: warehouses.length === 1 ? warehouses[0].id : "", farm_id: warehouses.length === 1 ? warehouses[0].farm_id ?? "" : "", area: "", consumption_type: "alimentacion", reference: "", notes: "" };
-  const lines: IssueLine[] = ((linesRes.data ?? []) as Record<string, any>[]).map((l) => ({
+  const toLine = (l: Record<string, any>): IssueLine => ({
     key: l.id, item_code: l.item_code, item_name: l.item_name, unit: l.unit, unit_name: l.unit_name ?? (l.unit === "kg" ? "KG" : "SACO"), cycle_id: l.cycle_id ?? "", phase_code: l.phase_code ?? "30",
     qty: l.qty == null ? "" : String(Number(l.qty)), kg: l.kg == null ? "" : String(Number(l.kg)), unit_cost: l.unit_cost == null ? "" : String(Number(l.unit_cost)),
     kind: l.kind === "insumo" ? "insumo" : "alimento",
-  }));
+  });
+  const lines: IssueLine[] = ((linesRes.data ?? []) as Record<string, any>[]).map(toLine);
   const status: IssueStatus = issue?.status ?? "borrador";
+
+  // «Repetir el último descargo»: el último grabado de cada camaronera (y el último de todos).
+  let lastIssues: LastIssue[] = [];
+  if (status === "borrador" && lines.length === 0) {
+    const recent = await db.from("feed_issues").select("id, doc_number, date, farm_id").eq("company_id", cid)
+      .in("status", ["confirmado", "contabilizado"]).order("confirmed_at", { ascending: false }).limit(40);
+    const picked: { id: string; doc_number: number; date: string; farm_id: string | null }[] = [];
+    for (const r of (recent.data ?? []) as { id: string; doc_number: number; date: string; farm_id: string | null }[])
+      if (!picked.length || !picked.some((x) => x.farm_id === r.farm_id)) picked.push(r);
+    if (picked.length) {
+      const ls = await db.from("feed_issue_lines").select("*").in("issue_id", picked.map((x) => x.id)).order("line_no");
+      lastIssues = picked.map((x) => ({
+        farm_id: x.farm_id, doc_number: x.doc_number, date: x.date,
+        lines: ((ls.data ?? []) as Record<string, any>[]).filter((l) => l.issue_id === x.id).map(toLine),
+      }));
+    }
+  }
 
   // Stock del ERP solo si se va a editar y ya hay bodega.
   let initialStock: { items: any[]; at: string } | { error: string } | null = null;
@@ -123,6 +142,7 @@ export default async function DescargoPage({ params, searchParams }: { params: P
         closedPeriods={closedPeriods}
         initialStock={initialStock}
         limitUsd={limitUsd}
+        lastIssues={lastIssues}
       />
 
       {issue && status !== "borrador" && (

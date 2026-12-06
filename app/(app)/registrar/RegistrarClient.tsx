@@ -134,6 +134,8 @@ export default function RegistrarClient({ companyId, cycles: serverCycles, farms
   const today = day || localDate();
   const visible = cycles.filter((c) => !farmId || c.farm_id === farmId);
   const farmLabel = (id: string | null) => farms.find((f) => f.id === id)?.label;
+  /** «P01 · Camaronera»: P01 se repite entre camaroneras. */
+  const pondText = (c: { pond: string; farm_id: string | null }) => (farmLabel(c.farm_id) ? `${c.pond} · ${farmLabel(c.farm_id)}` : c.pond);
   const selected = visible.find((c) => c.id === cycleId);
   const queuedToday = new Set(queue.filter((p) => p.kind === "feedings" && p.row.date === today).map((p) => p.cycle_id));
   const fedToday = (c: ActionCycle) => c.feeds.some((f) => f.date === today) || queuedToday.has(c.id);
@@ -219,17 +221,17 @@ export default function RegistrarClient({ companyId, cycles: serverCycles, farms
                     // Con «Todas», agrupadas por camaronera: P01 se repite entre camaroneras.
                     ? [...new Set(visible.map((c) => c.farm_id ?? ""))].map((fid) => (
                         <optgroup key={fid || "-"} label={farmLabel(fid || null) ?? "Sin camaronera"}>
-                          {visible.filter((c) => (c.farm_id ?? "") === fid).map((c) => <option key={c.id} value={c.id}>{c.pond}</option>)}
+                          {visible.filter((c) => (c.farm_id ?? "") === fid).map((c) => <option key={c.id} value={c.id}>{pondText(c)}</option>)}
                         </optgroup>
                       ))
-                    : visible.map((c) => <option key={c.id} value={c.id}>{c.pond}</option>)}
+                    : visible.map((c) => <option key={c.id} value={c.id}>{pondText(c)}</option>)}
                 </select>
               </label>
             )}
           </div>}
 
           {bulk ? (
-            <BulkEntry accion={accion as Exclude<Accion, "cosechas">} cycles={visible} today={today} ranges={ranges} companyId={companyId} enqueue={enqueue} setMsg={setMsg} online={online} />
+            <BulkEntry accion={accion as Exclude<Accion, "cosechas">} farmLabel={farmLabel} cycles={visible} today={today} ranges={ranges} companyId={companyId} enqueue={enqueue} setMsg={setMsg} online={online} />
           ) : (
             <section className="panel">
               {selected ? (
