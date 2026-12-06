@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { LineChart } from "@/components/LineChart";
+import { IndicatorInfo } from "@/components/IndicatorInfo";
 import { Delta, Metric } from "@/components/Metric";
 import { Sparkline } from "@/components/Sparkline";
 import { IconField } from "@/components/icons";
@@ -152,14 +153,14 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
         <>
           <section className="bento bento-4" aria-label="Indicadores del ciclo">
             <article className="tile">
-              <p className="tile-label">Biomasa</p>
+              <p className="tile-label">Biomasa<IndicatorInfo k="biomasa" scope="t" /></p>
               <p className="tile-value">{fmt(k.biomassLb)}<span className="unit">lb</span></p>
               <p className="tile-foot">{k.populationSource === "siembra" ? "Con lo sembrado: falta un conteo de población" : `Supervivencia ${survivalText}`}</p>
             </article>
             <article className="tile">
               <div className="tile-row">
                 <div>
-                  <p className="tile-label">Peso promedio</p>
+                  <p className="tile-label">Peso promedio<IndicatorInfo k="peso" scope="t" /></p>
                   <p className="tile-value">{fmt(k.avgWeightG, 1)}<span className="unit">g</span></p>
                 </div>
                 <Sparkline values={weight.map((p) => p.y)} width={72} height={32} className="spark-lg hide-sm" />
@@ -167,12 +168,12 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
               <p className="tile-foot">{k.weeklyGrowthG == null ? "Falta un segundo muestreo" : `${fmt(k.weeklyGrowthG, 2)} g por semana`}</p>
             </article>
             <article className="tile">
-              <p className="tile-label">FCR</p>
+              <p className="tile-label">FCR<IndicatorInfo k="fcr" scope="t" /></p>
               <p className="tile-value">{fmt(k.fcr, 2)}</p>
               <p className="tile-foot">{k.populationSource === "siembra" && k.fcr != null ? "Estimado con lo sembrado (mínimo posible)" : "Conversión: kg de alimento por kg ganado"}</p>
             </article>
             <article className="tile">
-              <p className="tile-label">Alimento total</p>
+              <p className="tile-label">Alimento total<IndicatorInfo k="alimento" scope="t" /></p>
               <p className="tile-value">{fmt(k.feedKg)}<span className="unit">kg</span></p>
               <p className="tile-foot">{fmt(feed7)} kg en los últimos 7 días</p>
             </article>
@@ -183,14 +184,14 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
               <header className="panel-head"><h2 id="produccion">Producción</h2></header>
               <div className="panel-body">
                 <dl className="metric-grid">
-                  <Metric label="Supervivencia" value={survivalText} sub={k.populationSource === "conteo" ? "último conteo con atarraya" : k.populationSource === "cosecha" ? "animales cosechados" : "registra un muestreo de población"} />
-                  <Metric label={k.populationSource === "cosecha" ? "Animales cosechados" : "Población"} value={fmt(k.population)} sub={k.populationSource === "siembra" ? "sembrados, sin conteo" : undefined} />
-                  <Metric label="Densidad de siembra" value={k.densityPerM2 == null ? "—" : `${fmt(k.densityPerM2, 1)} /m²`} />
-                  <Metric label="Crecimiento" value={k.weeklyGrowthG == null ? "—" : `${fmt(k.weeklyGrowthG, 2)} g/sem`} />
-                  <Metric label="Alimento total" value={`${fmt(k.feedKg)} kg`} />
-                  <Metric label="Alimento 7 días" value={`${fmt(feed7)} kg`} />
-                  <Metric label="Cosechado" value={`${fmt(k.harvestedLb)} lb`} />
-                  <Metric label="Rendimiento" value={k.yieldLbHa == null ? "—" : `${fmt(k.yieldLbHa)} lb/ha`} sub={open ? "en pie + cosechado" : undefined} />
+                  <Metric info="supervivencia" label="Supervivencia" value={survivalText} sub={k.populationSource === "conteo" ? "último conteo con atarraya" : k.populationSource === "cosecha" ? "animales cosechados" : "registra un muestreo de población"} />
+                  <Metric info="poblacion" label={k.populationSource === "cosecha" ? "Animales cosechados" : "Población"} value={fmt(k.population)} sub={k.populationSource === "siembra" ? "sembrados, sin conteo" : undefined} />
+                  <Metric info="densidad" label="Densidad de siembra" value={k.densityPerM2 == null ? "—" : `${fmt(k.densityPerM2, 1)} /m²`} />
+                  <Metric info="crecimiento" label="Crecimiento" value={k.weeklyGrowthG == null ? "—" : `${fmt(k.weeklyGrowthG, 2)} g/sem`} />
+                  <Metric info="alimento" label="Alimento total" value={`${fmt(k.feedKg)} kg`} />
+                  <Metric info="alimento7" label="Alimento 7 días" value={`${fmt(feed7)} kg`} />
+                  <Metric info="cosechado" label="Cosechado" value={`${fmt(k.harvestedLb)} lb`} />
+                  <Metric info="rendimiento" label="Rendimiento" value={k.yieldLbHa == null ? "—" : `${fmt(k.yieldLbHa)} lb/ha`} sub={open ? "en pie + cosechado" : undefined} />
                 </dl>
                 <div className="trend">
                   <span className="trend-label">
@@ -210,9 +211,9 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
                 {lastWater ? (
                   <>
                     <dl className="metric-grid metric-grid-3">
-                      <Metric label="Oxígeno" value={lastWater.oxygen_mg_l != null ? `${fmt(lastWater.oxygen_mg_l, 1)} mg/L` : "—"} bad={oxygenBad} sub={`mín. ${ranges.oxygenMin}`} />
-                      <Metric label="pH" value={fmt(lastWater.ph, 1)} bad={phBad} sub={`${ranges.phMin} a ${ranges.phMax}`} />
-                      <Metric label="Temperatura" value={lastWater.temp_c != null ? `${fmt(lastWater.temp_c, 1)} °C` : "—"} bad={tempBad} sub={`${ranges.tempMin} a ${ranges.tempMax} °C`} />
+                      <Metric info="oxigeno" label="Oxígeno" value={lastWater.oxygen_mg_l != null ? `${fmt(lastWater.oxygen_mg_l, 1)} mg/L` : "—"} bad={oxygenBad} sub={`mín. ${ranges.oxygenMin}`} />
+                      <Metric info="ph" label="pH" value={fmt(lastWater.ph, 1)} bad={phBad} sub={`${ranges.phMin} a ${ranges.phMax}`} />
+                      <Metric info="temperatura" label="Temperatura" value={lastWater.temp_c != null ? `${fmt(lastWater.temp_c, 1)} °C` : "—"} bad={tempBad} sub={`${ranges.tempMin} a ${ranges.tempMax} °C`} />
                     </dl>
                     <div className="trend">
                       <span className="trend-label">Oxígeno, últimas lecturas (línea: mínimo {ranges.oxygenMin})</span>
@@ -229,11 +230,11 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
             <header className="panel-head"><h2 id="dinero">Dinero</h2><span className="panel-meta">Se calcula solo con siembra, bodega y cosechas</span></header>
             <div className="panel-body">
               <dl className="metric-grid metric-grid-4">
-                <Metric label="Costo total" value={`USD ${fmt(k.totalCost)}`} />
-                <Metric label="Costo por libra" value={`USD ${fmt(k.costPerLb, 2)}`} />
-                <Metric label="Costo por ha y día" value={`USD ${fmt(k.costPerHaDay, 2)}`} />
-                <Metric label="Ventas" value={`USD ${fmt(k.revenue)}`} />
-                <Metric label="Margen" value={`USD ${fmt(k.margin)}`} bad={k.revenue > 0 && k.margin < 0} />
+                <Metric info="costoTotal" label="Costo total" value={`USD ${fmt(k.totalCost)}`} />
+                <Metric info="costoLb" label="Costo por libra" value={`USD ${fmt(k.costPerLb, 2)}`} />
+                <Metric info="costoHaDia" label="Costo por ha y día" value={`USD ${fmt(k.costPerHaDay, 2)}`} />
+                <Metric info="ventas" label="Ventas" value={`USD ${fmt(k.revenue)}`} />
+                <Metric info="margen" label="Margen" value={`USD ${fmt(k.margin)}`} bad={k.revenue > 0 && k.margin < 0} />
               </dl>
             </div>
             {(data.indirectCost ?? 0) !== 0 && <p className="panel-foot">Incluye USD {fmt(data.indirectCost, 2)} de costos de todos los ciclos activos (prorrateo).</p>}

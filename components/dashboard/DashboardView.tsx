@@ -7,12 +7,13 @@ import { Sparkline } from "@/components/Sparkline";
 import { IconFeed, IconField, IconSample, IconWater } from "@/components/icons";
 import { accionHref, type Accion } from "@/lib/acciones";
 import { todayProgress, vsReference, type GrowthPoint, type Reference, type TodayFlags } from "@/lib/crecimiento";
+import { IndicatorInfo } from "@/components/IndicatorInfo";
 import { Delta, Metric } from "@/components/Metric";
 import { fmt } from "@/lib/data";
 import { farmTotals, feedByDay, pctChange } from "@/lib/dashboard";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 import type { CycleKpis, WaterRanges } from "@/lib/kpis";
-import { LIGHT_LABEL, SAMPLING_MAX_DAYS, WATER_MAX_HOURS, type Light, type PondStatus } from "@/lib/pond-status";
+import { LIGHT_LABEL, SAMPLING_MAX_DAYS, todoFor, WATER_MAX_HOURS, type Light, type PondStatus, type Todo } from "@/lib/pond-status";
 import type { Point } from "@/lib/series";
 
 // Vista del Inicio (gerencia): bento de indicadores, alertas, control de piscinas y
@@ -61,6 +62,9 @@ const FILTERS: { id: "todas" | Light; label: string }[] = [
   { id: "amarillo", label: LIGHT_LABEL.amarillo },
   { id: "verde", label: LIGHT_LABEL.verde },
 ];
+
+const LIGHTS: Light[] = ["rojo", "amarillo", "verde"];
+const TODO_LABEL: Record<Todo["accion"], string> = { alimento: "alimento", agua: "agua", muestreos: "muestreo" };
 
 const TODAY_ITEMS: { accion: Accion; label: string; when: string; icon: React.ReactNode; key: "alimento" | "agua" | "muestreos" }[] = [
   { accion: "alimento", key: "alimento", label: "Alimento", when: "hoy", icon: <IconFeed size={18} /> },
@@ -133,26 +137,64 @@ export function DashboardView({ company, day, rows: allRows, farms, ranges, isAd
         </section>
       ) : (
         <>
+          <section className={`panel semaforo${count("rojo") ? " has-critical" : ""}`} aria-labelledby="semaforo">
+            <header className="panel-head">
+              <h2 id="semaforo">Semáforo de piscinas<IndicatorInfo k="estado" scope="s" /></h2>
+              <span className="panel-meta">Lo primero que hay que atender hoy</span>
+            </header>
+            <div className="sema-counts">
+              {LIGHTS.map((l) => (
+                <Link key={l} href={qs({ estado: filter === l ? undefined : l })} scroll={false} className={`sema-count ${l}`} aria-current={filter === l ? "true" : undefined}>
+                  <span className={`dot ${l}`} aria-hidden="true" />
+                  <b>{count(l)}</b>
+                  <span>{LIGHT_LABEL[l]}</span>
+                </Link>
+              ))}
+            </div>
+            {attention.length === 0 ? (
+              <p className="panel-body muted">Todas las piscinas están al día: agua en rango, alimento y muestreos registrados.</p>
+            ) : (
+              <ul className="sema-list">
+                {attention.map((r) => {
+                  const todo = todoFor(r.status.reasons[0] ?? "");
+                  const farm = farms.length > 1 ? farms.find((f) => f.id === r.farmId)?.label : undefined;
+                  return (
+                    <li key={r.id}>
+                      <span className={`status ${r.status.light}`}>{r.status.label}</span>
+                      <div className="sema-main">
+                        <Link href={qs({ estado: estadoParam, ver: r.id })} scroll={false} className="row-link">{r.pond}{farm && <span className="muted"> · {farm}</span>}</Link>
+                        <span className="sema-why">{r.status.reasons.join(" · ")}</span>
+                        <span className="sema-todo"><b>Qué hacer:</b> {todo.text}</span>
+                        <span className="sema-kpis">Día {r.k.daysOfCulture} · peso {fmt(r.k.avgWeightG, 1)} g · supervivencia {r.k.survivalPct == null ? "sin conteo" : `${fmt(r.k.survivalPct, 0)} %`} · FCR {fmt(r.k.fcr, 2)}</span>
+                      </div>
+                      <Link href={accionHref(todo.accion, r.id)} prefetch={false} className="btn btn-ghost btn-sm">Registrar {TODO_LABEL[todo.accion]}</Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+
           <section className="bento" aria-label="Resumen de la finca">
             <article className="tile tile-wide">
-              <p className="tile-label">Biomasa en pie</p>
+              <p className="tile-label">Biomasa en pie<IndicatorInfo k="biomasa" scope="t" /></p>
               <p className="tile-value">{fmt(totals.biomassLb)}<span className="unit">lb</span></p>
               <p className="tile-foot">Libras de camarón en las piscinas hoy · {fmt(totals.ha, 1)} ha en producción</p>
             </article>
             <article className="tile">
-              <p className="tile-label">FCR de la finca</p>
+              <p className="tile-label">FCR de la finca<IndicatorInfo k="fcr" scope="t" /></p>
               <p className="tile-value">{fmt(totals.fcr, 2)}</p>
               <p className="tile-foot">kg de alimento por cada kg de camarón (menos es mejor)</p>
             </article>
             <article className="tile">
-              <p className="tile-label">Supervivencia</p>
+              <p className="tile-label">Supervivencia<IndicatorInfo k="supervivencia" scope="t" /></p>
               <p className="tile-value">{totals.survivalPct == null ? "—" : <>{fmt(totals.survivalPct, 1)}<span className="unit">%</span></>}</p>
               <p className="tile-foot">{totals.survivalPct == null ? "Falta un conteo de población" : "Camarones vivos de cada 100 sembrados"}</p>
             </article>
-            <article className="tile tile-wide">
+            <article className="tile tile-wide tile-full">
               <div className="tile-row">
                 <div>
-                  <p className="tile-label">Alimento, últimos 7 días</p>
+                  <p className="tile-label">Alimento, últimos 7 días<IndicatorInfo k="alimento7" scope="t" /></p>
                   <p className="tile-value">{fmt(feed7)}<span className="unit">kg</span></p>
                 </div>
                 <Sparkline values={farmFeed.map((d) => d.y)} width={160} height={44} area className="spark-lg" />
@@ -160,14 +202,6 @@ export function DashboardView({ company, day, rows: allRows, farms, ranges, isAd
               <p className="tile-foot">
                 {feedDelta == null ? "Sin datos de la semana anterior" : <><Delta value={feedDelta} /> frente a los 7 días anteriores</>}
               </p>
-            </article>
-            <article className={`tile tile-alerts${count("rojo") ? " has-critical" : ""}`}>
-              <p className="tile-label">Estado de las piscinas</p>
-              <ul className="tile-status">
-                <li><Link href={qs({ estado: "rojo" })} scroll={false}><span className="dot rojo" />{count("rojo")} atender ya</Link></li>
-                <li><Link href={qs({ estado: "amarillo" })} scroll={false}><span className="dot amarillo" />{count("amarillo")} revisar</Link></li>
-                <li><Link href={qs({ estado: "verde" })} scroll={false}><span className="dot verde" />{count("verde")} al día</Link></li>
-              </ul>
             </article>
           </section>
 
@@ -219,23 +253,6 @@ export function DashboardView({ company, day, rows: allRows, farms, ranges, isAd
             )}
           </div>
 
-          {attention.length > 0 && (
-            <section className="panel" aria-labelledby="atencion">
-              <header className="panel-head"><h2 id="atencion">Requiere atención</h2><span className="count">{attention.length}</span></header>
-              <ul className="alert-list">
-                {attention.map((r) => (
-                  <li key={r.id}>
-                    <Link href={qs({ estado: estadoParam, ver: r.id })} scroll={false}>
-                      <span className={`dot ${r.status.light}`} aria-hidden="true" />
-                      <b>{r.pond}</b>
-                      <span className="alert-text">{r.status.reasons.join(" · ")}</span>
-                      <span className={`status ${r.status.light}`}>{r.status.label}</span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
 
           <section className="panel" aria-labelledby="control">
             <header className="panel-head">
@@ -304,12 +321,12 @@ export function DashboardView({ company, day, rows: allRows, farms, ranges, isAd
 
           <h3 className="section-label">Producción</h3>
           <dl className="metric-grid">
-            <Metric label="Peso promedio" value={`${fmt(selected.k.avgWeightG, 1)} g`} />
-            <Metric label="Crecimiento" value={`${fmt(selected.k.weeklyGrowthG, 2)} g/sem`} />
-            <Metric label="Supervivencia" value={selected.k.survivalPct == null ? "sin conteo" : `${fmt(selected.k.survivalPct, 1)} %`} />
-            <Metric label="Biomasa" value={`${fmt(selected.k.biomassLb)} lb`} />
-            <Metric label="Alimento" value={`${fmt(selected.k.feedKg)} kg`} />
-            <Metric label="FCR" value={fmt(selected.k.fcr, 2)} />
+            <Metric info="peso" label="Peso promedio" value={`${fmt(selected.k.avgWeightG, 1)} g`} />
+            <Metric info="crecimiento" label="Crecimiento" value={`${fmt(selected.k.weeklyGrowthG, 2)} g/sem`} />
+            <Metric info="supervivencia" label="Supervivencia" value={selected.k.survivalPct == null ? "sin conteo" : `${fmt(selected.k.survivalPct, 1)} %`} />
+            <Metric info="biomasa" label="Biomasa" value={`${fmt(selected.k.biomassLb)} lb`} />
+            <Metric info="alimento" label="Alimento" value={`${fmt(selected.k.feedKg)} kg`} />
+            <Metric info="fcr" label="FCR" value={fmt(selected.k.fcr, 2)} />
           </dl>
           <GrowthChart title="Curva de crecimiento (g por día de cultivo)" points={selected.growth} reference={selected.reference ? { label: refLabel(selected.reference), points: selected.reference.points } : null} />
 
@@ -317,9 +334,9 @@ export function DashboardView({ company, day, rows: allRows, farms, ranges, isAd
           {selected.lastWater ? (
             <>
               <dl className="metric-grid">
-                <Metric label="Oxígeno" value={selected.lastWater.oxygen_mg_l != null ? `${fmt(selected.lastWater.oxygen_mg_l, 1)} mg/L` : "—"} bad={selected.lastWater.oxygen_mg_l != null && selected.lastWater.oxygen_mg_l < ranges.oxygenMin} />
-                <Metric label="pH" value={fmt(selected.lastWater.ph, 1)} bad={selected.lastWater.ph != null && (selected.lastWater.ph < ranges.phMin || selected.lastWater.ph > ranges.phMax)} />
-                <Metric label="Temperatura" value={selected.lastWater.temp_c != null ? `${fmt(selected.lastWater.temp_c, 1)} °C` : "—"} bad={selected.lastWater.temp_c != null && (selected.lastWater.temp_c < ranges.tempMin || selected.lastWater.temp_c > ranges.tempMax)} />
+                <Metric info="oxigeno" label="Oxígeno" value={selected.lastWater.oxygen_mg_l != null ? `${fmt(selected.lastWater.oxygen_mg_l, 1)} mg/L` : "—"} bad={selected.lastWater.oxygen_mg_l != null && selected.lastWater.oxygen_mg_l < ranges.oxygenMin} />
+                <Metric info="ph" label="pH" value={fmt(selected.lastWater.ph, 1)} bad={selected.lastWater.ph != null && (selected.lastWater.ph < ranges.phMin || selected.lastWater.ph > ranges.phMax)} />
+                <Metric info="temperatura" label="Temperatura" value={selected.lastWater.temp_c != null ? `${fmt(selected.lastWater.temp_c, 1)} °C` : "—"} bad={selected.lastWater.temp_c != null && (selected.lastWater.temp_c < ranges.tempMin || selected.lastWater.temp_c > ranges.tempMax)} />
               </dl>
               <p className="muted small">Última lectura: {fmtDateTime(selected.lastWater.taken_at)}</p>
               <div className="trend">
@@ -332,9 +349,9 @@ export function DashboardView({ company, day, rows: allRows, farms, ranges, isAd
           {isAdmin && <>
           <h3 className="section-label">Dinero</h3>
           <dl className="metric-grid">
-            <Metric label="Costo total" value={`USD ${fmt(selected.k.totalCost)}`} />
-            <Metric label="Costo por libra" value={`USD ${fmt(selected.k.costPerLb, 2)}`} />
-            <Metric label="Costo ha·día" value={`USD ${fmt(selected.k.costPerHaDay, 2)}`} />
+            <Metric info="costoTotal" label="Costo total" value={`USD ${fmt(selected.k.totalCost)}`} />
+            <Metric info="costoLb" label="Costo por libra" value={`USD ${fmt(selected.k.costPerLb, 2)}`} />
+            <Metric info="costoHaDia" label="Costo ha·día" value={`USD ${fmt(selected.k.costPerHaDay, 2)}`} />
           </dl>
           </>}
           <p className="small"><a href={`/ciclos/${selected.id}/excel`}>Descargar Excel de este ciclo</a></p>
