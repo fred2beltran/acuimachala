@@ -192,6 +192,8 @@ export type CheckOptions = {
   openCycles?: Set<string>;
   /** Camaronera de cada corrida (id → farm_id), para revisar que la piscina sea de la camaronera elegida. */
   cycleFarm?: Map<string, string | null>;
+  /** Nombre de cada camaronera (id → nombre), para el aviso de descargo con varias camaroneras. */
+  farmName?: Map<string, string>;
 };
 
 const addDay = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -251,6 +253,13 @@ export function checkIssue(h: IssueHeader, lines: IssueLine[], items: Map<string
     out[l.key] = c;
   });
 
+  // Piscinas de varias camaroneras en un mismo descargo: P01 se repite entre camaroneras.
+  if (o.cycleFarm) {
+    const fs = [...new Set(used.filter((l) => l.cycle_id && o.cycleFarm!.has(l.cycle_id)).map((l) => o.cycleFarm!.get(l.cycle_id) ?? ""))];
+    if (fs.length > 1)
+      warnings.push(`El descargo tiene piscinas de ${fs.length} camaroneras (${fs.map((f) => o.farmName?.get(f) ?? (f ? "?" : "sin camaronera")).join(", ")}): revisa que cada línea sea de la camaronera correcta`);
+  }
+
   const t = totals(lines);
   if (!o.isAdmin && o.limitUsd != null && t.usd > o.limitUsd)
     blocking.push(`Suma USD ${t.usd.toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} y supera tu tope de USD ${o.limitUsd.toLocaleString("es-EC", { minimumFractionDigits: 2 })}: guárdalo y pide a la administración que lo grabe`);
@@ -304,4 +313,56 @@ export async function syncIssueQueue(items: QueuedIssue[], send: (q: QueuedIssue
     done.push({ q: items[i], r: r! });
   }
   return { done, remaining: [] as QueuedIssue[], offline: false };
+}
+
+// ── Varias piscinas en un paso ─────────────────────────────────────────────
+
+/** kg por unidad que dice el nombre de la unidad del ERP ("SACO 25 KG" → 25); null si no lo dice. */
+export function kgPerUnitFromName(unitName: string | null | undefined): number | null {
+  const m = /(\d+(?:[.,]\d+)?)\s*(KG|KILO)/i.exec(unitName ?? "");
+  const n = m ? num(m[1]) : null;
+  return n != null && n > 0 ? n : null;
+}
+
+/**
+ * Reparte un total según pesos (1 para partes iguales, hectáreas para por área).
+ * Si el total es entero reparte enteros (sacos); si no, centésimas. La suma es siempre el total.
+ */
+export function splitTotal(total: number, weights: number[]): number[] {
+  if (!weights.length || !(total > 0)) return weights.map(() => 0);
+  const pos = weights.map((x) => (x > 0 ? x : 0));
+  const ws = pos.some((x) => x > 0) ? pos : weights.map(() => 1);
+  const sum = ws.reduce((a, b) => a + b, 0);
+  const step = Number.isInteger(total) ? 1 : 0.01;
+  const units = Math.round(total / step);
+  const exact = ws.map((x) => (units * x) / sum);
+  const base = exact.map((x) => Math.floor(x + 1e-9));
+  let left = units - base.reduce((a, b) => a + b, 0);
+  const order = exact.map((x, i) => [x - base[i], i] as const).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+  for (const [, i] of order) { if (left <= 0) break; base[i]++; left--; }
+  return base.map((u) => round(u * step, 2));
+}
+
+/** Una línea por piscina elegida, con la cantidad y, si la unidad no es kg, los kg por unidad. */
+export function linesForPonds(it: StockItem, picks: { cycle_id: string; qty: number }[], kgPerUnit: number | null, newKey: () => string): IssueLine[] {
+  return picks.filter((p) => p.cycle_id && p.qty > 0).map((p) => {
+    const l = lineFromItem(it, newKey(), p.cycle_id);
+    const kg = l.kind !== "insumo" && l.unit !== "kg" && kgPerUnit ? String(round(p.qty * kgPerUnit, 2)) : "";
+    return { ...l, qty: String(round(p.qty, 3)), kg };
+  });
+}
+
+/**
+ * Repite un descargo anterior: mismas piscinas, productos y cantidades, con el costo de hoy.
+ * Quita las líneas de corridas cerradas o de productos que ya no están en la bodega.
+ */
+export function repeatLines(prev: IssueLine[], items: Map<string, StockItem>, openCycles: Set<string>, newKey: () => string) {
+  const lines: IssueLine[] = [];
+  let dropped = 0;
+  for (const l of prev) {
+    const it = items.get(l.item_code);
+    if (!it || !openCycles.has(l.cycle_id)) { dropped++; continue; }
+    lines.push({ ...l, key: newKey(), unit: it.unit, unit_name: it.unitName, unit_cost: it.unitCost != null ? String(it.unitCost) : l.unit_cost, kind: l.kind ?? kindOf(it) });
+  }
+  return { lines, dropped };
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  available, checkIssue, kindOf, syncIssueQueue, unitFromErp, findDuplicate, issueLabel, lineFromItem, lineKg, lineSubtotal, matchItems, mergeLines, num, scanLookup, toPayload, totals,
+  available, checkIssue, kgPerUnitFromName, kindOf, linesForPonds, repeatLines, splitTotal, syncIssueQueue, unitFromErp, findDuplicate, issueLabel, lineFromItem, lineKg, lineSubtotal, matchItems, mergeLines, num, scanLookup, toPayload, totals,
   type IssueHeader, type IssueLine, type QueuedIssue, type StockItem,
 } from "./bodega";
 import { mergeStock } from "./inventario-erp";
@@ -172,5 +172,46 @@ describe("insumos y descargo sin señal", () => {
     const r2 = await syncIssueQueue([q("a"), q("b")], async (x) => (x.clientId === "a" ? { ok: false, message: "Stock insuficiente", id: "i", doc_number: 7 } : { ok: true, doc_number: 8 }));
     expect(r2.done).toHaveLength(2);
     expect(r2.remaining).toEqual([]);
+  });
+});
+
+describe("varias piscinas", () => {
+  it("lee los kg por unidad del nombre del ERP", () => {
+    expect(kgPerUnitFromName("SACO 25 KG")).toBe(25);
+    expect(kgPerUnitFromName("SACO 22,5KG")).toBe(22.5);
+    expect(kgPerUnitFromName("SACO")).toBeNull();
+  });
+  it("reparte un total: enteros si el total es entero, y la suma es el total", () => {
+    expect(splitTotal(40, [1, 1, 1])).toEqual([14, 13, 13]);
+    expect(splitTotal(10, [5, 3, 2])).toEqual([5, 3, 2]);
+    expect(splitTotal(10.5, [1, 1])).toEqual([5.25, 5.25]);
+    expect(splitTotal(7, [0, 0])).toEqual([4, 3]);
+    expect(splitTotal(0, [1, 1])).toEqual([0, 0]);
+    const p = splitTotal(100, [8.5, 6.2, 3.1]);
+    expect(p.reduce((a, b) => a + b, 0)).toBe(100);
+  });
+  it("crea una línea por piscina con kg calculados; el insumo no lleva kg", () => {
+    let n = 0;
+    const key = () => `k${++n}`;
+    const ls = linesForPonds(item({ unitName: "SACO 25 KG" }), [{ cycle_id: "c1", qty: 4 }, { cycle_id: "c2", qty: 0 }, { cycle_id: "c3", qty: 2 }], 25, key);
+    expect(ls.map((l) => [l.cycle_id, l.qty, l.kg])).toEqual([["c1", "4", "100"], ["c3", "2", "50"]]);
+    const ins = linesForPonds(item({ name: "Cal", category: "QUIMICOS" }), [{ cycle_id: "c1", qty: 3 }], 25, key);
+    expect(ins[0]).toMatchObject({ kind: "insumo", kg: "" });
+  });
+  it("repite un descargo con el costo de hoy y sin corridas cerradas ni productos ausentes", () => {
+    const prev = [lineFromItem(item(), "a", "c1"), lineFromItem(item({ code: "BAL28" }), "b", "cerrada"), lineFromItem(item({ code: "NO" }), "c", "c1")]
+      .map((l) => ({ ...l, qty: "5", unit_cost: "1" }));
+    const r = repeatLines(prev, new Map([["BAL35", item({ unitCost: 31 })], ["BAL28", item({ code: "BAL28" })]]), new Set(["c1"]), () => "nuevo");
+    expect(r.dropped).toBe(2);
+    expect(r.lines).toHaveLength(1);
+    expect(r.lines[0]).toMatchObject({ key: "nuevo", cycle_id: "c1", qty: "5", unit_cost: "31" });
+  });
+  it("avisa si el descargo mezcla piscinas de varias camaroneras", () => {
+    const H2: IssueHeader = { date: "2026-12-01", warehouse_id: "w", farm_id: "", area: "", consumption_type: "alimentacion", reference: "", notes: "" };
+    const ls = [{ ...lineFromItem(item(), "a", "c1"), qty: "1", kg: "25" }, { ...lineFromItem(item(), "b", "c2"), qty: "1", kg: "25" }];
+    const c = checkIssue(H2, ls, new Map([["BAL35", item()]]), { today: "2026-12-01", isAdmin: true, limitUsd: null,
+      cycleFarm: new Map([["c1", "f1"], ["c2", "f2"]]), farmName: new Map([["f1", "Norte"], ["f2", "Sur"]]) });
+    expect(c.warnings.join(" ")).toMatch(/2 camaroneras \(Norte, Sur\)/);
+    expect(c.blocking).toEqual([]);
   });
 });

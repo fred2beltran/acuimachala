@@ -1083,3 +1083,38 @@ button.ind-close:hover:not(:disabled) { background: var(--surface-2); color: var
   .scan-row button { flex: 0 0 auto; min-height: 44px; padding: 6px 10px; font-size: var(--text-sm); }
   .issue-head input[type="date"] { min-width: 0; width: 100%; }
 }
+
+/* Descargo: varias piscinas en un paso */
+.multi-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4) 0; }
+.multi-pond { margin: var(--space-3) var(--space-4); padding: var(--space-3) var(--space-4); border: 1px solid var(--line-strong); border-radius: var(--radius-lg); background: var(--surface-2); }
+.multi-head h3 { margin: 0; font-size: var(--text-base); }
+.multi-head .help { margin: 4px 0 0; font-size: var(--text-sm); }
+.multi-mode { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-2) var(--space-4); margin: var(--space-3) 0; padding: 0; border: 0; }
+.multi-mode legend { font-weight: 600; font-size: var(--text-sm); margin-bottom: 4px; }
+.multi-mode > label { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-sm); }
+.multi-mode .multi-num { flex-direction: column; align-items: stretch; gap: 2px; }
+.multi-mode .multi-num input { width: 9rem; }
+.multi-groups { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--space-3); }
+.multi-group { margin: 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--card); }
+.multi-group legend { padding: 0 4px; font-size: var(--text-sm); }
+.multi-group ul { list-style: none; margin: 0; padding: 0; }
+.multi-group li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: 44px; border-top: 1px solid var(--line); }
+.multi-group li:first-child { border-top: 0; }
+.multi-group li.is-on { background: var(--accent-soft); }
+.multi-pond-name { display: flex; align-items: center; gap: 8px; flex: 1; cursor: pointer; }
+.multi-pond-name input { width: 20px; height: 20px; }
+.multi-qty { width: 6.5rem; text-align: right; }
+.multi-qty.calc { font-variant-numeric: tabular-nums; padding-right: 8px; }
+.multi-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); margin-top: var(--space-3); }
+.multi-foot p { margin: 0; font-size: var(--text-sm); font-weight: 600; }
+@media (max-width: 599px) {
+  .multi-bar { padding: var(--space-2) var(--space-3) 0; }
+  .multi-bar .secondary { width: 100%; }
+  .multi-pond { margin: var(--space-2) 0; padding: var(--space-3); border-radius: 0; border-left: 0; border-right: 0; }
+  .multi-groups { grid-template-columns: 1fr; }
+  .multi-foot .issue-actions { width: 100%; }
+  .multi-foot .issue-actions button { flex: 1; }
+}
+.multi-pond input[type="radio"], .multi-pond input[type="checkbox"] { width: 20px; height: 20px; min-height: 0; padding: 0; margin: 0; flex: none; accent-color: var(--accent); }
+.multi-group legend label { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; cursor: pointer; }
+.multi-mode > label:not(.multi-num) { min-height: 40px; }

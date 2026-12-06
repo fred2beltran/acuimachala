@@ -131,8 +131,8 @@ function initialCommon(accion: BulkAccion, today: string): Common {
   return { date: today };
 }
 
-export function BulkEntry({ accion, cycles, today, ranges, companyId, enqueue, setMsg, online }: {
-  accion: BulkAccion; cycles: ActionCycle[]; today: string; ranges?: WaterRanges; companyId: string;
+export function BulkEntry({ accion, cycles, today, ranges, companyId, enqueue, setMsg, online, farmLabel }: {
+  accion: BulkAccion; farmLabel?: (id: string | null) => string | undefined; cycles: ActionCycle[]; today: string; ranges?: WaterRanges; companyId: string;
   enqueue: (items: Pending[]) => boolean; setMsg: (m: Msg) => void; online: boolean;
 }) {
   const cfg = CONFIG[accion];
@@ -233,7 +233,7 @@ export function BulkEntry({ accion, cycles, today, ranges, companyId, enqueue, s
               const kgHint = accion === "alimento" && !values.kg && values.bags && check.result?.row?.kg ? fmtN(Number(check.result.row.kg), 1) : undefined;
               return (
                 <tr key={c.id} className={check.status === "error" ? "is-bad" : check.status === "aviso" ? "is-warn" : ""}>
-                  <th scope="row">{c.pond}{day && cfg.hasRecordOn(c, day) && <span className="row-note">ya tiene ese día</span>}</th>
+                  <th scope="row">{c.pond}{farmLabel?.(c.farm_id) && <span className="cell-sub">{farmLabel(c.farm_id)}</span>}{day && cfg.hasRecordOn(c, day) && <span className="row-note">ya tiene ese día</span>}</th>
                   {cfg.info.map((i) => <td key={i.label} className="num" data-l={i.label}>{i.v(c, today)}</td>)}
                   {cfg.inputs.map((i) => (
                     <td key={i.name} className={`num${bad?.has(i.name) ? " cell-bad" : ""}`} data-l={i.label}>
