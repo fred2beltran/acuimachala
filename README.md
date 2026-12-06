@@ -1,6 +1,6 @@
 # Acuimachala
 
-Software web por suscripción para camaroneras: piscinas, siembras, registro diario
+Software web para camaroneras: piscinas, siembras, registro diario
 (alimento, calidad de agua, muestreos), cosechas, gastos e indicadores
 (FCR, supervivencia, biomasa, costo por libra, costo por ha·día).
 Multiempresa: cada camaronera cliente solo ve sus propios datos.

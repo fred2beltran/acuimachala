@@ -8,9 +8,8 @@ import { Delta, Metric } from "@/components/Metric";
 import { Sparkline } from "@/components/Sparkline";
 import { IconField } from "@/components/icons";
 import { RecordForm } from "@/components/RecordFields";
-import { CostForm } from "@/components/CostForm";
+import { CycleSteps, type Step } from "@/components/CycleSteps";
 import { loadCostOptions } from "@/lib/costos-registro";
-import { saveCost } from "../../costos/registros/actions";
 import { Historial } from "./Historial";
 import type { RecordContext, RecordKind } from "@/lib/registro";
 import { feedByDay, feedSignals, pctChange, survivalSignals } from "@/lib/dashboard";
@@ -25,7 +24,8 @@ export const metadata: Metadata = { title: "Ciclo" };
 
 const TABS = [
   { id: "resumen", label: "Resumen" },
-  { id: "registrar", label: "Registrar" },
+  // Solo administración y con el ciclo abierto: el registro diario va en Registrar (funciona sin señal).
+  { id: "registrar", label: "Cosecha y cierre" },
   { id: "graficos", label: "Gráficos" },
   { id: "historial", label: "Historial" },
 ] as const;
@@ -67,15 +67,25 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
     : [];
 
   // Listas del formulario de costos (categorías, proveedores, ciclos): solo donde se usan.
-  const needCosts = isAdmin && ((tabParam === "registrar" && open) || (tabParam === "historial" && editar?.startsWith("expenses.")));
+  const needCosts = isAdmin && tabParam === "historial" && editar?.startsWith("expenses.");
   const costOptions = needCosts ? await loadCostOptions(supabase, raw.cycle.company_id, today(), id) : undefined;
 
-  const tabs = TABS.filter((t) => t.id !== "registrar" || open);
+  const tabs = TABS.filter((t) => t.id !== "registrar" || (open && isAdmin));
   const tab: Tab = tabs.some((t) => t.id === tabParam) ? (tabParam as Tab) : "resumen";
   const href = (t: Tab) => `/ciclos/${id}${t === "resumen" ? "" : `?tab=${t}`}`;
   // El aviso de un formulario va junto a ese formulario; los demás, arriba.
   const formMsg = (name: string) => (form === name ? <Flash ok={ok} error={error} /> : null);
   const isOpen = (name: string, byDefault = false) => form === name || (!form && byDefault);
+
+  // Paso del ciclo: engorde hasta la primera cosecha; con cosecha, toca cerrar.
+  const step: Step = !open ? 5 : k.harvestedLb > 0 ? 4 : 3;
+  const nextStep =
+    step === 3 ? { text: "Anota el alimento y el agua cada día y un muestreo cada semana.", href: `/registrar?accion=alimento&ciclo=${id}`, cta: "Registrar hoy" }
+    : step === 4 ? (isAdmin
+        ? { text: "Cuando salga la última cosecha, cierra el ciclo.", href: `${href("registrar")}&form=cierre`, cta: "Cosecha y cierre" }
+        : { text: "La administración registra las cosechas y cierra el ciclo." })
+    : isAdmin ? { text: "Para empezar otro, prepara y vuelve a sembrar la piscina.", href: `/piscinas/siembra?piscina=${raw.cycle.pond_id}`, cta: "Sembrar de nuevo" }
+    : { text: "Para empezar otro, la administración vuelve a sembrar la piscina." };
 
   const day = today();
   const lastWater = raw.water[0] ?? null;
@@ -119,6 +129,8 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
         </div>
       </header>
 
+      <CycleSteps current={step} next={nextStep} />
+
       <nav className="page-tabs" aria-label="Secciones del ciclo">
         {tabs.map((t) => (
           <Link key={t.id} href={href(t.id)} aria-current={tab === t.id ? "page" : undefined} replace scroll={false}>{t.label}</Link>
@@ -160,9 +172,9 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
               <p className="tile-foot">{k.populationSource === "siembra" && k.fcr != null ? "Estimado con lo sembrado (mínimo posible)" : "Conversión: kg de alimento por kg ganado"}</p>
             </article>
             <article className="tile">
-              <p className="tile-label">Costo por libra</p>
-              <p className="tile-value"><span className="unit unit-pre">USD</span>{fmt(k.costPerLb, 2)}</p>
-              <p className="tile-foot">Costo acumulado USD {fmt(k.totalCost)}</p>
+              <p className="tile-label">Alimento total</p>
+              <p className="tile-value">{fmt(k.feedKg)}<span className="unit">kg</span></p>
+              <p className="tile-foot">{fmt(feed7)} kg en los últimos 7 días</p>
             </article>
           </section>
 
@@ -212,11 +224,13 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
             </section>
           </div>
 
+          {isAdmin && (
           <section className="panel" aria-labelledby="dinero">
-            <header className="panel-head"><h2 id="dinero">Dinero</h2></header>
+            <header className="panel-head"><h2 id="dinero">Dinero</h2><span className="panel-meta">Se calcula solo con siembra, bodega y cosechas</span></header>
             <div className="panel-body">
               <dl className="metric-grid metric-grid-4">
                 <Metric label="Costo total" value={`USD ${fmt(k.totalCost)}`} />
+                <Metric label="Costo por libra" value={`USD ${fmt(k.costPerLb, 2)}`} />
                 <Metric label="Costo por ha y día" value={`USD ${fmt(k.costPerHaDay, 2)}`} />
                 <Metric label="Ventas" value={`USD ${fmt(k.revenue)}`} />
                 <Metric label="Margen" value={`USD ${fmt(k.margin)}`} bad={k.revenue > 0 && k.margin < 0} />
@@ -225,6 +239,7 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
             {(data.indirectCost ?? 0) !== 0 && <p className="panel-foot">Incluye USD {fmt(data.indirectCost, 2)} de costos de todos los ciclos activos (prorrateo).</p>}
             <p className="panel-foot">Ver todos los registros en <Link href={href("historial")} replace scroll={false}>Historial</Link> o descargar el <a href={`/ciclos/${id}/excel`}>Excel del ciclo</a>.</p>
           </section>
+          )}
         </>
       )}
 
@@ -239,32 +254,23 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
 
       {tab === "registrar" && open && (
         <>
-          <section className="panel" aria-labelledby="diario">
-            <header className="panel-head"><h2 id="diario">Registro diario</h2></header>
-            <p className="panel-note">En el muelle o sin señal, usa <Link href={`/registrar?accion=alimento&ciclo=${id}`} prefetch={false}>Registrar</Link>: guarda en el teléfono y envía al volver la conexión.</p>
-            <div className="panel-body">
-            <details open={isOpen("feedings", true)}>
-              <summary>Alimentación</summary>
-              {formMsg("feedings")}
-              <RecordForm kind="feedings" ctx={recordCtx} action={act("feedings")} />
-            </details>
-            <details open={isOpen("water_readings")}>
-              <summary>Calidad de agua</summary>
-              {formMsg("water_readings")}
-              <RecordForm kind="water_readings" ctx={recordCtx} action={act("water_readings")} />
-            </details>
-            <details open={isOpen("samplings")}>
-              <summary>Muestreo (grameo y población)</summary>
-              {formMsg("samplings")}
-              <RecordForm kind="samplings" ctx={recordCtx} action={act("samplings")} />
-            </details>
-            </div>
-          </section>
-
           {isAdmin && (
             <section className="panel" aria-labelledby="admin-reg">
-              <header className="panel-head"><h2 id="admin-reg">Cosechas, costos y cierre</h2><span className="panel-meta">Solo administradores</span></header>
+              <header className="panel-head"><h2 id="admin-reg">Cosecha y cierre</h2><span className="panel-meta">Solo administradores</span></header>
               <div className="panel-body">
+                <details open={isOpen("harvests", true)}>
+                  <summary>Cosecha</summary>
+                  {formMsg("harvests")}
+                  <RecordForm kind="harvests" ctx={recordCtx} action={act("harvests")} />
+                </details>
+                <details open={isOpen("cierre")}>
+                  <summary>Cerrar ciclo</summary>
+                  {formMsg("cierre")}
+                  <form action={closeCycle.bind(null, id)} className="inline">
+                    <label>Fecha de cierre<input name="closed_at" type="date" defaultValue={today()} required /></label>
+                    <SubmitButton pending="Cerrando…" confirm={`¿Cerrar el ciclo de ${raw.cycle.ponds.name}? Ya no se podrán agregar registros.`}>Cerrar ciclo</SubmitButton>
+                  </form>
+                </details>
                 <details open={isOpen("siembra")}>
                   <summary>Corregir siembra</summary>
                   {formMsg("siembra")}
@@ -277,34 +283,6 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
                     <SubmitButton pending="Guardando…">Guardar cambios</SubmitButton>
                   </form>
                   <p className="muted small-note">El costo de larva en Costos se corrige solo. Si el mes de la siembra ya está cerrado, reábrelo primero en Costos › Cierre y ERP.</p>
-                </details>
-                <details open={isOpen("harvests")}>
-                  <summary>Cosecha</summary>
-                  {formMsg("harvests")}
-                  <RecordForm kind="harvests" ctx={recordCtx} action={act("harvests")} />
-                </details>
-                <details open={isOpen("expenses")}>
-                  <summary>Costo</summary>
-                  {formMsg("expenses")}
-                  {costOptions && (
-                    <CostForm
-                      action={saveCost}
-                      companyId={raw.cycle.company_id}
-                      options={costOptions}
-                      cycleId={id}
-                      ctx={recordCtx}
-                      back={`/ciclos/${id}?tab=registrar&form=expenses`}
-                      retry={`/ciclos/${id}?tab=registrar&form=expenses`}
-                    />
-                  )}
-                </details>
-                <details open={isOpen("cierre")}>
-                  <summary>Cerrar ciclo</summary>
-                  {formMsg("cierre")}
-                  <form action={closeCycle.bind(null, id)} className="inline">
-                    <label>Fecha de cierre<input name="closed_at" type="date" defaultValue={today()} required /></label>
-                    <SubmitButton pending="Cerrando…" confirm={`¿Cerrar el ciclo de ${raw.cycle.ponds.name}? Ya no se podrán agregar registros.`}>Cerrar ciclo</SubmitButton>
-                  </form>
                 </details>
               </div>
             </section>

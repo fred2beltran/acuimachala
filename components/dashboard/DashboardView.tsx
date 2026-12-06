@@ -122,12 +122,14 @@ export function DashboardView({ company, day, rows: allRows, farms, ranges, isAd
 
       {allRows.length === 0 ? (
         <section className="panel empty">
-          <h2>Empieza en 3 pasos</h2>
+          <h2>Cómo empezar</h2>
           <ol className="steps">
-            <li>{isAdmin ? <Link href="/piscinas">Crea tus piscinas</Link> : "Pide al administrador que cree las piscinas"} con su área en hectáreas.</li>
-            <li>Registra la <b>siembra</b> de cada piscina (fecha y larvas).</li>
-            <li>Cada día, usa <Link href="/registrar" prefetch={false}>Registrar</Link> en el celular para anotar alimento, agua y muestreos, con o sin señal.</li>
+            <li><b>Preparar:</b> {isAdmin ? <Link href="/piscinas">crea tus piscinas</Link> : "pide al administrador que cree las piscinas"} con su área en hectáreas.</li>
+            <li><b>Sembrar:</b> {isAdmin ? <Link href="/piscinas/siembra">registra la siembra</Link> : "la administración registra la siembra"} de cada piscina (fecha y larvas).</li>
+            <li><b>Engorde:</b> cada día, en <Link href="/registrar" prefetch={false}>Registrar</Link>, anota alimento y agua; una vez por semana, el muestreo. Funciona con o sin señal.</li>
+            <li><b>Cosechar y cerrar:</b> al final, la administración registra la cosecha y cierra el ciclo.</li>
           </ol>
+          <p className="muted small">Los costos y la contabilidad se calculan solos con lo que se registra.</p>
         </section>
       ) : (
         <>
@@ -135,17 +137,17 @@ export function DashboardView({ company, day, rows: allRows, farms, ranges, isAd
             <article className="tile tile-wide">
               <p className="tile-label">Biomasa en pie</p>
               <p className="tile-value">{fmt(totals.biomassLb)}<span className="unit">lb</span></p>
-              <p className="tile-foot">{fmt(totals.ha, 1)} ha en producción · supervivencia {totals.survivalPct == null ? "sin conteos" : `${fmt(totals.survivalPct, 1)} %`}</p>
+              <p className="tile-foot">Libras de camarón en las piscinas hoy · {fmt(totals.ha, 1)} ha en producción</p>
             </article>
             <article className="tile">
               <p className="tile-label">FCR de la finca</p>
               <p className="tile-value">{fmt(totals.fcr, 2)}</p>
-              <p className="tile-foot">kg de alimento por kg producido</p>
+              <p className="tile-foot">kg de alimento por cada kg de camarón (menos es mejor)</p>
             </article>
             <article className="tile">
-              <p className="tile-label">Costo por libra</p>
-              <p className="tile-value"><span className="unit unit-pre">USD</span>{fmt(totals.costPerLb, 2)}</p>
-              <p className="tile-foot">Costo acumulado USD {fmt(totals.cost)}</p>
+              <p className="tile-label">Supervivencia</p>
+              <p className="tile-value">{totals.survivalPct == null ? "—" : <>{fmt(totals.survivalPct, 1)}<span className="unit">%</span></>}</p>
+              <p className="tile-foot">{totals.survivalPct == null ? "Falta un conteo de población" : "Camarones vivos de cada 100 sembrados"}</p>
             </article>
             <article className="tile tile-wide">
               <div className="tile-row">
@@ -257,7 +259,6 @@ export function DashboardView({ company, day, rows: allRows, farms, ranges, isAd
                     <th scope="col" className="num hide-sm">g/sem</th>
                     <th scope="col" className="num hide-sm">Superv.</th>
                     <th scope="col" className="num">FCR</th>
-                    <th scope="col" className="num hide-sm">USD/lb</th>
                     <th scope="col" className="num hide-sm">Biomasa</th>
                   </tr>
                 </thead>
@@ -276,11 +277,10 @@ export function DashboardView({ company, day, rows: allRows, farms, ranges, isAd
                       <td className="num hide-sm">{fmt(r.k.weeklyGrowthG, 2)}</td>
                       <td className="num hide-sm">{r.k.survivalPct == null ? "sin conteo" : `${fmt(r.k.survivalPct, 1)} %`}</td>
                       <td className="num">{fmt(r.k.fcr, 2)}</td>
-                      <td className="num hide-sm">{fmt(r.k.costPerLb, 2)}</td>
                       <td className="num hide-sm">{fmt(r.k.biomassLb)} lb</td>
                     </tr>
                   ))}
-                  {visible.length === 0 && <tr><td colSpan={9} className="muted">Ninguna piscina en este estado.</td></tr>}
+                  {visible.length === 0 && <tr><td colSpan={8} className="muted">Ninguna piscina en este estado.</td></tr>}
                 </tbody>
               </table>
             </div>
@@ -329,12 +329,14 @@ export function DashboardView({ company, day, rows: allRows, farms, ranges, isAd
             </>
           ) : <p className="muted small">Sin lecturas de agua todavía.</p>}
 
+          {isAdmin && <>
           <h3 className="section-label">Dinero</h3>
           <dl className="metric-grid">
             <Metric label="Costo total" value={`USD ${fmt(selected.k.totalCost)}`} />
             <Metric label="Costo por libra" value={`USD ${fmt(selected.k.costPerLb, 2)}`} />
             <Metric label="Costo ha·día" value={`USD ${fmt(selected.k.costPerHaDay, 2)}`} />
           </dl>
+          </>}
           <p className="small"><a href={`/ciclos/${selected.id}/excel`}>Descargar Excel de este ciclo</a></p>
         </Drawer>
       )}

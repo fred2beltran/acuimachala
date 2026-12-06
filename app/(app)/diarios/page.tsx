@@ -5,6 +5,7 @@ import { Drawer } from "@/components/Drawer";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { fmt, requireCompany } from "@/lib/data";
+import { CostosTabs } from "../costos/CostosHead";
 import { fmtDate } from "@/lib/format";
 import { consolidateMonth, entryStatus, entryTotals, monthDoc, monthRange, monthStatus, SOURCES, type MonthLine, type Source } from "@/lib/diarios";
 import { markExported, rebuildEntries } from "./actions";
@@ -99,6 +100,7 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
           </form>
         )}
       </div>
+      <CostosTabs active="/diarios" />
       {!open && <Flash ok={sp.ok} error={sp.error} />}
 
       {missingTable ? (

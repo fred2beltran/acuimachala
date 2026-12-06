@@ -7,7 +7,10 @@ const TABS = [
   { href: "/costos", label: "Centros y libro" },
   { href: "/costos/prorrateo", label: "Prorrateo" },
   { href: "/costos/contabilidad", label: "Cierre y ERP" },
+  { href: "/cuentas-contables", label: "Cuentas contables" },
+  { href: "/diarios", label: "Diarios" },
 ] as const;
+type TabHref = (typeof TABS)[number]["href"];
 
 export const STATUS_LABEL: Record<PeriodStatus, { text: string; cls: string }> = {
   abierto: { text: "Abierto", cls: "verde" },
@@ -17,7 +20,7 @@ export const STATUS_LABEL: Record<PeriodStatus, { text: string; cls: string }> =
 
 /** Cabecera común de Costos: título, período elegido con su estado y pestañas. */
 export function CostosHead({ active, title, sub, period, status, today }: {
-  active: (typeof TABS)[number]["href"];
+  active: TabHref;
   title: string;
   sub: string;
   period: string;
@@ -43,12 +46,22 @@ export function CostosHead({ active, title, sub, period, status, today }: {
           <span className={`status ${st.cls}`}>{st.text}</span>
         </form>
       </header>
-      <nav className="chips costos-tabs" aria-label="Secciones de costos">
-        {TABS.map((t) => (
-          <Link key={t.href} href={`${t.href}?periodo=${period.slice(0, 7)}`} aria-current={t.href === active ? "true" : undefined}>{t.label}</Link>
-        ))}
-      </nav>
+      <CostosTabs active={active} period={period} />
     </>
+  );
+}
+
+/**
+ * Pestañas de Administración › Costos y contabilidad. Todo esto corre detrás del trabajo diario:
+ * se alimenta solo de siembras, descargos de bodega y cosechas.
+ */
+export function CostosTabs({ active, period }: { active: TabHref; period?: string }) {
+  return (
+    <nav className="chips costos-tabs" aria-label="Secciones de costos y contabilidad">
+      {TABS.map((t) => (
+        <Link key={t.href} href={period && t.href.startsWith("/costos") ? `${t.href}?periodo=${period.slice(0, 7)}` : t.href} aria-current={t.href === active ? "true" : undefined}>{t.label}</Link>
+      ))}
+    </nav>
   );
 }
 
