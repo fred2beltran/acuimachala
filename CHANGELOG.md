@@ -7,6 +7,39 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.12.0 — sin publicar
+
+Cada cosecha genera su diario contable cuadrado.
+
+- Débito: inventario de camarón cosechado (cuenta débito del producto camarón del ERP, movimiento Cosecha). Crédito: 1.2.03.01.001 Animales vivos (cuenta crédito del mismo producto). Valor: costo acumulado de la corrida.
+- El costo se reparte entre las cosechas de la corrida según las libras. Los raleos se valoran cuando llega la cosecha final (o se cierra la corrida); antes quedan «incompletos».
+- El producto camarón se elige en Ajustes › Descargo de bodega. Cosecha anulada: su diario queda anulado.
+- Asiento provisional, a ajustar con las directrices técnicas de cosecha.
+
+Migraciones: `0030_diario_cosecha`.
+
+## 0.11.0 — sin publicar
+
+El descargo de bodega sirve para cualquier producto del ERP y funciona sin señal.
+
+- Cada línea es **alimento** (crea el registro de alimento de la piscina, como antes) o **insumo** (cal, probiótico, melaza, combustible…): el insumo no pide kg y carga su costo a la etapa de la corrida. La app lo decide por la línea, grupo, categoría o nombre del producto en el ERP (balanceado o alimento = alimento).
+- Sin señal: se busca en el último stock leído en el teléfono y, al grabar, el descargo queda en el teléfono. Cuando vuelve la señal se envía solo; el servidor lee el saldo del ERP en ese momento y lo graba solo si alcanza. Si no alcanza, queda como borrador con el motivo.
+- Un descargo reenviado nunca se graba dos veces.
+- El descargo nuevo se puede abrir sin señal (se guarda en el teléfono como Registrar).
+
+Migraciones: `0029_descargo_insumos_sin_senal`.
+
+## 0.10.0 — sin publicar
+
+Todo lo que mueve dinero o inventario entra por el ERP y genera su diario cuadrado.
+
+- El alimento se registra solo con un descargo de bodega (productos, stock y costo del ERP). Registrar › Alimento lleva al descargo.
+- Ya no se registran costos a mano ni movimientos manuales del libro. Los anteriores quedan en «Costos manuales (histórico)»: se pueden anular, no editar.
+- El costo de la larva sale solo de la siembra con larva del ERP; «Corregir siembra» ya no lo cambia.
+- Agua y muestreos siguen registrándose a mano (son mediciones).
+
+Migraciones: `0028_sin_registros_manuales`.
+
 ## 0.9.0 — 2026-12-06
 
 Primera versión numerada, antes de entrar a producción.

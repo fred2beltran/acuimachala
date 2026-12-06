@@ -315,7 +315,7 @@ export function DashboardView({ company, day, rows: allRows, farms, ranges, isAd
           <p className="muted small">Sembrada el {fmtDate(selected.stocking)} · {selected.k.daysOfCulture} días · {fmt(selected.hectares, 2)} ha</p>
 
           <div className="drawer-actions">
-            <Link href={`/registrar?accion=alimento&ciclo=${selected.id}`} prefetch={false} className="btn"><IconField size={18} />Registrar</Link>
+            <Link href={`/registrar?accion=agua&ciclo=${selected.id}`} prefetch={false} className="btn"><IconField size={18} />Registrar</Link>
             <Link href={`/ciclos/${selected.id}`} className="btn btn-ghost">Ver ciclo completo</Link>
           </div>
 

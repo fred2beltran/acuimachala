@@ -1,5 +1,5 @@
 "use server";
-// Descargo de alimento: borrador, confirmar (con stock del ERP leído en ese momento), anular,
+// Descargo de bodega (alimento e insumos): borrador, confirmar (con stock del ERP leído en ese momento), anular,
 // contabilizar y consultar stock. Las reglas finales las aplica la base (migración 0018).
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -14,17 +14,17 @@ export type StockResult = { ok: true; items: StockItem[]; at: string } | { ok: f
 const dbMessage = (e: { code?: string; message: string }) =>
   e.code === "PGRST202" || e.code === "42883" || e.code === "42P01" ? "Falta ejecutar la migración 0018_descargo_alimento.sql en Supabase" : e.message;
 
-async function save(id: string | null, header: IssueHeader, lines: IssueLine[]): Promise<SaveResult> {
+async function save(id: string | null, header: IssueHeader, lines: IssueLine[], clientId?: string | null): Promise<SaveResult> {
   const { supabase, membership } = await requireCompany();
-  const { data, error } = await supabase.rpc("save_feed_issue", { p: toPayload(id, membership.company_id, header, lines) });
+  const { data, error } = await supabase.rpc("save_feed_issue", { p: toPayload(id, membership.company_id, header, lines, clientId) });
   if (error) return { ok: false, message: dbMessage(error) };
   const d = data as { id: string; doc_number: number; saved_at: string };
   return { ok: true, id: d.id, doc_number: d.doc_number, saved_at: d.saved_at };
 }
 
 /** Guardar borrador (Ctrl+S y autoguardado): no toca el stock. */
-export async function saveIssueAction(id: string | null, header: IssueHeader, lines: IssueLine[]): Promise<SaveResult> {
-  return save(id, header, lines);
+export async function saveIssueAction(id: string | null, header: IssueHeader, lines: IssueLine[], clientId?: string | null): Promise<SaveResult> {
+  return save(id, header, lines, clientId);
 }
 
 /** Stock de la bodega, tal como lo da el ERP. */
@@ -42,13 +42,18 @@ export async function stockAction(warehouseId: string): Promise<StockResult> {
  * TODO(erp): el egreso se registra en el ERP aparte y se anota al contabilizar; generarlo desde aquí cuando
  * se defina la interfaz de escritura del ERP.
  */
-export async function confirmIssueAction(id: string | null, header: IssueHeader, lines: IssueLine[]): Promise<ConfirmResult> {
+export async function confirmIssueAction(id: string | null, header: IssueHeader, lines: IssueLine[], clientId?: string | null): Promise<ConfirmResult> {
   const { supabase, membership } = await requireCompany();
+  // Descargo hecho sin señal que ya llegó en un envío anterior (se cortó antes de la respuesta): no se graba dos veces.
+  if (!id && clientId) {
+    const prev = await supabase.from("feed_issues").select("id, doc_number, status").eq("id", clientId).eq("company_id", membership.company_id).maybeSingle();
+    if (prev.data && prev.data.status !== "borrador") return { ok: true, id: prev.data.id, doc_number: prev.data.doc_number, lines: lines.filter((l) => l.item_code).length };
+  }
   const codes = [...new Set(lines.filter((l) => l.item_code).map((l) => l.item_code))];
   const stock = header.warehouse_id ? await loadWarehouseStock(supabase, membership.company_id, header.warehouse_id, codes) : null;
   // El costo es el promedio del ERP en este momento (si el ERP no lo da, queda el escrito).
   const cost = new Map((stock?.ok ? stock.items : []).filter((i) => i.unitCost != null).map((i) => [i.code, String(i.unitCost)]));
-  const saved = await save(id, header, lines.map((l) => (cost.has(l.item_code) ? { ...l, unit_cost: cost.get(l.item_code)! } : l)));
+  const saved = await save(id, header, lines.map((l) => (cost.has(l.item_code) ? { ...l, unit_cost: cost.get(l.item_code)! } : l)), clientId);
   if (!saved.ok) return saved;
   if (!stock) return { ok: false, message: "Elige la bodega", id: saved.id, doc_number: saved.doc_number };
   if (!stock.ok) return { ok: false, message: `Se guardó como borrador, pero no se pudo leer el stock del ERP: ${stock.message}`, id: saved.id, doc_number: saved.doc_number };

@@ -12,8 +12,11 @@ export const ACCIONES: Record<Accion, { kind: Kind; label: string; bulk: boolean
   agua: { kind: "water_readings", label: "Agua", bulk: true },
   cosechas: { kind: "harvests", label: "Cosechas", bulk: false, adminOnly: true },
 };
-export const parseAccion = (s: string | null | undefined): Accion => (s && s in ACCIONES ? (s as Accion) : "alimento");
-export const accionHref = (a: Accion, cycleId?: string) => `/registrar?accion=${a}${cycleId ? `&ciclo=${cycleId}` : ""}`;
+export const parseAccion = (s: string | null | undefined): Accion => (s && s in ACCIONES ? (s as Accion) : "agua");
+/** Alimento: solo con descargo de bodega (productos y stock del ERP, con su diario). El resto, en Registrar. */
+export const FEED_HREF = "/bodega/descargo/nuevo";
+export const accionHref = (a: Accion, cycleId?: string) =>
+  a === "alimento" ? FEED_HREF : `/registrar?accion=${a}${cycleId ? `&ciclo=${cycleId}` : ""}`;
 
 /** Etapa actual de la corrida (centros .10, .30 y .40 de Costos). */
 export type Stage = "10" | "30" | "40";

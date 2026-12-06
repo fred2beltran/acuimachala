@@ -188,7 +188,7 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
                       <td className="num hide-sm">{r.closedCount}</td>
                       <td className="row-actions">
                         {r.open ? (
-                          <Link href={`/registrar?accion=alimento&ciclo=${r.open.id}`} prefetch={false} className="btn btn-ghost btn-sm" aria-label={`Registrar en ${r.name}`}>
+                          <Link href={`/registrar?accion=agua&ciclo=${r.open.id}`} prefetch={false} className="btn btn-ghost btn-sm" aria-label={`Registrar en ${r.name}`}>
                             <IconField size={16} /><span className="hide-sm">Registrar</span>
                           </Link>
                         ) : isAdmin ? (

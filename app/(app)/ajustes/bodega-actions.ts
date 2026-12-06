@@ -30,6 +30,8 @@ export async function saveSettings(f: FormData) {
     erp_company: s(f, "erp_company") || "1",
     erp_branch: s(f, "erp_branch") || "1",
     confirm_limit_usd: limit ? num(limit) : null,
+    // Producto camarón del ERP: sus cuentas (movimiento cosecha) arman el diario de cada cosecha (0030).
+    harvest_item_code: s(f, "harvest_item_code") || null,
     updated_at: new Date().toISOString(),
   });
   if (error) back("error", dbError(error), "#descargo-bodega");

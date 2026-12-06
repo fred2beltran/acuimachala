@@ -1,12 +1,13 @@
 import { APP_NAME } from "@/lib/brand";
 import { requireCompany } from "@/lib/data";
 import { AppNav } from "@/components/AppNav";
+import { ColaDescargos } from "@/components/ColaDescargos";
 import { loadPendingCounts } from "@/lib/acciones-data";
 import { signOut } from "../login/actions";
 import { switchCompany } from "./actions";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const { supabase, membership, memberships } = await requireCompany();
+  const { supabase, membership, memberships, user } = await requireCompany();
   const [{ data: isOwner }, pendingByAction, explainRes] = await Promise.all([
     supabase.rpc("is_platform_admin"),
     loadPendingCounts(supabase, membership.company_id).catch(() => null),
@@ -38,6 +39,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         pendingByAction={pendingByAction}
       />
       <main id="contenido" tabIndex={-1}>
+        <ColaDescargos companyId={membership.company_id} userId={user.id} />
         {children}
       </main>
     </div>

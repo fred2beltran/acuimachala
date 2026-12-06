@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { CostForm } from "@/components/CostForm";
 import { Drawer } from "@/components/Drawer";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
@@ -12,7 +11,7 @@ import { costsReady, periodStatus } from "@/lib/costos-data";
 import { loadCostOptions } from "@/lib/costos-registro";
 import { categoryLabel, COST_STAGES, docLabel, FIELDS, PAYMENT_METHODS } from "@/lib/registro";
 import { CostosHead, MissingMigration } from "../CostosHead";
-import { copyRecurring, restoreCost, saveCost, updateCost, voidCost } from "./actions";
+import { restoreCost, voidCost } from "./actions";
 
 export const metadata: Metadata = { title: "Registro de costos" };
 
@@ -59,7 +58,7 @@ export default async function CostRecordsPage({ searchParams }: { searchParams: 
 
   return (
     <>
-      <CostosHead active="/costos/registros" title="Registro de costos" sub="Costos de un ciclo o de todos los ciclos activos (se prorratean solos)" period={period} status={status} today={day} />
+      <CostosHead active="/costos/registros" title="Costos manuales (histórico)" sub="Costos registrados a mano antes de pasar todo por el ERP. Ya no se crean nuevos; se pueden anular." period={period} status={status} today={day} />
       {!sp.nuevo && !sp.editar && <Flash ok={sp.ok} error={sp.error} />}
 
       <section className="bento" aria-label="Resumen del mes">
@@ -80,18 +79,11 @@ export default async function CostRecordsPage({ searchParams }: { searchParams: 
           <h2 id="costos-mes">Costos registrados</h2>
           <span className="count">{rows.length}</span>
           <div className="page-actions panel-meta">
-            {open && (
-              <form action={copyRecurring}>
-                <input type="hidden" name="period" value={period} />
-                <SubmitButton className="secondary btn-sm" pending="Copiando…" confirm={`¿Copiar a ${periodLabel(period)} los costos recurrentes de ${prevLabel}? Los que ya se copiaron no se repiten.`}>Copiar recurrentes de {prevLabel}</SubmitButton>
-              </form>
-            )}
-            {open && <Link href={`${here}&nuevo=1`} scroll={false} className="btn btn-sm">Registrar costo</Link>}
           </div>
         </header>
-        {!open && <p className="panel-note">El mes está cerrado: para registrar o corregir costos, reábrelo en Cierre y ERP.</p>}
+        <p className="panel-note">Los costos entran ahora por el ERP: alimento e insumos con el descargo de bodega, larva con la siembra; mano de obra y servicios se leerán del ERP.{!open && " El mes está cerrado: para anular un costo, reábrelo en Cierre y ERP."}</p>
         {rows.length === 0 ? (
-          <p className="panel-note">Sin costos en {periodLabel(period)}. {open && <Link href={`${here}&nuevo=1`} scroll={false}>Registra el primero</Link>}</p>
+          <p className="panel-note">Sin costos manuales en {periodLabel(period)}.</p>
         ) : (
           <div className="table-wrap">
             <table className="data records">
@@ -136,21 +128,6 @@ export default async function CostRecordsPage({ searchParams }: { searchParams: 
         {recurring > 0 && <p className="panel-note">{recurring} {recurring === 1 ? "costo marcado" : "costos marcados"} como recurrente{recurring === 1 ? "" : "s"} este mes.</p>}
       </section>
 
-      {sp.nuevo && open && (
-        <Drawer title="Registrar costo" closeHref={here}>
-          <Flash ok={undefined} error={sp.error} />
-          <CostForm
-            action={saveCost}
-            companyId={cid}
-            options={options}
-            defaultAssign="ciclo"
-            back={here}
-            retry={`${here}&nuevo=1`}
-            cancelHref={here}
-          />
-        </Drawer>
-      )}
-
       {editing && (
         <Drawer title={`Costo ${docLabel("expenses", editing.doc_number)}`.trim()} closeHref={here}>
           <Flash ok={sp.ok} error={sp.error} />
@@ -174,17 +151,6 @@ export default async function CostRecordsPage({ searchParams }: { searchParams: 
             </>
           ) : open ? (
             <>
-              <CostForm
-                key={editing.id}
-                action={updateCost}
-                companyId={cid}
-                options={options}
-                initial={editing}
-                back={here}
-                retry={`${here}&editar=${editing.id}`}
-                cancelHref={here}
-                submitLabel="Guardar cambios"
-              />
               <form action={voidCost} className="drawer-danger form-stack">
                 <input type="hidden" name="id" value={editing.id} />
                 <input type="hidden" name="back" value={here} />

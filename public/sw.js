@@ -1,19 +1,22 @@
-// Service worker de Acuimachala: permite abrir Registrar (alimento, muestreos, agua y cosechas) sin señal.
-// Solo guarda esa pantalla y los archivos estáticos de la app; los datos viajan
-// directo a Supabase y nunca se guardan aquí.
-const CACHE = "zora-campo-v26";
+// Service worker de Acuimachala: permite abrir sin señal Registrar (agua, muestreos, cosechas) y el
+// descargo de bodega. Solo guarda esas pantallas y los archivos estáticos de la app; los datos viajan
+// al servidor y nunca se guardan aquí.
+const CACHE = "zora-campo-v27";
 const CAMPO = "/registrar";
+const DESCARGO = "/bodega/descargo/nuevo";
 
-async function cacheCampo() {
+async function cachePage(path) {
   const cache = await caches.open(CACHE);
-  const res = await fetch(CAMPO, { credentials: "same-origin", cache: "no-store" });
+  const res = await fetch(path, { credentials: "same-origin", cache: "no-store" });
   if (!res.ok || res.redirected) return;
   const html = await res.clone().text();
-  await cache.put(CAMPO, res);
+  await cache.put(path, res);
   // Los scripts y estilos que usa la pantalla, para que funcione sin señal.
   const assets = [...new Set(html.match(/\/_next\/static\/[^"'\s)\\]+/g) || [])];
   await Promise.all(assets.map((a) => cache.match(a).then((hit) => hit || cache.add(a).catch(() => {}))));
 }
+
+const cacheCampo = () => Promise.all([cachePage(CAMPO), cachePage(DESCARGO)]);
 
 self.addEventListener("install", (e) => {
   self.skipWaiting();
@@ -54,13 +57,13 @@ self.addEventListener("fetch", (e) => {
   if (req.mode === "navigate") {
     e.respondWith(
       fetch(req).then((res) => {
-        if (url.pathname === CAMPO && res.ok && !res.redirected) {
+        if ((url.pathname === CAMPO || url.pathname === DESCARGO) && res.ok && !res.redirected) {
           const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(CAMPO, copy));
+          caches.open(CACHE).then((c) => c.put(url.pathname, copy));
         }
         return res;
       }).catch(() =>
-        caches.match(CAMPO).then((hit) => hit || new Response(
+        caches.match(url.pathname.startsWith("/bodega/descargo") ? DESCARGO : CAMPO).then((hit) => hit || new Response(
           "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><title>Sin señal</title>" +
           "<body style='font-family:system-ui;padding:24px'><h1>Sin señal</h1><p>Abre Acuimachala una vez con conexión y entra a <b>Registrar</b> para poder registrar sin señal.</p>",
           { headers: { "content-type": "text/html; charset=utf-8" } },

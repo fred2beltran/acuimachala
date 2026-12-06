@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  available, checkIssue, unitFromErp, findDuplicate, issueLabel, lineFromItem, lineKg, lineSubtotal, matchItems, mergeLines, num, scanLookup, toPayload, totals,
-  type IssueHeader, type IssueLine, type StockItem,
+  available, checkIssue, kindOf, syncIssueQueue, unitFromErp, findDuplicate, issueLabel, lineFromItem, lineKg, lineSubtotal, matchItems, mergeLines, num, scanLookup, toPayload, totals,
+  type IssueHeader, type IssueLine, type QueuedIssue, type StockItem,
 } from "./bodega";
 import { mergeStock } from "./inventario-erp";
 
@@ -114,7 +114,10 @@ describe("validación del descargo", () => {
 describe("datos al servidor", () => {
   it("toPayload manda números y kg calculados, sin líneas vacías", () => {
     const p = toPayload(null, "cid", H, [line({ qty: "2,5" }), line({ item_code: "" })]);
-    expect(p.lines).toEqual([{ item_code: "BAL35", item_name: "Balanceado 35%", unit: "saco", unit_name: "SACO", kg_per_unit: 1, cycle_id: "c1", phase_code: "30", qty: 2.5, kg: 250, unit_cost: 30 }]);
+    expect(p.lines).toEqual([{ item_code: "BAL35", item_name: "Balanceado 35%", unit: "saco", unit_name: "SACO", kg_per_unit: 1, cycle_id: "c1", phase_code: "30", qty: 2.5, kg: 250, unit_cost: 30, kind: "alimento" }]);
+    expect(p.client_id).toBeNull();
+    expect(toPayload(null, "cid", H, [], "k1").client_id).toBe("k1");
+    expect(toPayload("i1", "cid", H, [], "k1").client_id).toBeNull();
   });
   it("toma producto, unidad, código de barras, disponible y costo del ERP, sin cambiarlos", () => {
     const s = mergeStock([{ codigo: "BAL35", producto: " Balanceado 35% ", codigo_barras: " 786 ", unidad: "SACO 25 KG", linea: "ALIMENTO", grupo: null, categoria: null, marca: "X", bodega: "1", stock_actual: 120.5, costo_promedio_actual: 28.1234 }]);
@@ -136,5 +139,38 @@ describe("camaronera", () => {
     expect(checkIssue({ ...H, farm_id: "f12" }, [line()], map, { ...OPTS, cycleFarm }).blocking).toEqual([]);
     expect(checkIssue({ ...H, farm_id: "f22" }, [line()], map, { ...OPTS, cycleFarm }).blocking[0]).toMatch(/no es de la camaronera elegida/);
     expect(checkIssue(H, [line()], map, { ...OPTS, cycleFarm }).blocking).toEqual([]);
+  });
+});
+
+describe("insumos y descargo sin señal", () => {
+  it("alimento si el ERP dice balanceado o alimento; lo demás es insumo", () => {
+    expect(kindOf(item())).toBe("alimento");
+    expect(kindOf(item({ category: null, line: "ALIMENTOS" }))).toBe("alimento");
+    expect(kindOf(item({ name: "Cal agrícola", category: "QUÍMICOS", line: null }))).toBe("insumo");
+    expect(lineFromItem(item({ name: "Probiótico", category: "INSUMOS" }), "k").kind).toBe("insumo");
+  });
+  it("el insumo no pide kg ni suma kilos", () => {
+    const ins = { ...lineFromItem(item({ name: "Melaza", category: "INSUMOS", unit: "saco", unitName: "GALON" }), "i", "c1"), qty: "3" };
+    expect(lineKg(ins)).toBeNull();
+    const map = new Map([[ins.item_code, item({ unitName: "GALON" })]]);
+    const c = checkIssue({ date: "2026-12-01", warehouse_id: "w", farm_id: "", area: "", consumption_type: "alimentacion", reference: "", notes: "" }, [ins], map,
+      { today: "2026-12-01", isAdmin: true, limitUsd: null });
+    expect(c.lines.i.field.kg).toBeUndefined();
+    expect(c.totals.kg).toBe(0);
+    expect(toPayload(null, "cid", { date: "2026-12-01", warehouse_id: "w", farm_id: "", area: "", consumption_type: "alimentacion", reference: "", notes: "" }, [ins]).lines[0])
+      .toMatchObject({ kind: "insumo", kg: null });
+  });
+  it("envía en orden; sin respuesta se detiene y conserva el resto", async () => {
+    const q = (k: string): QueuedIssue => ({ clientId: k, id: null, header: {} as IssueHeader, lines: [], at: "" });
+    const r = await syncIssueQueue([q("a"), q("b"), q("c")], async (x) => {
+      if (x.clientId === "b") throw new Error("Failed to fetch");
+      return { ok: true, doc_number: 1 };
+    });
+    expect(r.done.map((d) => d.q.clientId)).toEqual(["a"]);
+    expect(r.remaining.map((x) => x.clientId)).toEqual(["b", "c"]);
+    expect(r.offline).toBe(true);
+    const r2 = await syncIssueQueue([q("a"), q("b")], async (x) => (x.clientId === "a" ? { ok: false, message: "Stock insuficiente", id: "i", doc_number: 7 } : { ok: true, doc_number: 8 }));
+    expect(r2.done).toHaveLength(2);
+    expect(r2.remaining).toEqual([]);
   });
 });

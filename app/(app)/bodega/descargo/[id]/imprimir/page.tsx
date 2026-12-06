@@ -41,7 +41,7 @@ export default async function ImprimirDescargo({ params }: { params: Promise<{ i
       </div>
       <header>
         <p className="muted">{APP_NAME} · {membership.companies.name} · impreso el {fmtDateTime(new Date().toISOString())}</p>
-        <h1>Descargo de alimento {issueLabel(i.doc_number)} <span className="muted">· {STATUS_LABEL[i.status as IssueStatus]}</span></h1>
+        <h1>Descargo de bodega {issueLabel(i.doc_number)} <span className="muted">· {STATUS_LABEL[i.status as IssueStatus]}</span></h1>
       </header>
       <dl className="issue-facts">
         <dt>Fecha</dt><dd>{fmtDate(i.date)}</dd>

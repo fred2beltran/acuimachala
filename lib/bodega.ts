@@ -1,4 +1,4 @@
-// Descargo de alimento desde la bodega: reglas puras (sin red), para el formulario y las pruebas.
+// Descargo de bodega (alimento e insumos): reglas puras (sin red), para el formulario y las pruebas.
 // Productos, stock disponible, unidad y costo vienen del ERP tal cual; la app no los convierte ni los ajusta.
 
 export type IssueStatus = "borrador" | "confirmado" | "contabilizado" | "anulado";
@@ -53,6 +53,19 @@ export type StockItem = {
   barcode?: string | null;
 };
 
+/**
+ * Qué es la línea: "alimento" crea el registro de alimento de la piscina (pide kg);
+ * "insumo" (cal, probiótico, fertilizante, combustible…) solo carga su costo a la etapa de la corrida.
+ */
+export type LineKind = "alimento" | "insumo";
+export const KIND_LABEL: Record<LineKind, string> = { alimento: "Alimento", insumo: "Insumo" };
+
+/** Alimento si la línea, grupo, categoría o nombre del ERP dice balanceado o alimento; si no, insumo. */
+export function kindOf(it: Pick<StockItem, "name" | "line" | "group" | "category">): LineKind {
+  const text = [it.line, it.group, it.category, it.name].filter(Boolean).join(" ").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase();
+  return /BALANCEAD|ALIMENT/.test(text) ? "alimento" : "insumo";
+}
+
 /** Disponible = stock del ERP, tal cual. */
 export const available = (i: Pick<StockItem, "erpStock">) => i.erpStock;
 
@@ -68,6 +81,8 @@ export type IssueLine = {
   qty: string;
   kg: string;
   unit_cost: string;
+  /** Sin valor = alimento (descargos guardados antes de 0029). */
+  kind?: LineKind;
 };
 
 export type IssueHeader = {
@@ -95,7 +110,8 @@ export function num(s: string | number | null | undefined): number | null {
 const round = (n: number, d: number) => Math.round(n * 10 ** d) / 10 ** d;
 
 /** kg de la línea para el registro de alimento: la cantidad si la unidad del ERP es kg; si no, lo escrito. */
-export function lineKg(l: Pick<IssueLine, "qty" | "kg" | "unit">): number | null {
+export function lineKg(l: Pick<IssueLine, "qty" | "kg" | "unit" | "kind">): number | null {
+  if (l.kind === "insumo") return null;
   if (l.unit === "kg") return num(l.qty);
   return num(l.kg);
 }
@@ -150,7 +166,7 @@ export function findDuplicate(lines: IssueLine[], item_code: string, cycle_id: s
 export function mergeLines(into: IssueLine, from: IssueLine): IssueLine {
   const q = (num(into.qty) ?? 0) + (num(from.qty) ?? 0);
   const k1 = num(into.kg), k2 = num(from.kg);
-  const kg = into.unit === "kg" || (k1 == null && k2 == null) ? "" : String(round((k1 ?? 0) + (k2 ?? 0), 2));
+  const kg = into.kind === "insumo" || into.unit === "kg" || (k1 == null && k2 == null) ? "" : String(round((k1 ?? 0) + (k2 ?? 0), 2));
   return { ...into, qty: q ? String(round(q, 3)) : "", kg };
 }
 
@@ -215,7 +231,7 @@ export function checkIssue(h: IssueHeader, lines: IssueLine[], items: Map<string
     else if (h.farm_id && o.cycleFarm && o.cycleFarm.get(l.cycle_id) !== h.farm_id) c.field.cycle = "La piscina no es de la camaronera elegida";
     if (q == null) c.field.qty = "Escribe la cantidad";
     else if (q <= 0) c.field.qty = "La cantidad debe ser mayor que 0";
-    if (l.unit !== "kg" && (kg == null || kg <= 0)) c.field.kg = `Escribe los kg de ${l.unit_name}`;
+    if (l.kind !== "insumo" && l.unit !== "kg" && (kg == null || kg <= 0)) c.field.kg = `Escribe los kg de ${l.unit_name}`;
     if (cost == null) c.field.unit_cost = it && it.unitCost == null ? "El ERP no dio el costo: escríbelo" : "Escribe el costo unitario";
     else if (cost < 0) c.field.unit_cost = "El costo no puede ser negativo";
     if (!it) c.field.item = "Este producto no está en la bodega elegida";
@@ -246,17 +262,46 @@ export function checkIssue(h: IssueHeader, lines: IssueLine[], items: Map<string
 export function lineFromItem(it: StockItem, key: string, cycle_id = ""): IssueLine {
   return {
     key, item_code: it.code, item_name: it.name, unit: it.unit, unit_name: it.unitName, cycle_id, phase_code: DEFAULT_PHASE,
-    qty: "", kg: "", unit_cost: it.unitCost != null ? String(it.unitCost) : "",
+    qty: "", kg: "", unit_cost: it.unitCost != null ? String(it.unitCost) : "", kind: kindOf(it),
   };
 }
 
-/** Lo que se manda a save_feed_issue. */
-export function toPayload(id: string | null, companyId: string, h: IssueHeader, lines: IssueLine[]) {
+/** Lo que se manda a save_feed_issue. clientId: id propio de un descargo hecho sin señal (reenviarlo no lo duplica). */
+export function toPayload(id: string | null, companyId: string, h: IssueHeader, lines: IssueLine[], clientId?: string | null) {
   return {
-    id, company_id: companyId, ...h,
+    id, company_id: companyId, ...h, client_id: id ? null : clientId ?? null,
     lines: lines.filter((l) => l.item_code).map((l) => ({
       item_code: l.item_code, item_name: l.item_name, unit: l.unit, unit_name: l.unit_name, kg_per_unit: 1, cycle_id: l.cycle_id || null, phase_code: l.phase_code || DEFAULT_PHASE,
-      qty: num(l.qty), kg: lineKg(l), unit_cost: num(l.unit_cost),
+      qty: num(l.qty), kg: lineKg(l), unit_cost: num(l.unit_cost), kind: l.kind ?? "alimento",
     })),
   };
+}
+
+/** Un descargo grabado sin señal, guardado en el teléfono hasta que vuelva la conexión. */
+export type QueuedIssue = { clientId: string; id: string | null; header: IssueHeader; lines: IssueLine[]; at: string; error?: string };
+export const issueQueueKey = (companyId: string, userId: string) => `acui.descargo.cola.${companyId}.${userId}`;
+export const stockCacheKey = (companyId: string, warehouseId: string) => `acui.descargo.stock.${companyId}.${warehouseId}`;
+/** Evento que avisa que cambió la cola de descargos del teléfono. */
+export const ISSUE_QUEUE_EVENT = "acui-cola-descargos";
+
+/** Falla de red (sin señal o sin respuesta del servidor), distinta de un rechazo con motivo. */
+export const isOfflineError = (e: unknown) =>
+  (typeof navigator !== "undefined" && navigator.onLine === false) || /fetch|network|load failed|conexi/i.test(String(e));
+
+export type QueueResult = { ok: true; doc_number: number } | { ok: false; message: string; id?: string; doc_number?: number };
+
+/**
+ * Envía los descargos del teléfono en orden. Cada uno se graba solo si el saldo del ERP alcanza
+ * (lo revisa el servidor al llegar). Sin señal se detiene y conserva el resto; si el ERP o la base lo
+ * rechazan, el descargo queda como borrador en la app con el motivo.
+ */
+export async function syncIssueQueue(items: QueuedIssue[], send: (q: QueuedIssue) => Promise<QueueResult>) {
+  const done: { q: QueuedIssue; r: QueueResult }[] = [];
+  for (let i = 0; i < items.length; i++) {
+    let r: QueueResult;
+    // Sin respuesta (señal, tiempo agotado): se reintenta luego, sin marcar error.
+    try { r = await send(items[i]); } catch { return { done, remaining: items.slice(i), offline: true }; }
+    done.push({ q: items[i], r: r! });
+  }
+  return { done, remaining: [] as QueuedIssue[], offline: false };
 }

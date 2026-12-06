@@ -81,7 +81,7 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
   // Paso del ciclo: engorde hasta la primera cosecha; con cosecha, toca cerrar.
   const step: Step = !open ? 5 : k.harvestedLb > 0 ? 4 : 3;
   const nextStep =
-    step === 3 ? { text: "Anota el alimento y el agua cada día y un muestreo cada semana.", href: `/registrar?accion=alimento&ciclo=${id}`, cta: "Registrar hoy" }
+    step === 3 ? { text: "Cada día: alimento con un descargo de bodega y lectura de agua. Cada semana: un muestreo.", href: `/registrar?accion=agua&ciclo=${id}`, cta: "Registrar agua" }
     : step === 4 ? (isAdmin
         ? { text: "Cuando salga la última cosecha, cierra el ciclo.", href: `${href("registrar")}&form=cierre`, cta: "Cosecha y cierre" }
         : { text: "La administración registra las cosechas y cierra el ciclo." })
@@ -126,7 +126,7 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
         <div className="page-actions">
           <a href={`/ciclos/${id}/excel`} className="btn btn-ghost btn-sm">Excel</a>
           <Link href={`/ciclos/${id}/reporte`} className="btn btn-ghost btn-sm">Reporte</Link>
-          {open && <Link href={`/registrar?accion=alimento&ciclo=${id}`} prefetch={false} className="btn btn-sm"><IconField size={18} /><span>Registrar</span></Link>}
+          {open && <Link href={`/registrar?accion=agua&ciclo=${id}`} prefetch={false} className="btn btn-sm"><IconField size={18} /><span>Registrar</span></Link>}
         </div>
       </header>
 
@@ -279,11 +279,10 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
                     <label>Fecha de siembra<input name="stocking_date" type="date" defaultValue={raw.cycle.stocking_date} required /></label>
                     <label>Larvas sembradas<input name="larvae_stocked" type="number" inputMode="numeric" min="1" defaultValue={String(raw.cycle.larvae_stocked)} required /></label>
                     <label>Peso de siembra (g)<input name="stocking_weight_g" type="number" inputMode="decimal" step="0.001" min="0" defaultValue={String(raw.cycle.stocking_weight_g ?? 0)} /></label>
-                    <label>Costo de larva (USD)<input name="larvae_cost" type="number" inputMode="decimal" step="0.01" min="0" defaultValue={String(raw.cycle.larvae_cost ?? 0)} /></label>
                     <label>Laboratorio<input name="hatchery" defaultValue={raw.cycle.hatchery ?? ""} /></label>
                     <SubmitButton pending="Guardando…">Guardar cambios</SubmitButton>
                   </form>
-                  <p className="muted small-note">El costo de larva en Costos se corrige solo. Si el mes de la siembra ya está cerrado, reábrelo primero en Costos › Cierre y ERP.</p>
+                  <p className="muted small-note">El costo de la larva sale de la siembra con larva del ERP y no se cambia a mano.</p>
                 </details>
               </div>
             </section>
