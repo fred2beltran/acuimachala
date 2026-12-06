@@ -294,8 +294,12 @@ export const stockCacheKey = (companyId: string, warehouseId: string) => `acui.d
 export const ISSUE_QUEUE_EVENT = "acui-cola-descargos";
 
 /** Falla de red (sin señal o sin respuesta del servidor), distinta de un rechazo con motivo. */
-export const isOfflineError = (e: unknown) =>
-  (typeof navigator !== "undefined" && navigator.onLine === false) || /fetch|network|load failed|conexi/i.test(String(e));
+/**
+ * Falla de red de verdad (sin señal o la petición no llegó), distinta de un error del servidor.
+ * Solo esto deja el descargo en el teléfono; cualquier otro error se muestra con su motivo.
+ */
+export const isOfflineError = (e: unknown, online = typeof navigator === "undefined" ? true : navigator.onLine) =>
+  online === false || (e instanceof TypeError && /fetch|network|load failed|internet/i.test(e.message)) || /Failed to fetch|NetworkError|Load failed/i.test(String(e));
 
 export type QueueResult = { ok: true; doc_number: number } | { ok: false; message: string; id?: string; doc_number?: number };
 
@@ -308,8 +312,11 @@ export async function syncIssueQueue(items: QueuedIssue[], send: (q: QueuedIssue
   const done: { q: QueuedIssue; r: QueueResult }[] = [];
   for (let i = 0; i < items.length; i++) {
     let r: QueueResult;
-    // Sin respuesta (señal, tiempo agotado): se reintenta luego, sin marcar error.
-    try { r = await send(items[i]); } catch { return { done, remaining: items.slice(i), offline: true }; }
+    // Sin señal: se reintenta luego, sin marcar error. Otro error del servidor vuelve con su motivo.
+    try { r = await send(items[i]); } catch (e) {
+      if (isOfflineError(e)) return { done, remaining: items.slice(i), offline: true };
+      r = { ok: false, message: `El servidor no respondió bien: ${e instanceof Error ? e.message : String(e)}` };
+    }
     done.push({ q: items[i], r: r! });
   }
   return { done, remaining: [] as QueuedIssue[], offline: false };

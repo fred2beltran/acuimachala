@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  available, checkIssue, kgPerUnitFromName, kindOf, linesForPonds, repeatLines, splitTotal, syncIssueQueue, unitFromErp, findDuplicate, issueLabel, lineFromItem, lineKg, lineSubtotal, matchItems, mergeLines, num, scanLookup, toPayload, totals,
+  available, checkIssue, isOfflineError, kgPerUnitFromName, kindOf, linesForPonds, repeatLines, splitTotal, syncIssueQueue, unitFromErp, findDuplicate, issueLabel, lineFromItem, lineKg, lineSubtotal, matchItems, mergeLines, num, scanLookup, toPayload, totals,
   type IssueHeader, type IssueLine, type QueuedIssue, type StockItem,
 } from "./bodega";
 import { mergeStock } from "./inventario-erp";
@@ -163,7 +163,7 @@ describe("insumos y descargo sin señal", () => {
   it("envía en orden; sin respuesta se detiene y conserva el resto", async () => {
     const q = (k: string): QueuedIssue => ({ clientId: k, id: null, header: {} as IssueHeader, lines: [], at: "" });
     const r = await syncIssueQueue([q("a"), q("b"), q("c")], async (x) => {
-      if (x.clientId === "b") throw new Error("Failed to fetch");
+      if (x.clientId === "b") throw new TypeError("Failed to fetch");
       return { ok: true, doc_number: 1 };
     });
     expect(r.done.map((d) => d.q.clientId)).toEqual(["a"]);
@@ -213,5 +213,25 @@ describe("varias piscinas", () => {
       cycleFarm: new Map([["c1", "f1"], ["c2", "f2"]]), farmName: new Map([["f1", "Norte"], ["f2", "Sur"]]) });
     expect(c.warnings.join(" ")).toMatch(/2 camaroneras \(Norte, Sur\)/);
     expect(c.blocking).toEqual([]);
+  });
+});
+
+describe("sin señal o error del servidor", () => {
+  it("solo la falta de red deja el descargo en el teléfono", () => {
+    expect(isOfflineError(new TypeError("Failed to fetch"), true)).toBe(true);
+    expect(isOfflineError(new Error("cualquier cosa"), false)).toBe(true);
+    expect(isOfflineError(new Error("Server Action not found"), true)).toBe(false);
+    expect(isOfflineError(new Error("An unexpected response was received from the server."), true)).toBe(false);
+  });
+  it("un error del servidor en la cola vuelve con su motivo y no detiene el resto", async () => {
+    const q = (k: string): QueuedIssue => ({ clientId: k, id: null, header: {} as IssueHeader, lines: [], at: "" });
+    const r = await syncIssueQueue([q("a"), q("b")], async (x) => {
+      if (x.clientId === "a") throw new Error("An unexpected response was received from the server.");
+      return { ok: true, doc_number: 2 };
+    });
+    expect(r.offline).toBe(false);
+    expect(r.done[0].r).toMatchObject({ ok: false });
+    expect((r.done[0].r as { message: string }).message).toMatch(/unexpected response/);
+    expect(r.done[1].r).toMatchObject({ ok: true });
   });
 });

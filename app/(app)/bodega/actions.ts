@@ -43,6 +43,17 @@ export async function stockAction(warehouseId: string): Promise<StockResult> {
  * se defina la interfaz de escritura del ERP.
  */
 export async function confirmIssueAction(id: string | null, header: IssueHeader, lines: IssueLine[], clientId?: string | null): Promise<ConfirmResult> {
+  // Un error inesperado vuelve con su motivo: el teléfono no debe confundirlo con falta de señal.
+  try {
+    return await confirmIssue(id, header, lines, clientId);
+  } catch (e) {
+    if (String((e as { digest?: string })?.digest ?? "").startsWith("NEXT_REDIRECT")) throw e;
+    console.error("confirmIssueAction", e);
+    return { ok: false, message: `El servidor no pudo grabar: ${e instanceof Error ? e.message : String(e)}. El descargo no se grabó; vuelve a intentar.` };
+  }
+}
+
+async function confirmIssue(id: string | null, header: IssueHeader, lines: IssueLine[], clientId?: string | null): Promise<ConfirmResult> {
   const { supabase, membership } = await requireCompany();
   // Descargo hecho sin señal que ya llegó en un envío anterior (se cortó antes de la respuesta): no se graba dos veces.
   if (!id && clientId) {

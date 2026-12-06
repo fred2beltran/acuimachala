@@ -7,6 +7,13 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.13.2 — sin publicar
+
+- Corrección: un error del servidor al grabar un descargo ya no se toma como «sin señal». Con Internet se muestra el motivo y el descargo sigue en el formulario para volver a intentar.
+- La cola de descargos del teléfono deja de reintentar a ciegas: si el servidor responde con error, muestra el motivo con «Reintentar», «Abrir para corregir» o «Descartar».
+
+Sin migraciones.
+
 ## 0.13.1 — sin publicar
 
 - Descargo con «Camaronera: Todas»: en «Varias piscinas» se marcan todas las piscinas de todas las camaroneras con un clic.
