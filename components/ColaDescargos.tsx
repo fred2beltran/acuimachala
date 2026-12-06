@@ -66,6 +66,13 @@ export function ColaDescargos({ companyId, userId }: { companyId: string; userId
     const next = read(key).map((q) => (q.clientId === clientId ? { ...q, error: undefined } : q));
     write(key, next); setQueue(next); sync();
   };
+  /** Lleva el descargo al formulario para corregirlo (sale de la cola; queda como copia en el equipo). */
+  const openInForm = (q: QueuedIssue) => {
+    try { localStorage.setItem(`acui.descargo.copia.${companyId}.${userId}.${q.id ?? "nuevo"}`, JSON.stringify({ header: q.header, lines: q.lines, at: q.at })); } catch { /* sin espacio */ }
+    const next = read(key).filter((x) => x.clientId !== q.clientId);
+    write(key, next); setQueue(next);
+    window.location.href = q.id ? `/bodega/descargo/${q.id}` : `/bodega/descargo/nuevo?n=${Date.now()}`;
+  };
   const discard = (clientId: string) => {
     if (!window.confirm("¿Descartar este descargo del teléfono? No se grabó, así que no afecta el stock.")) return;
     const next = read(key).filter((q) => q.clientId !== clientId);
@@ -84,6 +91,7 @@ export function ColaDescargos({ companyId, userId }: { companyId: string; userId
         <p key={q.clientId} className="flash flash-error">
           Un descargo del {q.header.date} no se pudo enviar: {q.error}{" "}
           <button type="button" className="link-btn" onClick={() => retry(q.clientId)}>Reintentar</button>{" "}
+          <button type="button" className="link-btn" onClick={() => openInForm(q)}>Abrir para corregir</button>{" "}
           <button type="button" className="link-btn" onClick={() => discard(q.clientId)}>Descartar</button>
         </p>
       ))}

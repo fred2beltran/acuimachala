@@ -9,7 +9,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import {
-  available, checkIssue, CONSUMPTION_TYPES, findDuplicate, ISSUE_QUEUE_EVENT, issueLabel, issueQueueKey, KIND_LABEL, lineFromItem, lineKg, lineSubtotal,
+  available, checkIssue, isOfflineError, CONSUMPTION_TYPES, findDuplicate, ISSUE_QUEUE_EVENT, issueLabel, issueQueueKey, KIND_LABEL, lineFromItem, lineKg, lineSubtotal,
   linesForPonds, matchItems, mergeLines, num, repeatLines, scanLookup, STATUS_LABEL, STATUS_TONE, stockCacheKey,
   type IssueHeader, type IssueLine, type IssueStatus, type QueuedIssue, type StockItem,
 } from "@/lib/bodega";
@@ -333,10 +333,11 @@ export function DescargoForm(p: Props) {
     let r: Awaited<ReturnType<typeof confirmIssueAction>>;
     try {
       r = await confirmIssueAction(id, header, lines, clientId.current);
-    } catch {
-      // Sin respuesta (señal, tiempo agotado): queda en el teléfono y se reenvía sin duplicarse.
+    } catch (e) {
       setBusy("");
-      keepOnPhone();
+      // Sin señal de verdad: queda en el teléfono y se reenvía sin duplicarse.
+      if (isOfflineError(e)) { keepOnPhone(); return; }
+      setMsg({ text: `El servidor no respondió bien al grabar (${e instanceof Error ? e.message : String(e)}). El descargo sigue aquí: vuelve a intentar. Si se repite, recarga la página.`, error: true });
       return;
     }
     setBusy("");
