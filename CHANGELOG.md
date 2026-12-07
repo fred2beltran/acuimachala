@@ -14,6 +14,7 @@ Inicio más limpio: el semáforo y el control de piscinas quedan en un solo bloq
 - Se quita el bloque «Semáforo de piscinas»; su información pasa a «Control de piscinas», que sigue ordenado con las piscinas en rojo y amarillo primero y con los filtros por estado.
 - Junto al estado de cada piscina en rojo o amarillo hay un «+»: abre el motivo, qué hacer y el botón para registrar (alimento, agua o muestreo). Se ve aunque el modo explicativo esté apagado.
 - Se quita el texto fijo al pie de la tabla; la explicación de los colores está en el «+» del título.
+- Se actualiza la caché de la app instalada para que tome el nuevo estilo.
 
 Sin migración.
 
