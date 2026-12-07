@@ -19,3 +19,13 @@ $P -d t -f "$DIR/costos_test.sql"
 $P -d t -f "$DIR/descargo_test.sql"
 $P -d t -c "alter table public.feedings enable trigger feedings_only_from_issue; alter table public.expenses enable trigger expenses_no_manual; alter table public.cost_movements enable trigger cost_movements_no_manual;"
 $P -d t -f "$DIR/coherencia_test.sql"
+$P -d t -f "$DIR/codificacion_test.sql"
+# Recodificación (0033) sobre datos con la codificación anterior; dos veces para ver que es repetible.
+$P -c "create database t2" >/dev/null
+$P -d t2 -f "$DIR/auth_stub.sql"
+for f in "$DIR"/../migrations/*.sql; do case "$f" in *0033_*) continue;; esac; $P -d t2 -f "$f"; done
+$P -d t2 -f "$DIR/recodificar_test.sql"
+$P -d t2 -f "$DIR/../migrations/0033_codificacion_centros_costo.sql"
+$P -d t2 -f "$DIR/recodificar_check.sql"
+$P -d t2 -f "$DIR/../migrations/0033_codificacion_centros_costo.sql"
+$P -d t2 -f "$DIR/recodificar_check.sql"

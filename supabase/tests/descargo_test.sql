@@ -101,8 +101,8 @@ do $$ begin
   if (select sum(qty) from stock_movements) <> -15 then raise exception 'FALLO: kardex tras anular'; end if;
   if (select status from feed_issues where doc_number = 2) <> 'contabilizado' then raise exception 'FALLO: contabilizar'; end if;
   if not exists (select 1 from cost_movements m join cost_centers c on c.id = m.cost_center_id join feedings f on f.id = m.source_id join feed_issue_lines l on l.id = f.issue_line_id
-                  where m.source_type = 'feeding' and l.issue_id = (select id from feed_issues where doc_number = 2) and c.kind = 'etapa' and c.code = '10' and m.amount = 450) then
-    raise exception 'FALLO: costo en la etapa elegida (10)'; end if;
+                  where m.source_type = 'feeding' and l.issue_id = (select id from feed_issues where doc_number = 2) and c.kind = 'etapa' and c.code = '30' and m.amount = 450) then
+    raise exception 'FALLO: el alimento va solo a 30 Engorde aunque se elija 10 (0033)'; end if;
   if (select string_agg(action, ',' order by id) from record_history where table_name = 'feed_issues') <> 'crear,confirmar,crear,anular,confirmar,contabilizar' then
     raise exception 'FALLO: historial (%)', (select string_agg(action, ',' order by id) from record_history where table_name = 'feed_issues'); end if;
 end $$;

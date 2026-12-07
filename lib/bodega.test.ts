@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  available, checkIssue, isOfflineError, kgPerUnitFromName, kindOf, linesForPonds, repeatLines, splitTotal, syncIssueQueue, unitFromErp, findDuplicate, issueLabel, lineFromItem, lineKg, lineSubtotal, matchItems, mergeLines, num, scanLookup, toPayload, totals,
+  available, checkIssue, lineStage, isOfflineError, kgPerUnitFromName, kindOf, linesForPonds, repeatLines, splitTotal, syncIssueQueue, unitFromErp, findDuplicate, issueLabel, lineFromItem, lineKg, lineSubtotal, matchItems, mergeLines, num, scanLookup, toPayload, totals,
   type IssueHeader, type IssueLine, type QueuedIssue, type StockItem,
 } from "./bodega";
 import { mergeStock } from "./inventario-erp";
@@ -233,5 +233,27 @@ describe("sin señal o error del servidor", () => {
     expect(r.done[0].r).toMatchObject({ ok: false });
     expect((r.done[0].r as { message: string }).message).toMatch(/unexpected response/);
     expect(r.done[1].r).toMatchObject({ ok: true });
+  });
+});
+
+describe("lineStage (0033)", () => {
+  it("alimento solo a 30; insumo a 10 sin sembrar y a 10 o 30 sembrada", () => {
+    expect(lineStage("alimento", true, "10")).toBe("30");
+    expect(lineStage(undefined, false, "10")).toBe("30");
+    expect(lineStage("insumo", false, "30")).toBe("10");
+    expect(lineStage("insumo", true, "10")).toBe("10");
+    expect(lineStage("insumo", true, "90")).toBe("30");
+  });
+});
+
+describe("checkIssue con corrida sin sembrar (0033)", () => {
+  it("no acepta alimento en una piscina en preparación", () => {
+    const h: IssueHeader = { date: "2026-12-07", warehouse_id: "w", farm_id: "", area: "", consumption_type: "alimentacion", reference: "", notes: "" };
+    const l: IssueLine = { key: "a", item_code: "B", item_name: "Bal", unit: "kg", unit_name: "KG", cycle_id: "c1", phase_code: "30", qty: "10", kg: "", unit_cost: "1", kind: "alimento" };
+    const items = new Map<string, StockItem>([["B", { code: "B", name: "Bal", line: "", erpStock: 100, unit: "kg", unitName: "KG", unitCost: 1 } as StockItem]]);
+    const r = checkIssue(h, [l], items, { today: "2026-12-07", isAdmin: true, limitUsd: null, unsownCycles: new Set(["c1"]) });
+    expect(r.lines.a.field.cycle).toMatch(/aún no está sembrada/);
+    const ins = checkIssue(h, [{ ...l, kind: "insumo" }], items, { today: "2026-12-07", isAdmin: true, limitUsd: null, unsownCycles: new Set(["c1"]) });
+    expect(ins.lines.a.field.cycle).toBeUndefined();
   });
 });

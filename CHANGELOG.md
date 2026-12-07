@@ -7,6 +7,20 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.17.0 — sin publicar
+
+Centros de costo con codificación automática (reglas de Freddy).
+
+- Empresa: siempre 1, cada empresa con su árbol; se ve en Ajustes › Estructura de centros de costo, con lo que esté por revisar.
+- Camaronera: número de 2 dígitos que se escribe al crearla (1.80), sin repetirse en la empresa.
+- Piscina: número de 3 dígitos (1.80.002), del nombre o escrito en el formulario; no se repite en la camaronera y no cambia si ya tiene costos.
+- Corrida: empieza con «Iniciar corrida» (preparación) y su fecha de inicio da el código AAMM (1.80.002.2612, «CAM 80. PISCINA 02. CORRIDA 07-12-2026»). La fecha no se cambia; no hay dos corridas en el mismo mes. Se crean solas sus etapas .10 a .90. La siembra se registra después en esa corrida.
+- Una corrida sin costos ni registros se puede anular desde su ficha: se borran sus códigos.
+- Cargos: larva solo en .20 Siembra; alimento solo en .30 Engorde (y solo en piscinas sembradas); insumos del descargo en .10 Preparación (sin sembrar) o .10/.30 (sembrada); .50 y .90 solo el administrador.
+- Recodifica lo que ya existe: camaroneras de 1 dígito a 2, número de cada piscina, corridas con el AAMM de su inicio (= fecha de siembra), nombres nuevos, costos en la etapa que corresponde y diarios no exportados.
+
+Migración: `0033_codificacion_centros_costo.sql`.
+
 ## 0.16.0 — sin publicar
 
 Detalle del descargo de bodega más limpio.

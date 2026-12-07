@@ -130,6 +130,15 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const explainRes = await supabase.from("companies").select("explain_mode").eq("id", membership.company_id).maybeSingle();
   const explainMissing = !!explainRes.error;
   const explain = (explainRes.data as { explain_mode?: boolean } | null)?.explain_mode !== false;
+  // Estructura de centros de costo (0009 y 0033): raíz 1 de la empresa, camaroneras y lo que no sigue la regla.
+  const [rootRes, farmsRes, issuesRes] = await Promise.all([
+    supabase.from("cost_centers").select("path, name").eq("company_id", membership.company_id).is("parent_id", null).maybeSingle(),
+    supabase.from("farms").select("code, name").eq("company_id", membership.company_id).order("code"),
+    supabase.rpc("cost_coding_issues", { cid: membership.company_id }),
+  ]);
+  const root = rootRes.data as { path: string; name: string } | null;
+  const farmCodes = ((farmsRes.data ?? []) as { code: string; name: string }[]).filter((f) => f.code !== "00");
+  const codingIssues = issuesRes.error ? null : ((issuesRes.data ?? []) as { kind: string; detail: string }[]);
   const labRes = await supabase.from("companies").select("water_lab").eq("id", membership.company_id).maybeSingle();
   const labMissing = !!labRes.error;
   const waterLab = !labMissing && (labRes.data as { water_lab?: boolean } | null)?.water_lab === true;
@@ -158,6 +167,24 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           </div>
         )}
       </section>
+      <section className="panel" aria-labelledby="estructura-t" id="estructura">
+        <header className="panel-head">
+          <h2 id="estructura-t">Estructura de centros de costo</h2>
+          {codingIssues && <span className={`status ${codingIssues.length ? "amarillo" : "verde"}`}>{codingIssues.length ? `${codingIssues.length} por revisar` : "Al día"}</span>}
+        </header>
+        <div className="panel-body">
+          <p>Empresa: <b>{root?.path ?? "1"}</b> {root?.name ?? c.name}{root && root.name !== c.name ? ` (${c.name})` : ""}</p>
+          <p>Camaroneras: {farmCodes.length ? farmCodes.map((f) => `${root?.path ?? "1"}.${f.code} ${f.name}`).join(" · ") : "ninguna todavía"}</p>
+          <p className="muted small-note">
+            Cada empresa tiene su propio árbol, que empieza en 1. Los códigos se crean solos: camaronera 1.80 (2 dígitos que escribes al crearla),
+            piscina 1.80.002 (3 dígitos), corrida 1.80.002.2612 (año y mes de la fecha de inicio) y sus etapas .10 Preparación, .20 Siembra,
+            .30 Engorde, .40 Cosecha, .50 Cierre de corrida y .90 Ajustes autorizados.
+          </p>
+          {codingIssues === null && <p className="panel-note">Para ver si todo sigue la regla, ejecuta en Supabase la migración <b>0033_codificacion_centros_costo.sql</b>.</p>}
+          {codingIssues && codingIssues.length > 0 && <ul>{codingIssues.map((x, i) => <li key={i}>{x.detail}</li>)}</ul>}
+        </div>
+      </section>
+
       <form action={saveExplain} className="settings">
         <section className="panel" aria-labelledby="ayudas-t" id="ayudas">
           <header className="panel-head">

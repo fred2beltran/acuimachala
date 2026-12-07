@@ -43,9 +43,10 @@ export function sowingLarvae(f: Pick<SowingForm, "qty" | "larvae">, it: Pick<Sto
 
 /**
  * Validación de la siembra. Lo mismo se vuelve a revisar al grabar, con el stock y el costo del ERP leídos en ese momento.
- * freePonds: piscinas sin ciclo abierto (id → camaronera).
+ * freePonds: piscinas sin ciclo abierto o con la corrida iniciada y sin sembrar (id → camaronera).
+ * starts: fecha de inicio de la corrida ya iniciada de cada piscina; la siembra no puede ser antes.
  */
-export function checkSowing(f: SowingForm, items: Map<string, StockItem>, o: { today: string; closedPeriods?: string[]; freePonds: Map<string, string | null> }): SowingCheck {
+export function checkSowing(f: SowingForm, items: Map<string, StockItem>, o: { today: string; closedPeriods?: string[]; freePonds: Map<string, string | null>; starts?: Map<string, string> }): SowingCheck {
   const field: SowingCheck["field"] = {};
   const warnings: string[] = [];
   if (!f.date) field.date = "Escribe la fecha";
@@ -55,6 +56,8 @@ export function checkSowing(f: SowingForm, items: Map<string, StockItem>, o: { t
   if (!f.pond_id) field.pond_id = "Elige la piscina";
   else if (!o.freePonds.has(f.pond_id)) field.pond_id = "Esa piscina ya tiene una corrida abierta";
   else if (f.farm_id && o.freePonds.get(f.pond_id) !== f.farm_id) field.pond_id = "La piscina no es de la camaronera elegida";
+  const start = f.pond_id ? o.starts?.get(f.pond_id) : undefined;
+  if (!field.date && f.date && start && f.date < start) field.date = `La corrida empezó el ${start.split("-").reverse().join("/")}: la siembra no puede ser antes`;
 
   const it = f.item_code ? items.get(f.item_code) : undefined;
   const q = num(f.qty);

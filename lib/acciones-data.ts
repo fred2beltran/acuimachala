@@ -27,7 +27,8 @@ const naturalPond = (a: { pond: string }, b: { pond: string }) => a.pond.localeC
 export async function loadActionData(db: Db, companyId: string) {
   const today = dayIn();
   const [cyclesRes, farmsRes] = await Promise.all([
-    db.from("cycles").select("id, stocking_date, larvae_stocked, pond_id, ponds(name, hectares)").eq("company_id", companyId).is("closed_at", null),
+    // Corridas sembradas: la que está en preparación (sin siembra) no lleva registro diario.
+    db.from("cycles").select("id, stocking_date, larvae_stocked, pond_id, ponds(name, hectares)").eq("company_id", companyId).is("closed_at", null).not("stocking_date", "is", null),
     db.from("farms").select("id, code, name").eq("company_id", companyId).order("code"),
   ]);
   const raw = (cyclesRes.data ?? []) as any[];
@@ -89,7 +90,7 @@ export async function loadActionData(db: Db, companyId: string) {
 /** Piscinas sin registro de hoy (alimento, agua) o de la semana (muestreo), para el menú. */
 export async function loadPendingCounts(db: Db, companyId: string): Promise<Partial<Record<Accion, number>> | null> {
   const today = dayIn();
-  const { data: cycles, error } = await db.from("cycles").select("id, stocking_date").eq("company_id", companyId).is("closed_at", null);
+  const { data: cycles, error } = await db.from("cycles").select("id, stocking_date").eq("company_id", companyId).is("closed_at", null).not("stocking_date", "is", null);
   if (error || !cycles?.length) return null;
   const ids = cycles.map((c) => c.id as string);
   // Medianoche de Ecuador (UTC−5) para las lecturas de agua, que guardan fecha y hora.
