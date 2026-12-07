@@ -6,7 +6,7 @@ import { accionHref, parseAccion, type Accion } from "@/lib/acciones";
 import { load, QUEUE_EVENT, QUEUE_KEY } from "@/lib/offline-queue";
 import { BrandLogo } from "./BrandLogo";
 import {
-  IconAdmin, IconCosts, IconFeed, IconHarvest, IconHistory, IconHome, IconMore, IconPlus, IconPonds, IconSample, IconSeed, IconSettings, IconTeam, IconWarehouse, IconWater,
+  IconAdmin, IconCosts, IconFeed, IconHarvest, IconHistory, IconHome, IconMore, IconPlus, IconPonds, IconRun, IconSample, IconSeed, IconSettings, IconTeam, IconWarehouse, IconWater,
 } from "./icons";
 import { ThemeToggle } from "./ThemeToggle";
 import { versionLabel } from "@/lib/version";
@@ -67,6 +67,8 @@ export function AppNav({ company, isAdmin, isOwner, signOut, pendingByAction }: 
     ] },
     { label: "Piscinas", items: [
       { key: "piscinas", href: "/piscinas", label: "Piscinas", icon: <IconPonds /> },
+      // Orden del ciclo: la corrida empieza con la preparación, luego se siembra y se cosecha.
+      { key: "corridas", href: "/corridas", label: "Corridas", icon: <IconRun /> },
       ...registrar.filter((it) => it.key === "siembras" || it.key === "cosechas"),
       { key: "historial", href: "/historial", label: "Historial", icon: <IconHistory /> },
     ] },
@@ -90,7 +92,8 @@ export function AppNav({ company, isAdmin, isOwner, signOut, pendingByAction }: 
       // Costos, cuentas contables y diarios son una sola sección.
       case "costos": return path.startsWith("/costos") || path.startsWith("/cuentas-contables") || path.startsWith("/diarios");
       case "inicio": return path === "/";
-      case "piscinas": return (path.startsWith("/piscinas") && path !== "/piscinas/siembra") || path.startsWith("/ciclos");
+      case "piscinas": return path.startsWith("/piscinas") && path !== "/piscinas/siembra";
+      case "corridas": return path.startsWith("/corridas") || path.startsWith("/ciclos");
       default: return path.startsWith(`/${key}`);
     }
   };
@@ -108,7 +111,7 @@ export function AppNav({ company, isAdmin, isOwner, signOut, pendingByAction }: 
     </Link>
   );
   const registrarOn = registrar.some((it) => active(it.key));
-  const moreItems = [...groups[1].items.filter((it) => it.key === "historial"), ...groups.slice(2).flatMap((g) => g.items)];
+  const moreItems = [...groups[1].items.filter((it) => it.key === "corridas" || it.key === "historial"), ...groups.slice(2).flatMap((g) => g.items)];
   const moreOn = moreItems.some((it) => active(it.key));
 
   return (

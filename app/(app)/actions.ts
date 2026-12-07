@@ -75,26 +75,33 @@ export async function updatePond(f: FormData) {
 }
 
 /**
- * Inicia la corrida de una piscina con su fecha de inicio (empieza la preparación). La base crea su centro de costo
- * 1.NN.PPP.AAMM y las etapas .10 a .90 (migración 0033). La fecha de inicio no se cambia después.
+ * Inicia corridas con su fecha de inicio (empieza la preparación): una o varias piscinas a la vez, desde Corridas.
+ * La base crea el centro de costo 1.NN.PPP.AAMM y las etapas .10 a .90 de cada una (migración 0033); si una
+ * piscina no puede, no se crea ninguna. La fecha de inicio no se cambia después.
  */
 export async function startCycle(f: FormData) {
   const { supabase, membership } = await requireCompany();
-  const pondId = str(f, "pond_id") ?? "";
-  const extra = `&iniciar=${pondId}`;
-  if (membership.role !== "admin") fail("/piscinas", "Solo la administración inicia corridas.", extra);
+  const pondIds = [...new Set(f.getAll("pond_id").map(String).filter(Boolean))];
+  const back = "/corridas";
+  const extra = `&nueva=1${pondIds.length === 1 ? `&piscina=${pondIds[0]}` : ""}`;
+  if (membership.role !== "admin") fail(back, "Solo la administración inicia corridas.", extra);
+  if (!pondIds.length) fail(back, "Marca al menos una piscina.", extra);
   const start = str(f, "start_date");
-  if (!start) fail("/piscinas", "Escribe la fecha de inicio.", extra);
-  if (start > dayIn()) fail("/piscinas", "La fecha de inicio no puede ser futura.", extra);
-  const { data, error } = await supabase.from("cycles").insert({ company_id: membership.company_id, pond_id: pondId, start_date: start }).select("id").single();
+  if (!start) fail(back, "Escribe la fecha de inicio.", extra);
+  if (start > dayIn()) fail(back, "La fecha de inicio no puede ser futura.", extra);
+  const { data, error } = await supabase.from("cycles")
+    .insert(pondIds.map((pond_id) => ({ company_id: membership.company_id, pond_id, start_date: start })))
+    .select("id");
   if (error) {
-    if (isMissingColumn(error) || error.code === "PGRST204") fail("/piscinas", "Falta ejecutar la migración 0033_codificacion_centros_costo.sql en Supabase.", extra);
-    fail("/piscinas", error.code === "23505" ? "Esa piscina ya tiene una corrida abierta." : friendly(error), extra);
+    if (isMissingColumn(error) || error.code === "PGRST204") fail(back, "Falta ejecutar la migración 0033_codificacion_centros_costo.sql en Supabase.", extra);
+    fail(back, error.code === "23505" ? "Alguna de esas piscinas ya tiene una corrida abierta." : friendly(error), extra);
   }
-  await supabase.from("ponds").update({ status: "preparacion" }).eq("id", pondId).eq("company_id", membership.company_id).neq("status", "preparacion");
+  await supabase.from("ponds").update({ status: "preparacion" }).in("id", pondIds).eq("company_id", membership.company_id).neq("status", "preparacion");
   revalidatePath("/piscinas");
+  revalidatePath("/corridas");
   revalidatePath("/costos", "layout");
-  redirect(`/ciclos/${data.id}?ok=${encodeURIComponent("Corrida iniciada")}`);
+  if (data?.length === 1) redirect(`/ciclos/${data[0].id}?ok=${encodeURIComponent("Corrida iniciada")}`);
+  redirect(`/corridas?ok=${encodeURIComponent(`${data?.length ?? pondIds.length} corridas iniciadas`)}`);
 }
 
 /** Anula una corrida sin costos ni registros: se borra con sus códigos de centro de costo (migración 0033). */
@@ -104,9 +111,10 @@ export async function voidCycle(cycleId: string) {
   const { error } = await supabase.rpc("cycle_void", { cyid: cycleId });
   if (error) fail(`/ciclos/${cycleId}`, friendly(error));
   revalidatePath("/piscinas");
+  revalidatePath("/corridas");
   revalidatePath("/");
   revalidatePath("/costos", "layout");
-  redirect(`/piscinas?ok=${encodeURIComponent("Corrida anulada y sus códigos borrados")}`);
+  redirect(`/corridas?ok=${encodeURIComponent("Corrida anulada y sus códigos borrados")}`);
 }
 
 type Kind = RecordKind;

@@ -105,7 +105,7 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
     : step === 4 ? (isAdmin
         ? { text: "Cuando salga la última cosecha, cierra el ciclo.", href: `${href("registrar")}&form=cierre`, cta: "Cosecha y cierre" }
         : { text: "La administración registra las cosechas y cierra el ciclo." })
-    : isAdmin ? { text: "Para empezar otro, inicia la próxima corrida de la piscina con su preparación.", href: `/piscinas?iniciar=${raw.cycle.pond_id}`, cta: "Iniciar corrida" }
+    : isAdmin ? { text: "Para empezar otro, inicia la próxima corrida de la piscina con su preparación.", href: `/corridas?nueva=1&piscina=${raw.cycle.pond_id}`, cta: "Iniciar corrida" }
     : { text: "Para empezar otro, la administración inicia la próxima corrida de la piscina." };
 
   const day = today();

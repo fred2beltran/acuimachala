@@ -8,8 +8,7 @@ import { IconField } from "@/components/icons";
 import { fmt, requireCompany, today } from "@/lib/data";
 import { fmtDate } from "@/lib/format";
 import { daysBetween } from "@/lib/kpis";
-import { createPond, startCycle, updatePond } from "../actions";
-import { dayIn } from "@/lib/acciones";
+import { createPond, updatePond } from "../actions";
 
 export const metadata: Metadata = { title: "Piscinas" };
 
@@ -23,14 +22,14 @@ const FILTERS = [
 ] as const;
 type Filter = (typeof FILTERS)[number]["id"];
 
-type Search = { error?: string; ok?: string; form?: string; ver?: string; cam?: string; nuevo?: string; piscina?: string; editar?: string; iniciar?: string };
+type Search = { error?: string; ok?: string; form?: string; ver?: string; cam?: string; nuevo?: string; piscina?: string; editar?: string };
 type Cy = { id: string; start_date: string; stocking_date: string | null; closed_at: string | null };
 type Farm = { id: string; code: string; name: string };
 /** Nombre de la camaronera para mostrar: su nombre; el código solo si no tiene nombre. */
 const farmName = (f: Farm | undefined) => (f ? f.name?.trim() || `Camaronera ${f.code}` : "Sin camaronera");
 
 export default async function PondsPage({ searchParams }: { searchParams: Promise<Search> }) {
-  const { error, ok, form, ver, cam, nuevo, piscina, editar, iniciar } = await searchParams;
+  const { error, ok, form, ver, cam, nuevo, piscina, editar } = await searchParams;
   const { supabase, membership } = await requireCompany();
   const isAdmin = membership.role === "admin";
   const { data } = await supabase.from("ponds").select("id, name, number, hectares, status, cycles(id, start_date, stocking_date, closed_at)").order("name");
@@ -88,7 +87,6 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
     .filter((g) => g.rows.length > 0);
 
   const editing = editar ? rows.find((r) => r.id === editar) : undefined;
-  const starting = isAdmin && iniciar ? rows.find((r) => r.id === iniciar && !r.open && !r.prep) : undefined;
   const limit = membership.companies.pond_limit;
   const atLimit = rows.length >= limit;
   // El panel se abre por la dirección, y vuelve a abrirse si el formulario devolvió un error.
@@ -119,7 +117,7 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
           </div>
         )}
       </header>
-      {!form && !starting && <Flash ok={ok} error={error} />}
+      {!form && <Flash ok={ok} error={error} />}
 
       {rows.length === 0 ? (
         <section className="panel empty">
@@ -204,7 +202,7 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
                         ) : isAdmin && r.prep ? (
                           <Link href={`/piscinas/siembra?piscina=${r.id}`} className="btn btn-ghost btn-sm" aria-label={`Sembrar ${r.name}`}>Sembrar</Link>
                         ) : isAdmin ? (
-                          <Link href={qs({ ...keep, iniciar: r.id })} scroll={false} className="btn btn-ghost btn-sm" aria-label={`Iniciar corrida en ${r.name}`}>Iniciar corrida</Link>
+                          <Link href={`/corridas?nueva=1&piscina=${r.id}`} className="btn btn-ghost btn-sm" aria-label={`Iniciar corrida en ${r.name}`}>Iniciar corrida</Link>
                         ) : null}
                         {isAdmin && <Link href={qs({ ...keep, editar: r.id })} scroll={false} className="btn btn-ghost btn-sm" aria-label={`Editar ${r.name}`}>Editar</Link>}
                       </td>
@@ -246,18 +244,6 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
             </label>
             <p className="muted small-note">Queda Activa al registrar su siembra.</p>
             <SubmitButton>Agregar piscina</SubmitButton>
-          </form>
-        </Drawer>
-      )}
-
-      {starting && (
-        <Drawer title={`Iniciar corrida en ${starting.name}`} closeHref={qs(keep)}>
-          {iniciar && <Flash ok={ok} error={error} />}
-          <form action={startCycle} className="form-stack">
-            <input type="hidden" name="pond_id" value={starting.id} />
-            <label>Fecha de inicio<input name="start_date" type="date" required defaultValue={dayIn()} max={dayIn()} /></label>
-            <p className="muted small-note">Empieza la preparación. Se crean su código de corrida (año y mes del inicio) y sus etapas, de Preparación a Ajustes autorizados. La fecha no se puede cambiar después.</p>
-            <SubmitButton>Iniciar corrida</SubmitButton>
           </form>
         </Drawer>
       )}

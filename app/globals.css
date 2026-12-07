@@ -1119,3 +1119,18 @@ button.todo-btn:hover:not(:disabled) { background: var(--accent-soft); border-co
 .multi-group legend label { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; cursor: pointer; }
 .multi-mode > label:not(.multi-num) { min-height: 40px; }
 .multi-all { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-bottom: var(--space-2); padding: 0 var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--card); cursor: pointer; }
+
+/* Corridas: «+» junto al título y formulario de nueva corrida (camaronera → piscinas libres → fecha). */
+h1 > .todo-btn { margin-left: var(--space-2); vertical-align: middle; }
+.corrida-ponds { margin: 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.corrida-ponds legend { display: flex; align-items: center; gap: var(--space-3); padding: 0 4px; font-weight: 600; font-size: var(--text-sm); }
+.corrida-ponds ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 0 var(--space-3); }
+.corrida-ponds li { display: flex; align-items: center; min-height: 44px; border-top: 1px solid var(--line); }
+.corrida-ponds li.is-on { background: var(--accent-soft); }
+.corrida-ponds li label, .corrida-all { display: flex; align-items: center; gap: 8px; flex: 1; cursor: pointer; font-weight: 400; }
+.corrida-all { flex: none; font-size: var(--text-sm); }
+.corrida-ponds input[type="checkbox"] { width: 20px; height: 20px; min-height: 0; padding: 0; margin: 0; flex: none; accent-color: var(--accent); }
+.corrida-ponds .small-note { margin-top: var(--space-2); }
+.corrida-preview { padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); }
+.corrida-preview ul { margin: var(--space-1) 0 0; padding-left: var(--space-4); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.corrida-preview li.error { color: var(--error); }

@@ -7,6 +7,17 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.19.0 — sin publicar
+
+Corridas en el menú de Piscinas, en el orden del ciclo: Piscinas, Corridas, Sembrar, Cosechar, Historial.
+
+- Pantalla Corridas: corridas abiertas (o cerradas del último año) por camaronera, con piscina, «Corrida dd-mm-aaaa», etapa en curso (Preparación, Engorde, Cosecha) y días. Desde cada fila: Sembrar si está en preparación, Registrar si ya está sembrada.
+- Nueva corrida: camaronera → piscinas libres (se pueden marcar varias o todas) → fecha de inicio. Antes de grabar muestra el nombre de cada corrida («CAM 80. PISCINA 02. CORRIDA 07-12-2026») y avisa si una piscina ya tuvo corrida ese mes. Si una no se puede, no se crea ninguna.
+- «Iniciar corrida» de Piscinas y de la ficha de la corrida abre este mismo formulario con la piscina marcada.
+- La explicación de qué es una corrida va detrás del «+» junto al título.
+
+Sin migración (usa la 0033).
+
 ## 0.18.0 — sin publicar
 
 La estructura Empresa › Camaronera › Piscina › Corrida › Etapa se ve en las pantallas, con nombres.
