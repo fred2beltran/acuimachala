@@ -15,5 +15,5 @@ export const dynamic = "force-dynamic";
 export default async function RegistrarPage() {
   const { supabase, membership } = await requireCompany();
   const { cycles, farms } = await loadActionData(supabase, membership.company_id);
-  return <RegistrarClient companyId={membership.company_id} cycles={cycles} farms={farms} ranges={rangesOf(membership.companies)} isAdmin={membership.role === "admin"} />;
+  return <RegistrarClient companyId={membership.company_id} companyName={membership.companies.name} cycles={cycles} farms={farms} ranges={rangesOf(membership.companies)} isAdmin={membership.role === "admin"} />;
 }

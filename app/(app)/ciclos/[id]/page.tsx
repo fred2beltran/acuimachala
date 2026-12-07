@@ -21,6 +21,8 @@ import { fmtDate, fmtDateTime } from "@/lib/format";
 import { dailyFeed, rangesOf, waterSeries, weightSeries } from "@/lib/series";
 import { addRecord, closeCycle, updateStocking, voidCycle } from "../../actions";
 import { daysBetween } from "@/lib/kpis";
+import { Ruta } from "@/components/Ruta";
+import { camaroneraLabel, corridaLabel, etapaActual } from "@/lib/estructura";
 
 export const metadata: Metadata = { title: "Ciclo" };
 
@@ -45,7 +47,18 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
   // Rol y rangos de la empresa dueña de este ciclo (puede no ser la activa del menú).
   const membership = memberships.find((m) => m.company_id === raw.cycle.company_id) ?? active;
   // Corrida iniciada y aún sin sembrar: paso 1, preparación (migración 0033).
-  if (!raw.cycle.stocking_date) return <PrepView id={id} cycle={raw.cycle} hectares={data.hectares} isAdmin={membership.role === "admin"} ok={ok} error={error} />;
+  // Dónde está esta corrida en la estructura: Empresa › Camaronera › Piscina › Corrida › Etapa.
+  const pondFarm = raw.cycle.ponds?.farms as { code: string; name: string } | null | undefined;
+  const rutaBase = [
+    { valor: membership.companies.name },
+    { valor: camaroneraLabel(pondFarm), href: raw.cycle.ponds?.farm_id ? `/piscinas?cam=${raw.cycle.ponds.farm_id}` : undefined },
+    { valor: raw.cycle.ponds?.name, href: raw.cycle.ponds?.farm_id ? `/piscinas?cam=${raw.cycle.ponds.farm_id}` : "/piscinas" },
+    { valor: corridaLabel(raw.cycle.start_date ?? raw.cycle.stocking_date) },
+  ];
+  if (!raw.cycle.stocking_date) {
+    return <PrepView id={id} cycle={raw.cycle} hectares={data.hectares} isAdmin={membership.role === "admin"} ok={ok} error={error}
+      ruta={[...rutaBase, { valor: etapaActual({ sown: false }).label }]} />;
+  }
   const k = computeCycleKpis(data, today());
   const isAdmin = membership.role === "admin";
   const open = raw.cycle.closed_at == null;
@@ -74,6 +87,8 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
 
   // Listas del formulario de costos (categorías, proveedores, ciclos): solo donde se usan.
   const needCosts = isAdmin && tabParam === "historial" && editar?.startsWith("expenses.");
+  // Código de la corrida en la estructura de costos (solo administración).
+  const corridaCode = isAdmin ? ((await supabase.from("cost_centers").select("path").eq("cycle_id", id).maybeSingle()).data as { path: string } | null)?.path : null;
   const costOptions = needCosts ? await loadCostOptions(supabase, raw.cycle.company_id, today(), id) : undefined;
 
   const tabs = TABS.filter((t) => t.id !== "registrar" || (open && isAdmin));
@@ -116,7 +131,7 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
 
   return (
     <>
-      <p className="crumbs"><Link href="/piscinas">Piscinas</Link> / {raw.cycle.ponds.name}</p>
+      <Ruta niveles={[...rutaBase, { valor: etapaActual({ sown: true, harvested: k.harvestedLb > 0, closed: !open }).label }]} />
       <header className="page-head">
         <div>
           <h1 className="title-with-status">
@@ -243,6 +258,7 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
               </dl>
             </div>
             {(data.indirectCost ?? 0) !== 0 && <p className="panel-foot">Incluye USD {fmt(data.indirectCost, 2)} de costos de todos los ciclos activos (prorrateo).</p>}
+            {corridaCode && <p className="panel-foot">Código de la corrida <b>{corridaCode}</b>: sus costos van a las etapas {corridaCode}.10 a .90.</p>}
             <p className="panel-foot">Ver todos los registros en <Link href={href("historial")} replace scroll={false}>Historial</Link> o descargar el <a href={`/ciclos/${id}/excel`}>Excel del ciclo</a>.</p>
           </section>
           )}
@@ -321,8 +337,9 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
 }
 
 /** Corrida en preparación: todavía no hay siembra ni registro diario. */
-async function PrepView({ id, cycle, hectares, isAdmin, ok, error }: {
+async function PrepView({ id, cycle, hectares, isAdmin, ok, error, ruta }: {
   id: string; cycle: { pond_id: string; start_date: string; closed_at: string | null; ponds: { name: string } }; hectares: number; isAdmin: boolean; ok?: string; error?: string;
+  ruta: { valor: string | null | undefined; href?: string }[];
 }) {
   const { supabase } = await requireCompany();
   const { data: center } = isAdmin ? await supabase.from("cost_centers").select("path, name").eq("cycle_id", id).maybeSingle() : { data: null };
@@ -332,7 +349,7 @@ async function PrepView({ id, cycle, hectares, isAdmin, ok, error }: {
     : { text: "Los insumos de la preparación se cargan con un descargo de bodega. La administración registra la siembra." };
   return (
     <>
-      <p className="crumbs"><Link href="/piscinas">Piscinas</Link> / {cycle.ponds.name}</p>
+      <Ruta niveles={ruta} />
       <header className="page-head">
         <div>
           <h1 className="title-with-status">Piscina {cycle.ponds.name}<span className="status neutral">Preparación</span></h1>
@@ -347,7 +364,7 @@ async function PrepView({ id, cycle, hectares, isAdmin, ok, error }: {
       {isAdmin && (
         <section className="panel">
           <header className="panel-head"><h2>Detalles para administración</h2></header>
-          {center && <p>Centro de costo <b>{center.path}</b> · {center.name}</p>}
+          {center && <p>Código de la corrida <b>{center.path}</b> · {center.name}. Sus etapas son {center.path}.10 Preparación a {center.path}.90 Ajustes autorizados.</p>}
           <p className="muted small-note">La fecha de inicio no se puede cambiar. Si la corrida se inició por error y no tiene costos ni registros, puedes anularla: se borran la corrida y sus códigos de centro de costo.</p>
           <form action={voidCycle.bind(null, id)}>
             <SubmitButton className="btn btn-ghost btn-sm" pending="Anulando…" confirm="¿Anular esta corrida? Se borran la corrida y sus códigos de centro de costo.">Anular corrida</SubmitButton>

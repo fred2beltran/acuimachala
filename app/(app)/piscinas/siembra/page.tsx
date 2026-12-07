@@ -62,6 +62,7 @@ export default async function SiembraPage({ searchParams }: { searchParams: Prom
   return (
     <SiembraForm
       companyId={cid}
+      companyName={membership.companies.name}
       today={dayIn()}
       warehouses={warehouses}
       farms={farms}

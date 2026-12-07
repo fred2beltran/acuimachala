@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Drawer } from "@/components/Drawer";
+import { Ruta } from "@/components/Ruta";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { IconField } from "@/components/icons";
@@ -105,6 +106,7 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
     <>
       <header className="page-head">
         <div>
+          <Ruta label="Estructura" niveles={[{ valor: membership.companies.name, href: camId ? "/piscinas" : undefined }, { valor: camId ? farmTabs.find((t) => t.id === camId)?.label : undefined }]} />
           <h1>Piscinas</h1>
           <p className="page-sub">
             {rows.length} {rows.length === 1 ? "piscina" : "piscinas"} · {fmt(totalHa, 1)} ha · {inCulture.length} en cultivo ({fmt(cultureHa, 1)} ha)
