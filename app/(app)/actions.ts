@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { COMPANY_COOKIE, requireCompany } from "@/lib/data";
+import { dayIn } from "@/lib/acciones";
 import { buildRecord, docLabel, isMissingColumn, needsSamplingMigration, RECORD_LABEL, SAMPLING_MIGRATION_MSG, withoutDetail, type RecordKind } from "@/lib/registro";
 
 const str = (f: FormData, k: string) => {
@@ -19,6 +20,10 @@ function fail(path: string, message: string, extra = ""): never {
 /** Mensajes de la base de datos en palabras simples. */
 function friendly(error: { code?: string; message: string }): string {
   if (needsSamplingMigration(error)) return SAMPLING_MIGRATION_MSG;
+  if (error.message.includes("cycles_stocking_after_start")) return "La siembra no puede ser antes del inicio de la corrida.";
+  if (error.message.includes("cycles_close_after_start")) return "El cierre no puede ser antes del inicio de la corrida.";
+  if (error.message.includes("ponds_farm_number")) return "Esa camaronera ya tiene una piscina con ese número.";
+  if (error.message.includes("ponds_number_range")) return "El número de la piscina va de 1 a 999.";
   switch (error.code) {
     case "42501": return "Tu usuario no tiene permiso para hacer esto. Pide ayuda al administrador.";
     case "23505": return "Ese registro ya existe.";
@@ -35,12 +40,14 @@ export async function createPond(f: FormData) {
     company_id: membership.company_id,
     name: str(f, "name"),
     hectares: n(f, "hectares"),
+    // Número de la piscina en el centro de costo (1.80.002); sin escribirlo sale del nombre (migración 0033).
+    ...(n(f, "number") != null ? { number: n(f, "number") } : {}),
     // Una piscina nueva no tiene ciclo: queda Activa recién al sembrarla.
     status: str(f, "status") === "seca" ? "seca" : "preparacion",
     // Camaronera (migración 0009); sin elegir, la base pone la única que haya.
     ...(str(f, "farm_id") ? { farm_id: str(f, "farm_id") } : {}),
   });
-  if (error) fail("/piscinas", error.code === "23505" ? "Ya existe una piscina con ese nombre en esa camaronera" : friendly(error), "&form=piscina");
+  if (error) fail("/piscinas", error.code === "23505" && !error.message.includes("number") ? "Ya existe una piscina con ese nombre en esa camaronera" : friendly(error), "&form=piscina");
   revalidatePath("/piscinas");
   redirect(`/piscinas?ok=${encodeURIComponent(`Piscina ${str(f, "name")} creada`)}`);
 }
@@ -51,19 +58,55 @@ export async function updatePond(f: FormData) {
   const back = "/piscinas";
   const extra = `&form=editar&editar=${id}`;
   if (membership.role !== "admin") fail(back, "Solo la administración puede editar piscinas.", extra);
-  // "Activa" sigue al ciclo: con ciclo abierto queda Activa; sin ciclo, solo En preparación o Seca.
-  const { data: open } = await supabase.from("cycles").select("id").eq("pond_id", id).is("closed_at", null).limit(1);
+  // "Activa" sigue al ciclo sembrado: con corrida abierta y sembrada queda Activa; si no, En preparación o Seca.
+  const { data: open } = await supabase.from("cycles").select("id").eq("pond_id", id).is("closed_at", null).not("stocking_date", "is", null).limit(1);
   const status = open?.length ? "activa" : str(f, "status") === "seca" ? "seca" : "preparacion";
   const { error } = await supabase.from("ponds").update({
     name: str(f, "name"),
     hectares: n(f, "hectares"),
     status,
     ...(str(f, "farm_id") ? { farm_id: str(f, "farm_id") } : {}),
+    ...(n(f, "number") != null ? { number: n(f, "number") } : {}),
   }).eq("id", id).eq("company_id", membership.company_id);
-  if (error) fail(back, error.code === "23505" ? "Ya existe una piscina con ese nombre en esa camaronera" : friendly(error), extra);
+  if (error) fail(back, error.code === "23505" && !error.message.includes("number") ? "Ya existe una piscina con ese nombre en esa camaronera" : friendly(error), extra);
   revalidatePath("/piscinas");
   revalidatePath("/costos", "layout");
   redirect(`/piscinas?ok=${encodeURIComponent(`Piscina ${str(f, "name")} actualizada`)}`);
+}
+
+/**
+ * Inicia la corrida de una piscina con su fecha de inicio (empieza la preparación). La base crea su centro de costo
+ * 1.NN.PPP.AAMM y las etapas .10 a .90 (migración 0033). La fecha de inicio no se cambia después.
+ */
+export async function startCycle(f: FormData) {
+  const { supabase, membership } = await requireCompany();
+  const pondId = str(f, "pond_id") ?? "";
+  const extra = `&iniciar=${pondId}`;
+  if (membership.role !== "admin") fail("/piscinas", "Solo la administración inicia corridas.", extra);
+  const start = str(f, "start_date");
+  if (!start) fail("/piscinas", "Escribe la fecha de inicio.", extra);
+  if (start > dayIn()) fail("/piscinas", "La fecha de inicio no puede ser futura.", extra);
+  const { data, error } = await supabase.from("cycles").insert({ company_id: membership.company_id, pond_id: pondId, start_date: start }).select("id").single();
+  if (error) {
+    if (isMissingColumn(error) || error.code === "PGRST204") fail("/piscinas", "Falta ejecutar la migración 0033_codificacion_centros_costo.sql en Supabase.", extra);
+    fail("/piscinas", error.code === "23505" ? "Esa piscina ya tiene una corrida abierta." : friendly(error), extra);
+  }
+  await supabase.from("ponds").update({ status: "preparacion" }).eq("id", pondId).eq("company_id", membership.company_id).neq("status", "preparacion");
+  revalidatePath("/piscinas");
+  revalidatePath("/costos", "layout");
+  redirect(`/ciclos/${data.id}?ok=${encodeURIComponent("Corrida iniciada")}`);
+}
+
+/** Anula una corrida sin costos ni registros: se borra con sus códigos de centro de costo (migración 0033). */
+export async function voidCycle(cycleId: string) {
+  const { supabase, membership } = await requireCompany();
+  if (membership.role !== "admin") fail(`/ciclos/${cycleId}`, "Solo la administración anula corridas.");
+  const { error } = await supabase.rpc("cycle_void", { cyid: cycleId });
+  if (error) fail(`/ciclos/${cycleId}`, friendly(error));
+  revalidatePath("/piscinas");
+  revalidatePath("/");
+  revalidatePath("/costos", "layout");
+  redirect(`/piscinas?ok=${encodeURIComponent("Corrida anulada y sus códigos borrados")}`);
 }
 
 type Kind = RecordKind;

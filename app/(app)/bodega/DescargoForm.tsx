@@ -8,7 +8,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import {
+import { lineStage,
   available, checkIssue, isOfflineError, CONSUMPTION_TYPES, findDuplicate, ISSUE_QUEUE_EVENT, issueLabel, issueQueueKey, KIND_LABEL, lineFromItem, lineKg, lineSubtotal,
   linesForPonds, matchItems, mergeLines, num, repeatLines, scanLookup, STATUS_LABEL, STATUS_TONE, stockCacheKey,
   type IssueHeader, type IssueLine, type IssueStatus, type QueuedIssue, type StockItem,
@@ -20,6 +20,8 @@ import { VariasPiscinas, type MultiPick } from "./VariasPiscinas";
 /** Corrida activa de una piscina (1.12.001.2601 …) y sus etapas, que son los centros de costo (1.12.001.2601.30 Engorde…). */
 export type CycleOption = {
   id: string; pond: string; farm_id: string | null; label: string; corrida?: string | null; stages?: { code: string; label: string }[];
+  /** Sembrada; sin sembrar la corrida está en preparación (solo insumos, a 10 Preparación). */
+  sown?: boolean;
   /** Nombre de la camaronera (P01 se repite entre camaroneras) y hectáreas de la piscina. */
   farm?: string | null; hectares?: number | null;
 };
@@ -105,10 +107,11 @@ export function DescargoForm(p: Props) {
   // Elegida la camaronera, solo sus piscinas con corrida activa.
   const farmCycles = useMemo(() => (header.farm_id ? p.cycles.filter((c) => c.farm_id === header.farm_id) : p.cycles), [p.cycles, header.farm_id]);
   const cycleFarm = useMemo(() => new Map(p.cycles.map((c) => [c.id, c.farm_id])), [p.cycles]);
+  const unsownCycles = useMemo(() => new Set(p.cycles.filter((c) => c.sown === false).map((c) => c.id)), [p.cycles]);
   const farmName = useMemo(() => new Map(p.farms.map((f) => [f.id, f.label])), [p.farms]);
   const check = useMemo(
-    () => checkIssue(header, lines, itemMap, { today: p.today, isAdmin: p.isAdmin, limitUsd: p.limitUsd, closedPeriods: p.closedPeriods, openCycles, cycleFarm, farmName }),
-    [header, lines, itemMap, p.today, p.isAdmin, p.limitUsd, p.closedPeriods, openCycles, cycleFarm, farmName],
+    () => checkIssue(header, lines, itemMap, { today: p.today, isAdmin: p.isAdmin, limitUsd: p.limitUsd, closedPeriods: p.closedPeriods, openCycles, unsownCycles, cycleFarm, farmName }),
+    [header, lines, itemMap, p.today, p.isAdmin, p.limitUsd, p.closedPeriods, openCycles, unsownCycles, cycleFarm, farmName],
   );
   const suggestions = useMemo(() => (items && scan.trim() ? matchItems(items, scan) : []), [items, scan]);
 
@@ -600,15 +603,18 @@ export function DescargoForm(p: Props) {
                       </td>
                       <td data-l="Etapa">
                         {(() => {
-                          const stages = cycleById.get(l.cycle_id)?.stages ?? [];
-                          const current = stages.find((s) => s.code === l.phase_code);
-                          if (!canEdit) return current?.label ?? l.phase_code;
+                          const cy = cycleById.get(l.cycle_id);
+                          const stages = cy?.stages ?? [];
+                          const labelOf = (code: string) => stages.find((s) => s.code === code)?.label ?? code;
+                          if (!canEdit) return labelOf(l.phase_code);
                           if (!l.cycle_id) return <span className="muted">Elige la piscina</span>;
+                          // Alimento solo a Engorde; insumo sin sembrar solo a Preparación; sembrada, Preparación o Engorde.
+                          const stage = lineStage(l.kind, cy?.sown !== false, l.phase_code);
+                          if (l.kind !== "insumo" || cy?.sown === false) return labelOf(stage);
                           return (
                             <select className="issue-stage" data-line={l.key} data-f="stage" aria-label={`Etapa de la línea ${idx + 1}`}
-                              value={l.phase_code} onChange={(e) => setLine(l.key, { phase_code: e.target.value })}>
-                              {!current && <option value={l.phase_code}>{l.phase_code}</option>}
-                              {stages.map((s) => <option key={s.code} value={s.code}>{s.label}</option>)}
+                              value={stage} onChange={(e) => setLine(l.key, { phase_code: e.target.value })}>
+                              {["10", "30"].map((code) => <option key={code} value={code}>{labelOf(code)}</option>)}
                             </select>
                           );
                         })()}

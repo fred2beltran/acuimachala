@@ -10,7 +10,8 @@ import { fmtDateTime } from "@/lib/format";
 import { checkSowing, countsLarvae, LARVA_LINE, type SowingForm } from "@/lib/siembra";
 import { larvaStockAction, sowAction } from "./actions";
 
-export type PondOption = { id: string; name: string; hectares: number; farm_id: string | null };
+/** start_date: inicio de la corrida ya iniciada (en preparación); la siembra va a esa corrida. */
+export type PondOption = { id: string; name: string; hectares: number; farm_id: string | null; start_date?: string | null };
 type Option = { id: string; label: string };
 
 type Props = {
@@ -43,7 +44,8 @@ export function SiembraForm(p: Props) {
 
   const itemMap = useMemo(() => new Map((items ?? []).map((i) => [i.code, i])), [items]);
   const freePonds = useMemo(() => new Map(p.ponds.map((x) => [x.id, x.farm_id])), [p.ponds]);
-  const check = useMemo(() => checkSowing(f, itemMap, { today: p.today, closedPeriods: p.closedPeriods, freePonds }), [f, itemMap, p.today, p.closedPeriods, freePonds]);
+  const starts = useMemo(() => new Map(p.ponds.flatMap((x) => (x.start_date ? [[x.id, x.start_date] as [string, string]] : []))), [p.ponds]);
+  const check = useMemo(() => checkSowing(f, itemMap, { today: p.today, closedPeriods: p.closedPeriods, freePonds, starts }), [f, itemMap, p.today, p.closedPeriods, freePonds, starts]);
   const it = f.item_code ? itemMap.get(f.item_code) : undefined;
   const perLarva = it ? countsLarvae(it.unitName) : false;
   const farmPonds = f.farm_id ? p.ponds.filter((x) => x.farm_id === f.farm_id) : p.ponds;
@@ -180,7 +182,7 @@ export function SiembraForm(p: Props) {
             {showErr("pond_id")}
           </label>
           <label className="issue-notes">Centro de costo
-            <input readOnly tabIndex={-1} value={pond ? [farmName(pond.farm_id), pond.name, "Corrida nueva", "Siembra"].filter(Boolean).join(" › ") : "Elige la piscina"} />
+            <input readOnly tabIndex={-1} value={pond ? [farmName(pond.farm_id), pond.name, pond.start_date ? `Corrida del ${pond.start_date.split("-").reverse().join("/")}` : "Corrida nueva", "Siembra"].filter(Boolean).join(" › ") : "Elige la piscina"} />
           </label>
         </fieldset>
 

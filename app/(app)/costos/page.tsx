@@ -238,7 +238,7 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
         )}
         <form action={createFarm} className="panel-body form-grid">
           <input type="hidden" name="volver" value={here} />
-          <label>Número<input name="code" required pattern="[0-9]{1,4}" inputMode="numeric" placeholder="12" autoComplete="off" /></label>
+          <label>Número (2 dígitos)<input name="code" required pattern="[0-9]{2}" maxLength={2} inputMode="numeric" placeholder="80" title="2 dígitos, por ejemplo 80" autoComplete="off" /></label>
           <label>Nombre<input name="name" placeholder="Camaronera 12" /></label>
           <div className="form-end"><SubmitButton pending="Creando…">Agregar camaronera</SubmitButton></div>
         </form>
@@ -353,7 +353,7 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
             )}
             <div className="form-row">
               {editing.farm_id ? (
-                <label>Número<input name="code" defaultValue={editing.code} required pattern="[0-9]{1,4}" inputMode="numeric" autoComplete="off" /></label>
+                <label>Número (2 dígitos)<input name="code" defaultValue={editing.code} required pattern="[0-9]{2}" maxLength={2} inputMode="numeric" title="2 dígitos, por ejemplo 80" autoComplete="off" /></label>
               ) : editingStructural ? (
                 <label>Código<input value={editing.path} readOnly /></label>
               ) : (

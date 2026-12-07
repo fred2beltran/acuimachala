@@ -19,8 +19,9 @@ export async function larvaStockAction(warehouseId: string): Promise<LarvaStockR
 }
 
 /**
- * Grabar: vuelve a leer stock y costo de la larva en el ERP, crea la corrida (ciclo) de la piscina con el costo
- * cantidad × costo promedio del ERP (va a la etapa 20 Siembra) y deja la piscina Activa.
+ * Grabar: vuelve a leer stock y costo de la larva en el ERP y registra la siembra en la corrida iniciada de la piscina
+ * (o crea la corrida con la fecha de siembra como inicio, si no se inició) con el costo cantidad × costo promedio del ERP
+ * (va a la etapa 20 Siembra), y deja la piscina Activa.
  * TODO(erp): el egreso de bodega se registra en el ERP aparte; generarlo desde aquí cuando haya interfaz de escritura.
  */
 export async function sowAction(f: SowingForm): Promise<SowResult> {
@@ -31,22 +32,25 @@ export async function sowAction(f: SowingForm): Promise<SowResult> {
 
   const [stock, pondsRes, periodsRes] = await Promise.all([
     loadWarehouseStock(supabase, cid, f.warehouse_id, f.item_code ? [f.item_code] : undefined),
-    supabase.from("ponds").select("id, farm_id, cycles(id, closed_at)").eq("company_id", cid),
+    supabase.from("ponds").select("id, farm_id, cycles(id, closed_at, start_date, stocking_date)").eq("company_id", cid),
     supabase.from("cost_periods").select("period").eq("company_id", cid).neq("status", "abierto"),
   ]);
   if (!stock.ok) return { ok: false, message: `No se pudo leer el stock del ERP: ${stock.message}` };
   const items = larvaItems(stock.items);
-  const freePonds = new Map(((pondsRes.data ?? []) as { id: string; farm_id: string | null; cycles: { closed_at: string | null }[] | null }[])
-    .filter((p) => !(p.cycles ?? []).some((c) => c.closed_at == null)).map((p) => [p.id, p.farm_id]));
+  type P = { id: string; farm_id: string | null; cycles: { id: string; closed_at: string | null; start_date: string; stocking_date: string | null }[] | null };
+  const pondRows = (pondsRes.data ?? []) as P[];
+  const openOf = (p: P) => (p.cycles ?? []).find((c) => c.closed_at == null);
+  // Libre para sembrar: sin corrida abierta o con la corrida iniciada (preparación) y aún sin sembrar.
+  const freePonds = new Map(pondRows.filter((p) => !openOf(p)?.stocking_date).map((p) => [p.id, p.farm_id]));
+  const starts = new Map(pondRows.flatMap((p) => { const o = openOf(p); return o ? [[p.id, o.start_date] as [string, string]] : []; }));
   const closedPeriods = ((periodsRes.data ?? []) as { period: string }[]).map((p) => p.period.slice(0, 7));
-  const check = checkSowing(f, new Map(items.map((i) => [i.code, i])), { today: dayIn(), closedPeriods, freePonds });
+  const check = checkSowing(f, new Map(items.map((i) => [i.code, i])), { today: dayIn(), closedPeriods, freePonds, starts });
   if (check.errors.length) return { ok: false, message: check.errors.join(" · "), items };
 
   const it = items.find((i) => i.code === f.item_code)!;
   const qty = Number(String(f.qty).replace(",", "."));
-  const { data, error } = await supabase.from("cycles").insert({
-    company_id: cid,
-    pond_id: f.pond_id,
+  const started = openOf(pondRows.find((p) => p.id === f.pond_id)!);
+  const sowing = {
     stocking_date: f.date,
     larvae_stocked: check.larvae,
     stocking_weight_g: Number((f.weight_g || "0").replace(",", ".")) || 0,
@@ -59,10 +63,14 @@ export async function sowAction(f: SowingForm): Promise<SowResult> {
     larvae_unit_name: it.unitName,
     larvae_qty: qty,
     larvae_unit_cost: check.unitCost,
-  }).select("id").single();
+  };
+  const { data, error } = started
+    ? await supabase.from("cycles").update(sowing).eq("id", started.id).eq("company_id", cid).is("stocking_date", null).select("id").single()
+    : await supabase.from("cycles").insert({ company_id: cid, pond_id: f.pond_id, start_date: f.date, ...sowing }).select("id").single();
   if (error) {
     if (error.code === "42703" || error.code === "PGRST204") return { ok: false, message: "Falta ejecutar la migración 0022_siembra_larvas_erp.sql en Supabase" };
     if (error.code === "23505") return { ok: false, message: "Esa piscina ya tiene una corrida abierta" };
+    if (error.code === "PGRST116") return { ok: false, message: "Esa corrida ya se sembró" };
     return { ok: false, message: error.message };
   }
   // Con corrida abierta, la piscina queda Activa (0021).

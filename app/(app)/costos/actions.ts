@@ -78,7 +78,7 @@ export async function updateCenter(f: FormData) {
   if (c.farm_id) {
     const code = str(f, "code");
     const { error } = await db.from("farms").update({ name: str(f, "name"), ...(code ? { code } : {}) }).eq("id", c.farm_id);
-    if (error) fail(path, error.code === "23514" ? "El número de camaronera lleva de 1 a 4 dígitos." : error);
+    if (error) fail(path, error.code === "23514" ? "El número de la camaronera lleva 2 dígitos (por ejemplo 80)." : error);
     done(path.replace(/[?&]editar=[^&]*/, ""), "Camaronera actualizada");
   }
   const patch: Record<string, unknown> = { name: str(f, "name"), erp_code: str(f, "erp_code"), hectares: num(f, "hectares") };
@@ -125,7 +125,7 @@ export async function createFarm(f: FormData) {
   const { db, cid } = await admin();
   const path = back(f, "/costos");
   const code = (str(f, "code") ?? "").replace(/^1\./, "");
-  if (!/^[0-9]{1,4}$/.test(code)) fail(path, "El número de camaronera lleva de 1 a 4 dígitos (por ejemplo 12).");
+  if (!/^[0-9]{2}$/.test(code)) fail(path, "El número de la camaronera lleva 2 dígitos (por ejemplo 80).");
   const { error } = await db.from("farms").insert({ company_id: cid, code, name: str(f, "name") ?? `Camaronera ${code}` });
   if (error) fail(path, error.code === "23505" ? `Ya existe la camaronera ${code}.` : error);
   done(path.replace(/[?&]nuevo=camaronera/, ""), `Camaronera ${code} creada`);

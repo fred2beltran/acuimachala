@@ -33,6 +33,16 @@ export function unitFromErp(name: string | null | undefined): { unit: Unit; unit
 /** Etapa por defecto del alimento: 30 Engorde. */
 export const DEFAULT_PHASE = "30";
 
+/**
+ * Etapa (centro de costo) de una línea del descargo (regla de Freddy, migración 0033): el alimento va solo a
+ * 30 Engorde; un insumo va a 10 Preparación mientras la piscina no esté sembrada y, sembrada, a 10 o 30.
+ */
+export function lineStage(kind: "alimento" | "insumo" | undefined, sown: boolean, chosen: string): "10" | "30" {
+  if (kind !== "insumo") return "30";
+  if (!sown) return "10";
+  return chosen === "10" ? "10" : "30";
+}
+
 export const issueLabel = (n: number | null | undefined) => (n ? `DA-${String(n).padStart(6, "0")}` : "DA-nuevo");
 
 /** Producto de la bodega, tal como lo da el ERP (la app no lo cambia). */
@@ -190,6 +200,8 @@ export type CheckOptions = {
   closedPeriods?: string[];
   /** Corridas abiertas (id). */
   openCycles?: Set<string>;
+  /** Corridas iniciadas y aún sin sembrar (en preparación): no reciben alimento. */
+  unsownCycles?: Set<string>;
   /** Camaronera de cada corrida (id → farm_id), para revisar que la piscina sea de la camaronera elegida. */
   cycleFarm?: Map<string, string | null>;
   /** Nombre de cada camaronera (id → nombre), para el aviso de descargo con varias camaroneras. */
@@ -231,6 +243,7 @@ export function checkIssue(h: IssueHeader, lines: IssueLine[], items: Map<string
     if (!l.cycle_id) c.field.cycle = "Elige la piscina";
     else if (o.openCycles && !o.openCycles.has(l.cycle_id)) c.field.cycle = "La corrida ya está cerrada";
     else if (h.farm_id && o.cycleFarm && o.cycleFarm.get(l.cycle_id) !== h.farm_id) c.field.cycle = "La piscina no es de la camaronera elegida";
+    else if (l.kind !== "insumo" && o.unsownCycles?.has(l.cycle_id)) c.field.cycle = "La piscina aún no está sembrada: el alimento va solo a Engorde";
     if (q == null) c.field.qty = "Escribe la cantidad";
     else if (q <= 0) c.field.qty = "La cantidad debe ser mayor que 0";
     if (l.kind !== "insumo" && l.unit !== "kg" && (kg == null || kg <= 0)) c.field.kg = `Escribe los kg de ${l.unit_name}`;

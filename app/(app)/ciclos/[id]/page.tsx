@@ -19,7 +19,8 @@ import { computeCycleKpis, waterAlerts } from "@/lib/kpis";
 import { fmt, loadCycleData, requireCompany, today } from "@/lib/data";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 import { dailyFeed, rangesOf, waterSeries, weightSeries } from "@/lib/series";
-import { addRecord, closeCycle, updateStocking } from "../../actions";
+import { addRecord, closeCycle, updateStocking, voidCycle } from "../../actions";
+import { daysBetween } from "@/lib/kpis";
 
 export const metadata: Metadata = { title: "Ciclo" };
 
@@ -43,6 +44,8 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
   const { raw, data } = loaded;
   // Rol y rangos de la empresa dueña de este ciclo (puede no ser la activa del menú).
   const membership = memberships.find((m) => m.company_id === raw.cycle.company_id) ?? active;
+  // Corrida iniciada y aún sin sembrar: paso 1, preparación (migración 0033).
+  if (!raw.cycle.stocking_date) return <PrepView id={id} cycle={raw.cycle} hectares={data.hectares} isAdmin={membership.role === "admin"} ok={ok} error={error} />;
   const k = computeCycleKpis(data, today());
   const isAdmin = membership.role === "admin";
   const open = raw.cycle.closed_at == null;
@@ -87,8 +90,8 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
     : step === 4 ? (isAdmin
         ? { text: "Cuando salga la última cosecha, cierra el ciclo.", href: `${href("registrar")}&form=cierre`, cta: "Cosecha y cierre" }
         : { text: "La administración registra las cosechas y cierra el ciclo." })
-    : isAdmin ? { text: "Para empezar otro, prepara y vuelve a sembrar la piscina.", href: `/piscinas/siembra?piscina=${raw.cycle.pond_id}`, cta: "Sembrar de nuevo" }
-    : { text: "Para empezar otro, la administración vuelve a sembrar la piscina." };
+    : isAdmin ? { text: "Para empezar otro, inicia la próxima corrida de la piscina con su preparación.", href: `/piscinas?iniciar=${raw.cycle.pond_id}`, cta: "Iniciar corrida" }
+    : { text: "Para empezar otro, la administración inicia la próxima corrida de la piscina." };
 
   const day = today();
   const lastWater = raw.water[0] ?? null;
@@ -312,6 +315,44 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
           />
           <p className="muted small">El <a href={`/ciclos/${id}/excel`}>Excel del ciclo</a> trae todos los registros, con su número y estado.</p>
         </>
+      )}
+    </>
+  );
+}
+
+/** Corrida en preparación: todavía no hay siembra ni registro diario. */
+async function PrepView({ id, cycle, hectares, isAdmin, ok, error }: {
+  id: string; cycle: { pond_id: string; start_date: string; closed_at: string | null; ponds: { name: string } }; hectares: number; isAdmin: boolean; ok?: string; error?: string;
+}) {
+  const { supabase } = await requireCompany();
+  const { data: center } = isAdmin ? await supabase.from("cost_centers").select("path, name").eq("cycle_id", id).maybeSingle() : { data: null };
+  const days = Math.max(0, daysBetween(cycle.start_date, today()));
+  const next = isAdmin
+    ? { text: "Carga los insumos de la preparación con un descargo de bodega. Cuando la piscina esté lista, registra la siembra.", href: `/piscinas/siembra?piscina=${cycle.pond_id}`, cta: "Sembrar" }
+    : { text: "Los insumos de la preparación se cargan con un descargo de bodega. La administración registra la siembra." };
+  return (
+    <>
+      <p className="crumbs"><Link href="/piscinas">Piscinas</Link> / {cycle.ponds.name}</p>
+      <header className="page-head">
+        <div>
+          <h1 className="title-with-status">Piscina {cycle.ponds.name}<span className="status neutral">Preparación</span></h1>
+          <p className="page-sub">Corrida iniciada el {fmtDate(cycle.start_date)} · {days} días · {fmt(hectares, 2)} ha</p>
+        </div>
+        <div className="page-actions">
+          <Link href="/bodega/descargo/nuevo" className="btn btn-ghost btn-sm">Descargo de bodega</Link>
+        </div>
+      </header>
+      <Flash ok={ok} error={error} />
+      <CycleSteps current={1} next={next} />
+      {isAdmin && (
+        <section className="panel">
+          <header className="panel-head"><h2>Detalles para administración</h2></header>
+          {center && <p>Centro de costo <b>{center.path}</b> · {center.name}</p>}
+          <p className="muted small-note">La fecha de inicio no se puede cambiar. Si la corrida se inició por error y no tiene costos ni registros, puedes anularla: se borran la corrida y sus códigos de centro de costo.</p>
+          <form action={voidCycle.bind(null, id)}>
+            <SubmitButton className="btn btn-ghost btn-sm" pending="Anulando…" confirm="¿Anular esta corrida? Se borran la corrida y sus códigos de centro de costo.">Anular corrida</SubmitButton>
+          </form>
+        </section>
       )}
     </>
   );
