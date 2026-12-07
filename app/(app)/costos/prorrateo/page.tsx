@@ -10,10 +10,11 @@ import { BASIS_LABEL, KIND_LABEL, parsePeriod, periodLabel, postableCenters, rol
 import { costsReady, loadCenters, loadPhases, loadSums, periodStatus } from "@/lib/costos-data";
 import { createRule, deleteRule, reverseAllocation, runAllocation } from "../actions";
 import { CostosHead, MissingMigration } from "../CostosHead";
+import { DescargosPorProrratear, type ProSearch } from "./Descargos";
 
 export const metadata: Metadata = { title: "Prorrateo de costos" };
 
-type Search = { periodo?: string; ok?: string; error?: string; nuevo?: string };
+type Search = ProSearch & { periodo?: string; ok?: string; error?: string; nuevo?: string };
 type Rule = {
   id: string; name: string; from_center_id: string; basis: string; scope_path: string | null;
   fixed_shares: Record<string, number> | null; step_order: number; valid_from: string; valid_to: string | null;
@@ -29,13 +30,14 @@ export default async function ProrrateoPage({ searchParams }: { searchParams: Pr
   if (!(await costsReady(db))) return <><h1>Prorrateo</h1><MissingMigration /></>;
   const cid = membership.company_id;
 
-  const [centers, sums, status, rulesRes, runsRes, phases] = await Promise.all([
+  const [centers, sums, status, rulesRes, runsRes, phases, farmsRes] = await Promise.all([
     loadCenters(db, cid),
     loadSums(db, cid, period),
     periodStatus(db, cid, period),
     db.from("allocation_rules").select("*").eq("company_id", cid).order("step_order").order("created_at"),
     db.from("allocation_runs").select("id, period, status, warnings, created_at").eq("company_id", cid).order("created_at", { ascending: false }).limit(12),
     loadPhases(db, cid),
+    db.from("farms").select("id, name").eq("company_id", cid).order("code"),
   ]);
   const rows = rollupTree(centers, sums);
   const byId = new Map(centers.map((c) => [c.id, c]));
@@ -54,6 +56,8 @@ export default async function ProrrateoPage({ searchParams }: { searchParams: Pr
     <>
       <CostosHead active="/costos/prorrateo" title="Prorrateo" sub="Reparte los costos compartidos de los centros de servicio a las corridas" period={period} status={status} today={day} />
       {!sp.nuevo && <Flash ok={sp.ok} error={sp.error} />}
+
+      <DescargosPorProrratear db={db} cid={cid} sp={sp} today={day} farms={(farmsRes.data ?? []) as { id: string; name: string }[]} here={here} />
 
       <section className="panel" aria-labelledby="correr">
         <header className="panel-head">

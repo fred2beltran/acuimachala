@@ -7,6 +7,17 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.24.0 — sin publicar
+
+Prorrateo de los descargos sin centro de costo.
+
+- Costos › Prorrateo: nuevo bloque «Descargos por prorratear» con las líneas de descargo sin piscina (productos con Prorratea, por ejemplo el diésel). Se eligen los descargos y los parámetros: fecha, camaronera (o todas), base (hectáreas, hectáreas-día, días de corrida, kg de alimento, muestreos o partes iguales), etapa que recibe (30 Engorde o 10 Preparación), piscinas que reciben y concepto. «Ver reparto» muestra cuánto le toca a cada piscina; «Prorratear» lo aplica.
+- Al prorratear, el costo entra a la etapa de cada corrida (al centavo; la última lleva la diferencia) y se arma un diario de tipo **Prorrateo** (PRO-000001): Debe la cuenta débito del producto con el centro de costo de cada etapa / Haber la misma cuenta sin centro. El concepto dice la base, la camaronera, cuántas corridas y el concepto escrito.
+- Un prorrateo se puede anular (mes abierto y diario sin exportar): los descargos vuelven a quedar por prorratear. Un descargo ya prorrateado no se anula hasta anular su prorrateo.
+- «Por repartir» (Costos) suma lo que falta prorratear de estos descargos.
+
+Migración: `0037_prorrateo_descargos.sql`.
+
 ## 0.23.1 — sin publicar
 
 - Cuentas contables: si falta ejecutar la migración 0036, la pantalla lo avisa en vez de ocultar la columna Prorratea sin decir nada.
