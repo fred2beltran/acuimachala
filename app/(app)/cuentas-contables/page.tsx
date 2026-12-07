@@ -120,6 +120,12 @@ export default async function CuentasContablesPage({ searchParams }: { searchPar
             </section>
           )}
 
+          {!hasProrratea && (
+            <section className="notice amarillo" role="status">
+              <p><b>Falta la columna Prorratea.</b> Ejecuta la migración <code>0036_prorratea_producto.sql</code> en el editor SQL de Supabase y recarga esta página: aparecerá la casilla en cada producto.</p>
+            </section>
+          )}
+
           {withoutAccount.length > 0 && (
             <section className="notice amarillo stack" role="status">
               <p><b>{withoutAccount.length} {withoutAccount.length === 1 ? "producto usado" : "productos usados"} en descargos sin cuentas contables.</b> Sus movimientos no podrán ir al diario hasta que se configuren.</p>
