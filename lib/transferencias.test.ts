@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { avgWeightG, checkTransfer, pondKindLabel, previewTransfer, sharesPct, splitByWeight, transferLabel } from "./transferencias";
+import { avgWeightG, checkTransfer, costToTransfer, pondKindLabel, previewTransfer, sharesPct, splitByWeight, transferLabel } from "./transferencias";
 
 describe("transferencias", () => {
   it("caso 1: 1 a 1 lleva todo el costo", () => {
@@ -30,13 +30,31 @@ describe("transferencias", () => {
   });
 
   it("revisa el formulario", () => {
-    expect(checkTransfer({ date: "2026-12-08", basis: "juveniles", lines: [] }, "2026-12-07")).toEqual(["La fecha no puede ser futura", "Agrega al menos un destino"]);
-    expect(checkTransfer({ date: "2026-12-07", basis: "libras", lines: [
+    expect(checkTransfer({ date: "2026-12-08", basis: "juveniles", isFinal: true, lines: [] }, "2026-12-07")).toEqual(["La fecha no puede ser futura", "Agrega al menos un destino"]);
+    expect(checkTransfer({ date: "2026-12-07", basis: "libras", isFinal: true, lines: [
       { origin: "a", dest: "b", juveniles: "10,5", pounds: "" },
       { origin: "a", dest: "b", juveniles: "10", pounds: "3" },
     ] }, "2026-12-07")).toEqual([
       "Línea 1: escribe los juveniles (número entero)", "Línea 1: escribe las libras", "Línea 2: ese pre-criadero y esa piscina ya están en otra línea",
     ]);
+  });
+
+  it("parcial y vaciado final (adendum)", () => {
+    // Parcial: 400.000 de 1.000.000 disponibles se llevan el 40 % del saldo.
+    expect(costToTransfer(1000, false, 400000, 1000000)).toBe(400);
+    // Vaciado final con mortalidad: se va todo el saldo, repartido por lo pescado.
+    expect(costToTransfer(900, true, 365000, 600000)).toBe(900);
+    const p = previewTransfer([
+      { origin: "pc5", dest: "p8", juveniles: "200000", pounds: "" },
+      { origin: "pc5", dest: "p9", juveniles: "165000", pounds: "" },
+    ], "juveniles", new Map([["pc5", 900]]), { isFinal: true });
+    expect(p.map((l) => l.cost)).toEqual([493.15, 406.85]);
+    const q = previewTransfer([{ origin: "pc5", dest: "p7", juveniles: "400000", pounds: "" }], "juveniles", new Map([["pc5", 1000]]), { isFinal: false, available: new Map([["pc5", 1000000]]) });
+    expect(q[0].cost).toBe(400);
+    expect(checkTransfer({ date: "2026-12-07", basis: "juveniles", isFinal: false, available: new Map([["a", 10]]), lines: [{ origin: "a", dest: "b", juveniles: "10", pounds: "" }] }, "2026-12-07"))
+      .toEqual(["Ese pre-criadero tiene 10 juveniles disponibles: si pasan todos, es vaciado final"]);
+    expect(checkTransfer({ date: "2026-12-07", basis: "juveniles", isFinal: null, lines: [{ origin: "a", dest: "b", juveniles: "10", pounds: "" }] }, "2026-12-07"))
+      .toEqual(["Indica si es parcial o vaciado final"]);
   });
 
   it("nombres", () => {

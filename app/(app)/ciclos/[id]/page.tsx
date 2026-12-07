@@ -268,7 +268,7 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
                 <thead>
                   <tr>
                     <th scope="col">{received ? "Pre-criadero" : "Piscina"}</th><th scope="col">Transferencia</th>
-                    <th scope="col" className="num">Juveniles</th><th scope="col" className="num hide-sm">Libras</th><th scope="col" className="num hide-sm">% del lote</th>
+                    <th scope="col" className="num">Juveniles</th><th scope="col" className="num hide-sm">Libras</th><th scope="col" className="num hide-sm">% de la salida</th>
                     {isAdmin && <th scope="col" className="num">USD</th>}
                   </tr>
                 </thead>
@@ -292,7 +292,9 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
             </div>
             {isAdmin && <p className="panel-foot">{received
               ? <>Costo heredado de pre-cría en la etapa 20 Siembra / recepción: USD {fmt(trLines.reduce((a, l) => a + Number(l.cost), 0), 2)}.</>
-              : <>El costo del lote (USD {fmt(trLines.reduce((a, l) => a + Number(l.cost), 0), 2)}) pasó a las piscinas por la etapa 40 Transferencia; el pre-criadero queda en 0.</>}</p>}
+              : open
+                ? <>USD {fmt(trLines.reduce((a, l) => a + Number(l.cost), 0), 2)} ya pasaron a las piscinas por la etapa 40 Transferencia; el resto sigue en el pre-criadero.</>
+                : <>El costo del lote (USD {fmt(trLines.reduce((a, l) => a + Number(l.cost), 0), 2)}) pasó a las piscinas por la etapa 40 Transferencia; el pre-criadero queda en 0.</>}</p>}
           </section>
           )}
 

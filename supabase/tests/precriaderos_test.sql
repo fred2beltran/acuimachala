@@ -62,7 +62,7 @@ select (save_feed_issue(jsonb_build_object('company_id', :'company_a', 'warehous
 select confirm_feed_issue(:'d1', '{"BALPC": 1000}') is not null as ok;
 
 -- Caso 1: transferencia 1 a 1 (2500 de pre-cría → P02).
-select (bio_transfer_create(jsonb_build_object('company_id', :'company_a', 'date', '2026-12-05', 'basis', 'juveniles',
+select (bio_transfer_create(jsonb_build_object('company_id', :'company_a', 'is_final', true, 'date', '2026-12-05', 'basis', 'juveniles',
   'lines', jsonb_build_array(jsonb_build_object('origin_cycle_id', :'c_pc1', 'dest_cycle_id', :'c_p2', 'juveniles', 900000, 'pounds', 99.21)))))->>'id' as t1 \gset
 -- Engorde en la piscina: 500 de balanceado.
 select (save_feed_issue(jsonb_build_object('company_id', :'company_a', 'warehouse_id', :'wh', 'date', '2026-12-06',
@@ -108,7 +108,7 @@ select save_feed_issue(jsonb_build_object('company_id', :'company_a', 'warehouse
 insert into cost_movements(company_id, cost_center_id, cost_element_id, date, amount, source_type)
   values (:'company_a', (select id from cost_centers where path = '1.45.501.2612.30'), (select id from cost_elements where company_id = :'company_a' and code = 'INSUM'), '2026-12-06', 10, 'insumo');
 -- Ni una segunda transferencia del mismo lote.
-select bio_transfer_create(jsonb_build_object('company_id', :'company_a', 'date', '2026-12-06',
+select bio_transfer_create(jsonb_build_object('company_id', :'company_a', 'is_final', true, 'date', '2026-12-06',
   'lines', jsonb_build_array(jsonb_build_object('origin_cycle_id', :'c_pc1', 'dest_cycle_id', :'c_p3', 'juveniles', 1000))));
 \set ON_ERROR_STOP on
 reset role;
@@ -122,7 +122,7 @@ end $$;
 set role authenticated;
 
 -- Caso 2: 1 a 3 con redondeo (1000 / 3 = 333,33 + 333,33 + 333,34).
-select (bio_transfer_create(jsonb_build_object('company_id', :'company_a', 'date', '2026-12-05',
+select (bio_transfer_create(jsonb_build_object('company_id', :'company_a', 'is_final', true, 'date', '2026-12-05',
   'lines', jsonb_build_array(
     jsonb_build_object('origin_cycle_id', :'c_pc2', 'dest_cycle_id', :'c_p3', 'juveniles', 300000),
     jsonb_build_object('origin_cycle_id', :'c_pc2', 'dest_cycle_id', :'c_p4', 'juveniles', 300000),
@@ -139,7 +139,7 @@ end $$;
 set role authenticated;
 
 -- N a 1: dos pre-criaderos a la piscina 06 en un documento.
-select (bio_transfer_create(jsonb_build_object('company_id', :'company_a', 'date', '2026-12-05', 'basis', 'libras',
+select (bio_transfer_create(jsonb_build_object('company_id', :'company_a', 'is_final', true, 'date', '2026-12-05', 'basis', 'libras',
   'lines', jsonb_build_array(
     jsonb_build_object('origin_cycle_id', :'c_pc3', 'dest_cycle_id', :'c_p6', 'juveniles', 400000, 'pounds', 40),
     jsonb_build_object('origin_cycle_id', :'c_pc4', 'dest_cycle_id', :'c_p6', 'juveniles', 350000, 'pounds', 38)))))->>'id' as t3 \gset
@@ -163,6 +163,66 @@ do $$ declare t uuid := current_setting('t.t2')::uuid; begin
   if (select status from accounting_entries where source = 'transferencia' and source_id = t) <> 'anulado' then raise exception 'FALLO anular: diario'; end if;
   if (select sum(m.amount) from cost_movements m join cost_centers c on c.id = m.cost_center_id where c.path like '1.45.502.2612%') <> 1000 then
     raise exception 'FALLO anular: costo del pre-criadero'; end if;
+end $$;
+
+-- Adendum: transferencia parcial (queda camarón) y vaciado final con mortalidad a dos piscinas.
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+insert into ponds(company_id, farm_id, name, hectares, kind) values (:'company_a', :'f12', 'PC05', 0.5, 'precriadero') returning id as pc5 \gset
+insert into ponds(company_id, farm_id, name, hectares) values (:'company_a', :'f12', 'P07', 5) returning id as p7 \gset
+insert into ponds(company_id, farm_id, name, hectares) values (:'company_a', :'f12', 'P08', 5) returning id as p8 \gset
+insert into ponds(company_id, farm_id, name, hectares) values (:'company_a', :'f12', 'P09', 5) returning id as p9 \gset
+insert into cycles(company_id, pond_id, start_date) values (:'company_a', :'pc5', '2026-12-01') returning id as c_pc5 \gset
+insert into cycles(company_id, pond_id, start_date) values (:'company_a', :'p7', '2026-12-01') returning id as c_p7 \gset
+insert into cycles(company_id, pond_id, start_date) values (:'company_a', :'p8', '2026-12-01') returning id as c_p8 \gset
+insert into cycles(company_id, pond_id, start_date) values (:'company_a', :'p9', '2026-12-01') returning id as c_p9 \gset
+update cycles set stocking_date = '2026-12-02', larvae_stocked = 1000000, larvae_cost = 1000 where id = :'c_pc5';
+-- Sin decir si es parcial o vaciado final, no se graba.
+\set ON_ERROR_STOP off
+select bio_transfer_create(jsonb_build_object('company_id', :'company_a', 'date', '2026-12-05',
+  'lines', jsonb_build_array(jsonb_build_object('origin_cycle_id', :'c_pc5', 'dest_cycle_id', :'c_p7', 'juveniles', 400000))));
+\set ON_ERROR_STOP on
+-- Parcial: 400.000 de 1.000.000 disponibles → 40 % del saldo (400); el pre-criadero sigue abierto con 600.
+select (bio_transfer_create(jsonb_build_object('company_id', :'company_a', 'is_final', false, 'date', '2026-12-05',
+  'lines', jsonb_build_array(jsonb_build_object('origin_cycle_id', :'c_pc5', 'dest_cycle_id', :'c_p7', 'juveniles', 400000)))))->>'id' as t4 \gset
+-- Una parcial que se lleva todo lo disponible no se permite (es el vaciado final).
+\set ON_ERROR_STOP off
+select bio_transfer_create(jsonb_build_object('company_id', :'company_a', 'is_final', false, 'date', '2026-12-06',
+  'lines', jsonb_build_array(jsonb_build_object('origin_cycle_id', :'c_pc5', 'dest_cycle_id', :'c_p8', 'juveniles', 600000))));
+\set ON_ERROR_STOP on
+-- Sigue recibiendo balanceado: 300 más.
+select (save_feed_issue(jsonb_build_object('company_id', :'company_a', 'warehouse_id', :'wh', 'date', '2026-12-06',
+  'lines', jsonb_build_array(jsonb_build_object('item_code', 'BALPC', 'item_name', 'Balanceado inicial', 'unit', 'saco', 'kind', 'alimento',
+                                                'cycle_id', :'c_pc5', 'qty', 10, 'kg', 250, 'unit_cost', 30)))))->>'id' as d5 \gset
+select confirm_feed_issue(:'d5', '{"BALPC": 1000}') is not null as ok;
+reset role;
+do $$ begin
+  if (select sum(m.amount) from cost_movements m join cost_centers c on c.id = m.cost_center_id where c.path = '1.45.007.2612.20') <> 400 then
+    raise exception 'FALLO parcial: la piscina 07 no recibió 400'; end if;
+  if (select closed_at from cycles y join ponds p on p.id = y.pond_id where p.name = 'PC05') is not null then raise exception 'FALLO parcial: cerró el pre-criadero'; end if;
+  if (select sum(m.amount) from cost_movements m join cost_centers c on c.id = m.cost_center_id where c.path like '1.45.505.2612%') <> 900 then
+    raise exception 'FALLO parcial: saldo del pre-criadero (esperado 600 + 300)'; end if;
+end $$;
+set role authenticated;
+-- Vaciado final: quedan 600.000 teóricos pero se pescan 365.000 (mortalidad). Se va todo el saldo (900) por juveniles.
+select (bio_transfer_create(jsonb_build_object('company_id', :'company_a', 'is_final', true, 'date', '2026-12-06',
+  'lines', jsonb_build_array(
+    jsonb_build_object('origin_cycle_id', :'c_pc5', 'dest_cycle_id', :'c_p8', 'juveniles', 200000),
+    jsonb_build_object('origin_cycle_id', :'c_pc5', 'dest_cycle_id', :'c_p9', 'juveniles', 165000)))))->>'id' as t5 \gset
+-- La parcial ya no se puede anular antes que el vaciado.
+\set ON_ERROR_STOP off
+select bio_transfer_void(:'t4', 'prueba');
+\set ON_ERROR_STOP on
+reset role;
+select set_config('t.t5', :'t5', false) is not null as ok;
+select set_config('t.t4', :'t4', false) is not null as ok;
+do $$ begin
+  if (select string_agg(cost::text, ',' order by line_no) from bio_transfer_lines where transfer_id = current_setting('t.t5')::uuid) <> '493.15,406.85' then
+    raise exception 'FALLO vaciado: reparto (%)', (select string_agg(cost::text, ',' order by line_no) from bio_transfer_lines where transfer_id = current_setting('t.t5')::uuid); end if;
+  if (select sum(m.amount) from cost_movements m join cost_centers c on c.id = m.cost_center_id where c.path like '1.45.505.2612%') <> 0 then
+    raise exception 'FALLO vaciado: el pre-criadero no quedó en 0'; end if;
+  if (select closed_at from cycles y join ponds p on p.id = y.pond_id where p.name = 'PC05') <> '2026-12-06' then raise exception 'FALLO vaciado: no cerró'; end if;
+  if (select status from bio_transfers where id = current_setting('t.t4')::uuid) <> 'confirmada' then raise exception 'FALLO: se anuló la parcial antes que el vaciado'; end if;
 end $$;
 
 -- Prorrateo de indirectos por días de corrida: al pre-criadero transferido el 5 le tocan los días 2 a 4 y

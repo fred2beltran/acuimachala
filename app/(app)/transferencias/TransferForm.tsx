@@ -6,7 +6,7 @@ import { createTransfer } from "./actions";
 
 export type FarmOpt = { id: string; label: string };
 /** Pre-criadero sembrado con su corrida abierta. */
-export type OriginOpt = { id: string; farm_id: string; label: string; larvae: number | null; cost: number };
+export type OriginOpt = { id: string; farm_id: string; label: string; larvae: number | null; cost: number; available: number };
 /** Piscina con corrida abierta, sin sembrar o que ya recibió juveniles. */
 export type DestOpt = { id: string; farm_id: string; label: string; received: boolean };
 
@@ -24,13 +24,16 @@ export function TransferForm({ farms, origins, dests, today, preselect, farmPre,
   const [farmId, setFarmId] = useState(startFarm);
   const [date, setDate] = useState(today);
   const [basis, setBasis] = useState<Basis>("juveniles");
+  // Obligatorio: parcial (queda camarón) o vaciado final (última pesca). Adendum de Freddy.
+  const [isFinal, setIsFinal] = useState<boolean | null>(null);
   const [lines, setLines] = useState<TransferLine[]>(() => [blank(origins.some((o) => o.id === preselect) ? preselect : "")]);
 
   const myOrigins = origins.filter((o) => o.farm_id === farmId);
   const myDests = dests.filter((d) => d.farm_id === farmId);
   const costs = useMemo(() => new Map(origins.map((o) => [o.id, o.cost])), [origins]);
-  const preview = previewTransfer(lines, basis, costs);
-  const errors = checkTransfer({ date, basis, lines }, today);
+  const available = useMemo(() => new Map(origins.map((o) => [o.id, o.available])), [origins]);
+  const preview = previewTransfer(lines, basis, costs, { isFinal: isFinal ?? true, available });
+  const errors = checkTransfer({ date, basis, lines, isFinal, available }, today);
   const touched = lines.some((l) => l.origin || l.dest || l.juveniles || l.pounds);
   const label = (id: string, list: { id: string; label: string }[]) => list.find((x) => x.id === id)?.label ?? "—";
   const set = (i: number, patch: Partial<TransferLine>) => setLines((ls) => ls.map((l, k) => (k === i ? { ...l, ...patch } : l)));
@@ -93,6 +96,19 @@ export function TransferForm({ farms, origins, dests, today, preselect, farmPre,
         </div>
       )}
 
+      <fieldset className="corrida-ponds">
+        <legend>¿Queda camarón en el pre-criadero?</legend>
+        <ul>
+          <li className={isFinal === false ? "is-on" : ""}><label><input type="radio" name="is_final" value="false" required checked={isFinal === false} onChange={() => setIsFinal(false)} /> <span>Sí, es parcial</span></label></li>
+          <li className={isFinal === true ? "is-on" : ""}><label><input type="radio" name="is_final" value="true" required checked={isFinal === true} onChange={() => setIsFinal(true)} /> <span>No, vaciado final</span></label></li>
+        </ul>
+        <p className="muted small-note">
+          {isFinal === false ? "Lleva la parte del costo de los juveniles que salen sobre los disponibles; el pre-criadero sigue abierto."
+            : isFinal === true ? "Lleva todo el costo que queda, aunque salgan menos juveniles por la mortalidad; el pre-criadero se cierra."
+            : "Elige una opción."}
+        </p>
+      </fieldset>
+
       <label>Repartir el costo por
         <select name="basis" value={basis} onChange={(e) => setBasis(e.target.value === "libras" ? "libras" : "juveniles")}>
           <option value="juveniles">Juveniles</option>
@@ -105,13 +121,15 @@ export function TransferForm({ farms, origins, dests, today, preselect, farmPre,
           <ul>
             {preview.filter((p) => p.origin && p.dest).map((p) => (
               <li key={p.index}>
-                {label(p.origin, myOrigins)} → {label(p.dest, myDests)}: {p.pct.toLocaleString("es-EC", { maximumFractionDigits: 2 })} % del lote
+                {label(p.origin, myOrigins)} → {label(p.dest, myDests)}: {p.pct.toLocaleString("es-EC", { maximumFractionDigits: 2 })} % de lo que sale
                 {p.cost != null && <> · USD {usd(p.cost)}</>}
               </li>
             ))}
           </ul>
           <p className="muted small-note">
-            {origins_used.length === 1 ? "El pre-criadero queda cerrado" : "Los pre-criaderos quedan cerrados"} y en 0; cada piscina queda sembrada con lo que recibe.
+            {isFinal === false
+              ? <>Disponibles: {origins_used.map((o) => `${label(o, myOrigins)} ${(available.get(o) ?? 0).toLocaleString("es-EC")}`).join(", ")}. El pre-criadero sigue abierto con el resto.</>
+              : <>{origins_used.length === 1 ? "El pre-criadero queda cerrado" : "Los pre-criaderos quedan cerrados"} y en 0.</>} Cada piscina queda sembrada con lo que recibe.
           </p>
         </div>
       )}
@@ -119,7 +137,7 @@ export function TransferForm({ farms, origins, dests, today, preselect, farmPre,
       <label>Observaciones<input name="notes" autoComplete="off" /></label>
 
       {touched && errors.length > 0 && <p className="muted small-note">{errors[0]}</p>}
-      <SubmitButton disabled={errors.length > 0} confirm="¿Registrar la transferencia? El pre-criadero se cierra.">Registrar transferencia</SubmitButton>
+      <SubmitButton disabled={errors.length > 0} confirm={isFinal ? "¿Registrar el vaciado final? El pre-criadero se cierra." : "¿Registrar la transferencia parcial?"}>Registrar transferencia</SubmitButton>
     </form>
   );
 }
