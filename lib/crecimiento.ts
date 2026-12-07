@@ -13,7 +13,7 @@ export type Reference = {
 };
 
 /** Muestreos como puntos por día de cultivo (si hay dos el mismo día, vale el último leído). */
-export function growthPoints(stocking: string, samplings: { date: string; avg_weight_g: number }[]): GrowthPoint[] {
+export function growthPoints(stocking: string, samplings: { date: string; avg_weight_g: number | null }[]): GrowthPoint[] {
   const byDay = new Map<number, number>();
   for (const s of samplings) {
     const w = Number(s.avg_weight_g);

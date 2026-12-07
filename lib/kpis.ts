@@ -11,7 +11,8 @@ export type Cycle = {
   closed_at: string | null;
 };
 export type Feeding = { date: string; kg: number; cost: number };
-export type Sampling = { date: string; avg_weight_g: number; estimated_population: number | null };
+/** avg_weight_g vacío: muestreo solo de población con atarraya (migración 0032). */
+export type Sampling = { date: string; avg_weight_g: number | null; estimated_population: number | null };
 export type Harvest = { date: string; pounds: number; price_per_lb: number; avg_weight_g?: number | null };
 export type Expense = { amount: number };
 export type WaterReading = {
@@ -88,10 +89,12 @@ export function computeCycleKpis(d: CycleData, today: string): CycleKpis {
   const daysOfCulture = daysBetween(cycle.stocking_date, end);
   const stocked = Number(cycle.larvae_stocked) || 0;
 
-  const samplings = byDate(d.samplings);
+  const all = byDate(d.samplings);
+  // Para el peso solo cuentan los muestreos con grameo; la población sale de cualquiera.
+  const samplings = all.filter((s) => s.avg_weight_g != null && Number(s.avg_weight_g) > 0) as (Sampling & { avg_weight_g: number })[];
   const last = samplings.at(-1);
   const prev = samplings.at(-2);
-  const lastEstimate = [...samplings].reverse().find((s) => s.estimated_population != null);
+  const lastEstimate = [...all].reverse().find((s) => s.estimated_population != null);
 
   // Peso con que se cuentan los animales de una cosecha: el de la cosecha; si no lo trae,
   // el del último muestreo hasta esa fecha (o el primero, si la cosecha fue antes de muestrear).

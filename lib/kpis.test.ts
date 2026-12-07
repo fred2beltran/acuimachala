@@ -141,3 +141,19 @@ describe("waterAlerts", () => {
     expect(waterAlerts({ taken_at: "", oxygen_mg_l: null, ph: null, temp_c: null, salinity_ppt: null })).toEqual([]);
   });
 });
+
+describe("muestreo solo de población (sin peso)", () => {
+  it("el peso sale del último grameo y la población del último conteo", () => {
+    const k = computeCycleKpis({
+      ...base,
+      samplings: [
+        { date: "2026-10-01", avg_weight_g: 8, estimated_population: null },
+        { date: "2026-10-08", avg_weight_g: 10, estimated_population: null },
+        { date: "2026-10-10", avg_weight_g: null, estimated_population: 700_000 },
+      ],
+    }, "2026-10-11");
+    expect(k.population).toBe(700_000);
+    expect(k.populationSource).toBe("conteo");
+    expect(k.biomassLb).toBeCloseTo((700_000 * 10) / GRAMS_PER_LB, 3);
+  });
+});

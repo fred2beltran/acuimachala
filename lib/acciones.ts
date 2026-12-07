@@ -1,7 +1,7 @@
 // Registro por acción: primero se elige qué registrar (Alimento, Muestreos, Agua) y después
 // la camaronera, la etapa y las piscinas. La corrida es la abierta de cada piscina y la etapa
 // se deduce. Aquí está la lógica sin pantalla, para probarla aparte.
-import { buildRecord, KG_PER_BAG, parseNum, samplingDerived, type BuildResult, type RecordContext } from "./registro";
+import { buildRecord, KG_PER_BAG, parseNum, samplingDerived, samplingMode, type BuildResult, type RecordContext } from "./registro";
 import { DEFAULT_RANGES, daysBetween } from "./kpis";
 import type { Kind } from "./offline-queue";
 
@@ -123,29 +123,49 @@ const verdict = (result: BuildResult): BulkCheck =>
 
 // ---------- Carga masiva de muestreos ----------
 
-/** Casillas por piscina: grameo (pesados y peso de la muestra) y, opcional, atarraya (lances y capturados). */
-export const SAMPLING_ROW_FIELDS = ["sample_count", "sample_weight_g", "cast_count", "cast_animals"] as const;
-/** Lo común: fecha y área de la atarraya (suele ser la misma red para todas las piscinas). */
-export type SamplingCommon = { date: string; cast_area_m2?: string };
+/** Casillas por piscina: grameo (peso total y cantidad, o peso promedio) y atarraya (lances y capturados). */
+export const SAMPLING_ROW_FIELDS = ["sample_weight_g", "sample_count", "avg_weight_g", "cast_count", "cast_animals"] as const;
+/**
+ * Lo común: fecha, qué se registra (grameo, población o ambos), forma de entrada del peso
+ * y área de la atarraya (suele ser la misma red para todas las piscinas).
+ */
+export type SamplingCommon = { date: string; cast_area_m2?: string; registra?: string; forma_peso?: string };
+
+/** Casillas por piscina que se usan con lo elegido arriba. */
+export function samplingRowFields(common: Pick<SamplingCommon, "registra" | "forma_peso">): string[] {
+  const m = samplingMode(common);
+  return [
+    ...(m.weight && m.form !== "promedio" ? ["sample_weight_g", "sample_count"] : []),
+    ...(m.weight && m.form !== "total" ? ["avg_weight_g"] : []),
+    ...(m.pop ? ["cast_count", "cast_animals"] : []),
+  ];
+}
 
 export function checkSamplingLine(values: Record<string, string>, common: SamplingCommon, ctx: RecordContext): BulkCheck {
-  if (!SAMPLING_ROW_FIELDS.some((k) => filled(values[k]))) return { status: "vacio", warnings: [] };
+  if (!samplingRowFields(common).some((k) => filled(values[k]))) return { status: "vacio", warnings: [] };
+  const m = samplingMode(common);
   const f: Record<string, string> = { ...values, date: common.date };
-  if (filled(values.cast_count) || filled(values.cast_animals)) {
+  if (common.registra) f.registra = common.registra;
+  if (common.forma_peso) f.forma_peso = common.forma_peso;
+  if (m.pop && (filled(values.cast_count) || filled(values.cast_animals) || !m.legacy)) {
     if (!filled(common.cast_area_m2)) return { status: "error", error: "Escribe arriba el área de la atarraya para estimar la población", warnings: [] };
     f.cast_area_m2 = common.cast_area_m2!;
   }
-  if (!filled(values.sample_count) || !filled(values.sample_weight_g))
+  if (m.legacy && (!filled(values.sample_count) || !filled(values.sample_weight_g)))
     return { status: "error", error: "Faltan los animales pesados o el peso de la muestra", warnings: [] };
   return verdict(buildRecord("samplings", f, ctx));
 }
 
 /** Peso promedio, crecimiento semanal frente al muestreo anterior y población estimada, para mostrar en la fila. */
 export function samplingPreview(values: Record<string, string>, common: SamplingCommon, ctx: RecordContext) {
-  const d = samplingDerived({ ...values, cast_area_m2: common.cast_area_m2 ?? "" }, ctx.hectares);
+  const m = samplingMode(common);
+  const f = { ...values, cast_area_m2: common.cast_area_m2 ?? "", registra: common.registra ?? "", forma_peso: common.forma_peso ?? "" };
+  const d = samplingDerived(f, ctx.hectares);
+  const typed = m.weight && m.form !== "total" ? parseNum(values.avg_weight_g) : null;
+  const w = d.avgWeightG ?? (typed != null && typed > 0 ? typed : null);
   let perWeek: number | null = null;
-  if (d.avgWeightG != null && ctx.lastWeightG && ctx.lastSamplingDate && common.date > ctx.lastSamplingDate) {
-    perWeek = ((d.avgWeightG - ctx.lastWeightG) / daysBetween(ctx.lastSamplingDate, common.date)) * 7;
+  if (w != null && ctx.lastWeightG && ctx.lastSamplingDate && common.date > ctx.lastSamplingDate) {
+    perWeek = ((w - ctx.lastWeightG) / daysBetween(ctx.lastSamplingDate, common.date)) * 7;
   }
   const survival = d.population != null && ctx.larvaeStocked ? (d.population / ctx.larvaeStocked) * 100 : null;
   return { avgWeightG: d.avgWeightG, perWeek, population: d.population, survival };

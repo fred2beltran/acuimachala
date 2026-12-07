@@ -3,7 +3,8 @@
 // Misma validación que el registro individual (lib/registro.ts), más avisos propios de la tabla (lib/acciones.ts).
 import { useEffect, useMemo, useState } from "react";
 import type { Pending, Kind } from "@/lib/offline-queue";
-import { FIELDS, type RecordContext } from "@/lib/registro";
+import { FIELDS, SAMPLING_WHAT, samplingMode, WEIGHT_INPUT, type RecordContext } from "@/lib/registro";
+import { loadSamplingPref, saveSamplingPref } from "@/components/RecordFields";
 import {
   addDays, bulkTotals, checkFeedLine, checkSamplingLine, checkWaterLine, feedRef, samplingPreview, waterOutOfRange,
   type Accion, type BulkCheck,
@@ -38,6 +39,9 @@ type Config = {
   info: Info[];
   inputs: Input[];
   calc: Calc[];
+  /** Columnas según lo elegido arriba (muestreo: grameo, población o ambos). */
+  inputsFor?: (common: Common) => Input[];
+  calcFor?: (common: Common) => Calc[];
   check: (values: Line, common: Common, c: ActionCycle, today: string, ranges?: WaterRanges) => BulkCheck;
   /** Casillas a pintar en rojo por fuera de rango (agua). */
   badCells?: (values: Line, ranges?: WaterRanges) => Set<string>;
@@ -47,6 +51,8 @@ type Config = {
   total: (rows: { check: BulkCheck }[], all: number) => React.ReactNode;
   saved: (n: number) => string;
 };
+
+const samplingCommon = (common: Common) => ({ date: common.date, cast_area_m2: common.cast_area_m2, registra: common.registra, forma_peso: common.forma_peso });
 
 const lastSamplingInfo: Info = { label: "Último grameo", v: (c) => (c.last_weight_g != null ? `${fmtN(c.last_weight_g, 1)} g · ${fmtDate(c.last_sampling_date, { year: false })}` : "—") };
 
@@ -74,23 +80,31 @@ const CONFIG: Record<BulkAccion, Config> = {
     kind: "samplings",
     title: "Grameo y población por piscina",
     info: [lastSamplingInfo],
-    inputs: [
-      { name: "sample_count", label: "Pesados", mode: "numeric" },
-      { name: "sample_weight_g", label: "Peso muestra g", mode: "decimal" },
-      { name: "cast_count", label: "Lances", mode: "numeric" },
-      { name: "cast_animals", label: "Capturados", mode: "numeric" },
-    ],
-    calc: [
-      { label: "Peso prom.", v: (v, common, c) => { const p = samplingPreview(v, { date: common.date, cast_area_m2: common.cast_area_m2 }, ctxOf(c)); return p.avgWeightG != null ? `${fmtN(p.avgWeightG, 2)} g` : ""; } },
-      { label: "Crec./sem.", v: (v, common, c) => { const p = samplingPreview(v, { date: common.date, cast_area_m2: common.cast_area_m2 }, ctxOf(c)); return p.perWeek != null ? `${p.perWeek >= 0 ? "+" : ""}${fmtN(p.perWeek, 1)} g` : ""; } },
-      { label: "Superv.", v: (v, common, c) => { const p = samplingPreview(v, { date: common.date, cast_area_m2: common.cast_area_m2 }, ctxOf(c)); return p.survival != null ? `${fmtN(p.survival)} %` : ""; } },
-    ],
-    check: (v, common, c, today, ranges) => checkSamplingLine(v, { date: common.date, cast_area_m2: common.cast_area_m2 }, { ...ctxOf(c, ranges), today }),
+    inputs: [],
+    inputsFor: (common) => {
+      const m = samplingMode(common);
+      return [
+        ...(m.weight && m.form !== "promedio" ? [{ name: "sample_weight_g", label: "Peso total g", mode: "decimal" as const }, { name: "sample_count", label: "Cantidad", mode: "numeric" as const }] : []),
+        ...(m.weight && m.form !== "total" ? [{ name: "avg_weight_g", label: "Peso prom. g", mode: "decimal" as const }] : []),
+        ...(m.pop ? [{ name: "cast_count", label: "Lances", mode: "numeric" as const }, { name: "cast_animals", label: "Capturados", mode: "numeric" as const }] : []),
+      ];
+    },
+    calc: [],
+    calcFor: (common) => {
+      const m = samplingMode(common);
+      const prev = (v: Line, c: ActionCycle) => samplingPreview(v, samplingCommon(common), ctxOf(c));
+      return [
+        ...(m.weight && m.form !== "promedio" ? [{ label: "Peso prom.", v: (v: Line, _: Common, c: ActionCycle) => { const p = prev(v, c); return p.avgWeightG != null ? `${fmtN(p.avgWeightG, 2)} g` : ""; } }] : []),
+        ...(m.weight ? [{ label: "Crec./sem.", v: (v: Line, _: Common, c: ActionCycle) => { const p = prev(v, c); return p.perWeek != null ? `${p.perWeek >= 0 ? "+" : ""}${fmtN(p.perWeek, 1)} g` : ""; } }] : []),
+        ...(m.pop ? [{ label: "Superv.", v: (v: Line, _: Common, c: ActionCycle) => { const p = prev(v, c); return p.survival != null ? `${fmtN(p.survival)} %` : ""; } }] : []),
+      ];
+    },
+    check: (v, common, c, today, ranges) => checkSamplingLine(v, samplingCommon(common), { ...ctxOf(c, ranges), today }),
     dayOf: (common) => common.date,
     hasRecordOn: (c, day) => c.last_sampling_date === day,
     total: (rows, all) => {
       const n = rows.filter((r) => r.check.status === "listo" || r.check.status === "aviso").length;
-      return <>{n} de {all} piscinas con grameo</>;
+      return <>{n} de {all} piscinas con muestreo</>;
     },
     saved: (n) => `${n} muestreo${n === 1 ? "" : "s"}`,
   },
@@ -122,11 +136,16 @@ const STATUS: Record<BulkCheck["status"], [string, string]> = {
   vacio: ["neutral", "Sin dato"], listo: ["verde", "Listo"], aviso: ["amarillo", "Confirmar"], error: ["rojo", "Corregir"],
 };
 
-function initialCommon(accion: BulkAccion, today: string): Common {
+/** Lo común al abrir. Con `pref` (ya en el teléfono, no en el servidor) repite la última elección del muestreo. */
+function initialCommon(accion: BulkAccion, today: string, pref = false): Common {
   if (accion === "agua") {
     const d = new Date();
     d.setMinutes(0, 0, 0);
     return { taken_at: toLocal(d).slice(0, 16) };
+  }
+  if (accion === "muestreos") {
+    const p = pref ? loadSamplingPref() : {};
+    return { date: today, registra: p.registra ?? "grameo", forma_peso: p.forma_peso ?? "total" };
   }
   return { date: today };
 }
@@ -139,7 +158,7 @@ export function BulkEntry({ accion, cycles, today, ranges, companyId, enqueue, s
   const [common, setCommon] = useState<Common>(() => initialCommon(accion, today));
   const [lines, setLines] = useState<Record<string, Line>>({});
   // Al cambiar de acción, lo escrito de la otra no sirve.
-  useEffect(() => { setCommon(initialCommon(accion, today)); setLines({}); }, [accion, today]);
+  useEffect(() => { setCommon(initialCommon(accion, today, true)); setLines({}); }, [accion, today]);
 
   const rows = useMemo(
     () => cycles.map((c) => {
@@ -148,12 +167,15 @@ export function BulkEntry({ accion, cycles, today, ranges, companyId, enqueue, s
     }),
     [cycles, lines, common, today, ranges, cfg],
   );
+  const inputs = cfg.inputsFor?.(common) ?? cfg.inputs;
+  const calc = cfg.calcFor?.(common) ?? cfg.calc;
   const ready = rows.filter((r) => r.check.status === "listo" || r.check.status === "aviso");
   const problems = rows.filter((r) => r.check.status === "error" || r.check.status === "aviso");
   const day = cfg.dayOf(common);
 
   const setCell = (id: string, name: string, v: string) => setLines((l) => ({ ...l, [id]: { ...l[id], [name]: v } }));
   const setC = (name: string, v: string) => setCommon((c) => ({ ...c, [name]: v }));
+  const setChoice = (name: "registra" | "forma_peso", v: string) => { setC(name, v); saveSamplingPref({ [name]: v }); };
 
   function copyYesterday() {
     const d = common.date || today;
@@ -208,7 +230,23 @@ export function BulkEntry({ accion, cycles, today, ranges, companyId, enqueue, s
           </>
         )}
         {accion === "muestreos" && (
-          <label>Área de la atarraya (m²)<input inputMode="decimal" value={common.cast_area_m2 ?? ""} placeholder="Solo si hay lances" onChange={(e) => setC("cast_area_m2", e.target.value)} /></label>
+          <>
+            <label>¿Qué vas a registrar?
+              <select value={common.registra ?? "grameo"} onChange={(e) => setChoice("registra", e.target.value)}>
+                {SAMPLING_WHAT.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              </select>
+            </label>
+            {samplingMode(common).weight && (
+              <label>Forma de entrada
+                <select value={common.forma_peso ?? "total"} onChange={(e) => setChoice("forma_peso", e.target.value)}>
+                  {WEIGHT_INPUT.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                </select>
+              </label>
+            )}
+            {samplingMode(common).pop && (
+              <label>Área de la atarraya (m²)<input inputMode="decimal" value={common.cast_area_m2 ?? ""} placeholder="Ej. 7" onChange={(e) => setC("cast_area_m2", e.target.value)} /></label>
+            )}
+          </>
         )}
       </div>
       <div className="panel-head">
@@ -222,8 +260,8 @@ export function BulkEntry({ accion, cycles, today, ranges, companyId, enqueue, s
             <tr>
               <th>Piscina</th>
               {cfg.info.map((i) => <th key={i.label} className="num">{i.label}</th>)}
-              {cfg.inputs.map((i) => <th key={i.name} className="num">{i.label}</th>)}
-              {cfg.calc.map((i) => <th key={i.label} className="num">{i.label}</th>)}
+              {inputs.map((i) => <th key={i.name} className="num">{i.label}</th>)}
+              {calc.map((i) => <th key={i.label} className="num">{i.label}</th>)}
               <th>Estado</th>
             </tr>
           </thead>
@@ -235,7 +273,7 @@ export function BulkEntry({ accion, cycles, today, ranges, companyId, enqueue, s
                 <tr key={c.id} className={check.status === "error" ? "is-bad" : check.status === "aviso" ? "is-warn" : ""}>
                   <th scope="row">{c.pond}{farmLabel?.(c.farm_id) && <span className="cell-sub">{farmLabel(c.farm_id)}</span>}{day && cfg.hasRecordOn(c, day) && <span className="row-note">ya tiene ese día</span>}</th>
                   {cfg.info.map((i) => <td key={i.label} className="num" data-l={i.label}>{i.v(c, today)}</td>)}
-                  {cfg.inputs.map((i) => (
+                  {inputs.map((i) => (
                     <td key={i.name} className={`num${bad?.has(i.name) ? " cell-bad" : ""}`} data-l={i.label}>
                       <input
                         aria-label={`${i.label} en ${c.pond}`}
@@ -247,7 +285,7 @@ export function BulkEntry({ accion, cycles, today, ranges, companyId, enqueue, s
                       />
                     </td>
                   ))}
-                  {cfg.calc.map((i) => <td key={i.label} className="num calc" data-l={i.label}>{i.v(values, common, c)}</td>)}
+                  {calc.map((i) => <td key={i.label} className="num calc" data-l={i.label}>{i.v(values, common, c)}</td>)}
                   <td data-l="Estado"><span className={`status ${cls}`}>{label}</span></td>
                 </tr>
               );

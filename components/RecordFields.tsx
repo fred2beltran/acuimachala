@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { SubmitButton } from "@/components/SubmitButton";
-import { buildRecord, FIELDS, KG_PER_BAG, parseNum, samplingDerived, type RecordContext, type RecordKind } from "@/lib/registro";
+import { buildRecord, FIELDS, KG_PER_BAG, parseNum, samplingChoice, samplingDerived, type RecordContext, type RecordKind } from "@/lib/registro";
 
 const fmtN = (n: number, d = 1) => n.toLocaleString("es-EC", { maximumFractionDigits: d });
 const toLocal = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString();
@@ -22,15 +22,34 @@ export function confirmRecord(kind: RecordKind, values: Record<string, string>, 
 
 const str = (v: unknown) => (v == null ? "" : String(v));
 
+/** Última elección del muestreo (qué se registra y forma de entrada), para no elegirla cada vez. */
+export const SAMPLING_PREF = "acui.muestreo.v1";
+export function loadSamplingPref(): { registra?: string; forma_peso?: string } {
+  try { return JSON.parse(localStorage.getItem(SAMPLING_PREF) ?? "{}") ?? {}; } catch { return {}; }
+}
+export function saveSamplingPref(p: { registra?: string; forma_peso?: string }) {
+  try { localStorage.setItem(SAMPLING_PREF, JSON.stringify({ ...loadSamplingPref(), ...p })); } catch { /* sin almacenamiento */ }
+}
+/** Valores iniciales de los selectores que no se guardan (muestreo). */
+const virtualDefaults = (kind: RecordKind, initial?: Record<string, unknown>): Record<string, string> =>
+  kind === "samplings" ? samplingChoice(initial) : {};
+
 /**
  * Campos de un registro de producción con unidad, ejemplo y ayuda, más lo que la app calcula
  * (peso promedio, población, kg de los sacos, precios unitarios) y los avisos mientras se escribe.
  * Va dentro de un <form>. Con `initial`, sirve para editar un registro.
  */
 export function RecordFields({ kind, ctx, submitError, initial }: { kind: RecordKind; ctx: RecordContext; submitError?: string | null; initial?: Record<string, unknown> }) {
-  const [values, setValues] = useState<Record<string, string>>({});
+  const [values, setValues] = useState<Record<string, string>>(() => virtualDefaults(kind, initial));
   const box = useRef<HTMLDivElement>(null);
   const editing = initial != null;
+
+  // Registro nuevo: se repite la última elección de qué registrar y cómo escribir el peso.
+  useEffect(() => {
+    if (kind !== "samplings" || editing) return;
+    const p = loadSamplingPref();
+    setValues((v) => ({ ...v, ...(p.registra ? { registra: p.registra } : {}), ...(p.forma_peso ? { forma_peso: p.forma_peso } : {}) }));
+  }, [kind, editing]);
 
   // Fechas en la hora del teléfono (el servidor está en otra zona horaria): se ponen al abrir.
   useEffect(() => {
@@ -45,14 +64,24 @@ export function RecordFields({ kind, ctx, submitError, initial }: { kind: Record
         el.value = iso ? toLocal(new Date(String(iso))).slice(0, 16) : localDateTime();
       }
     }
-    if (editing) setValues(formValues(form));
+    if (editing) setValues((v) => ({ ...v, ...formValues(form) }));
   }, [kind, initial, editing]);
 
   const onInput = (e: React.FormEvent<HTMLDivElement>) => {
     const form = (e.target as HTMLInputElement).form;
-    if (form) setValues(formValues(form));
+    if (form) setValues((v) => ({ ...v, ...formValues(form) }));
   };
-  const touched = Object.entries(values).some(([k, v]) => v.trim() !== "" && k !== "date" && k !== "taken_at" && k !== "category");
+  const setVirtual = (name: string, v: string) => {
+    setValues((old) => {
+      const next = { ...old, [name]: v };
+      // Lo escrito en casillas que se ocultan ya no cuenta (al volver a mostrarse salen vacías).
+      for (const f of FIELDS[kind]) if (f.when && !f.when(next)) delete next[f.name];
+      return next;
+    });
+    if (kind === "samplings" && !editing) saveSamplingPref({ [name]: v });
+  };
+  const virtual = new Set(FIELDS[kind].filter((f) => f.virtual).map((f) => f.name));
+  const touched = Object.entries(values).some(([k, v]) => v.trim() !== "" && k !== "date" && k !== "taken_at" && k !== "category" && !virtual.has(k));
   const check = touched ? buildRecord(kind, values, { ...ctx, today: localDate() }, { update: editing }) : null;
   const derived = kind === "samplings" ? samplingDerived(values, ctx.hectares) : null;
   const bags = parseNum(values.bags);
@@ -63,14 +92,18 @@ export function RecordFields({ kind, ctx, submitError, initial }: { kind: Record
 
   return (
     <div className="record-fields" onInput={onInput} ref={box}>
-      {FIELDS[kind].map((f) => {
+      {FIELDS[kind].filter((f) => !f.when || f.when(values)).map((f) => {
         const describedBy = f.hint ? `${kind}-${f.name}-ayuda` : undefined;
         const init = f.type === "datetime-local" ? undefined : str(initial?.[f.name]);
         return (
           <FieldGroup key={f.name} group={f.group} lab={f.lab}>
             <label className={`field${f.wide ? " field-wide" : ""}${f.lab ? " lab-field" : ""}`}>
               <span className="field-label">{f.label}{f.unit && <span className="unit">{f.unit}</span>}{f.required && <span className="sr-only"> (obligatorio)</span>}</span>
-              {f.type === "select" ? (
+              {f.virtual ? (
+                <select name={f.name} value={values[f.name] ?? f.options![0][0]} onChange={(e) => setVirtual(f.name, e.target.value)} aria-describedby={describedBy}>
+                  {f.options!.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                </select>
+              ) : f.type === "select" ? (
                 <select name={f.name} required={f.required} defaultValue={init || undefined} aria-describedby={describedBy}>
                   {f.options!.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                 </select>
