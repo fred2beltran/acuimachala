@@ -121,7 +121,7 @@ begin
   perform public.cost_seed_phases(c.company_id);
   select coalesce(p.kind, 'piscina') into k from public.cycles y join public.ponds p on p.id = y.pond_id where y.id = c.cycle_id;
   k := coalesce(k, 'piscina');
-  base := regexp_replace(c.name, '\. CORRIDA .*$', '');
+  base := regexp_replace(c.name, '\. (LOTE/)?CORRIDA .*$', '');
   insert into public.cost_centers(company_id, parent_id, code, name, kind, hectares, valid_from, valid_to)
     select c.company_id, c.id, ph.code, base || '. ' || public.cost_stage_label(k, ph.code, ph.name), 'etapa', c.hectares, c.valid_from, c.valid_to
     from public.cost_phases ph
@@ -133,6 +133,59 @@ begin
     where s.parent_id = c.id and s.kind = 'etapa' and ph.company_id = c.company_id and ph.code = s.code
       and s.name is distinct from base || '. ' || public.cost_stage_label(k, ph.code, ph.name);
 end $$;
+
+-- Corrida: código AAMM de la fecha de inicio. No puede haber dos corridas del mismo mes en una piscina.
+create or replace function public.cost_ensure_cycle(cyid uuid) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare y record; pond_node uuid; prep uuid; node record; c text; nm text; e record; d date; stage10 uuid; nid uuid;
+        restructuring boolean := coalesce(current_setting('acuimachala.restructure', true), '') = '1';
+begin
+  select cy.*, p.hectares as pond_ha, p.kind as pond_kind into y
+    from public.cycles cy join public.ponds p on p.id = cy.pond_id where cy.id = cyid;
+  pond_node := public.cost_ensure_pond(y.pond_id);
+  c := to_char(y.start_date, 'YYMM');
+  -- Pre-criadero: «CAM 12. PRE-CRIADERO 01. LOTE/CORRIDA 12-2026» (Freddy, 2026-12-07); piscina: «… CORRIDA dd-mm-aaaa».
+  nm := public.cost_pond_label(y.pond_id) || case when y.pond_kind = 'precriadero'
+          then '. LOTE/CORRIDA ' || to_char(y.start_date, 'MM-YYYY') else '. CORRIDA ' || to_char(y.start_date, 'DD-MM-YYYY') end;
+  select id, parent_id, code, name into node from public.cost_centers where cycle_id = cyid;
+  if exists (select 1 from public.cost_centers where parent_id = pond_node and code = c and id is distinct from node.id) then
+    if restructuring and node.id is not null and node.parent_id = pond_node then
+      c := node.code;  -- al recodificar, la segunda corrida del mes conserva su código (Ajustes lo avisa)
+    else
+      raise exception 'La piscina ya tiene una corrida que empieza en %: no puede haber dos corridas en el mismo mes',
+        to_char(y.start_date, 'MM/YYYY') using errcode = 'P0001';
+    end if;
+  end if;
+  if node.id is not null then
+    if (node.parent_id, node.code, node.name) is distinct from (pond_node, c, nm) then
+      update public.cost_centers set parent_id = pond_node, code = c, name = nm where id = node.id;
+    end if;
+    perform public.cost_ensure_stages(node.id);
+    return node.id;
+  end if;
+  insert into public.cost_centers(company_id, parent_id, code, name, kind, cycle_id, hectares, valid_from, valid_to)
+    values (y.company_id, pond_node, c, nm, 'productivo', cyid, y.pond_ha, y.start_date, y.closed_at)
+    returning id into nid;
+  perform public.cost_ensure_stages(nid);
+  if y.stocking_date is not null then
+    perform public.cost_sync_source(y.company_id, 'stocking', cyid, public.cost_stage(cyid, '20'), 'LARVA', y.stocking_date,
+      y.larvae_stocked / 1000.0, 'millar', y.larvae_cost, null, y.hatchery);
+  end if;
+  -- Preparación que quedó en la piscina (estructura anterior): pasa a la etapa 10 de la corrida.
+  select id into prep from public.cost_centers where pond_id = y.pond_id and kind = 'preparacion';
+  if prep is not null then
+    stage10 := public.cost_stage(cyid, '10');
+    d := case when public.cost_period_is_open(y.company_id, y.start_date) then y.start_date else current_date end;
+    for e in select cost_element_id, sum(amount) as bal from public.cost_movements
+             where cost_center_id = prep group by cost_element_id having sum(amount) <> 0 loop
+      insert into public.cost_movements(company_id, cost_center_id, cost_element_id, date, amount, source_type, source_id, note)
+        values (y.company_id, prep, e.cost_element_id, d, -e.bal, 'traspaso', cyid, 'Traspaso a la corrida ' || c),
+               (y.company_id, coalesce(stage10, nid), e.cost_element_id, d, e.bal, 'traspaso', cyid, 'Preparación de la piscina');
+    end loop;
+  end if;
+  return nid;
+end $$;
+
 
 -- 2. Cómo se sembró una corrida: larva (siembra directa) o juveniles transferidos -------------------
 alter table public.cycles add column if not exists stocking_origin text not null default 'larva';
@@ -762,7 +815,10 @@ grant execute on function public.accounting_rebuild(uuid, date, date) to authent
 
 -- 7. Nombres de etapas al día en las corridas que ya existen ---------------------------------------------
 do $$ declare r record; begin
-  for r in select id from public.cost_centers where cycle_id is not null loop perform public.cost_ensure_stages(r.id); end loop;
+  -- Como al recodificar (0033): una segunda corrida del mismo mes conserva su código.
+  perform set_config('acuimachala.restructure', '1', true);
+  for r in select cycle_id from public.cost_centers where cycle_id is not null loop perform public.cost_ensure_cycle(r.cycle_id); end loop;
+  perform set_config('acuimachala.restructure', '', true);
 end $$;
 
 notify pgrst, 'reload schema';
