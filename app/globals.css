@@ -1057,6 +1057,8 @@ button.ind-close:hover:not(:disabled) { background: var(--surface-2); color: var
 
 /* Modo explicativo apagado (Ajustes): se ocultan las ayudas. */
 .explica-off .ind-btn, .explica-off .ind-pop, .explica-off .cycle-steps, .explica-off .explica { display: none !important; }
+/* Ajustes › Registro de agua (migración 0031): sin laboratorio, se ocultan amonio, nitrito y alcalinidad. */
+.lab-off .lab-field { display: none !important; }
 
 /* Celular (con barra inferior): menús que no se salen de la pantalla, botón Guardar siempre
    a la vista en las cargas por piscina y pasos del ciclo compactos. */
