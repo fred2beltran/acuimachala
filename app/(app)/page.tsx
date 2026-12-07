@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { DashboardView, type PondRow } from "@/components/dashboard/DashboardView";
 import { computeCycleKpis, waterAlerts } from "@/lib/kpis";
+import { ejemplosCiclo, feedWeeks } from "@/lib/ejemplos";
 import { loadCyclesData, requireCompany } from "@/lib/data";
 import { fetchAll } from "@/lib/costos-data";
 import { dayIn } from "@/lib/acciones";
@@ -77,6 +78,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         sampledWeek: data.samplings.some((s) => s.avg_weight_g != null && s.date >= weekStart(day)),
       },
       reference: null,
+      ej: ejemplosCiclo(data, k, { ...feedWeeks(data.feedings, day), lastWater, ranges }),
     };
   });
   const rows = cycles
