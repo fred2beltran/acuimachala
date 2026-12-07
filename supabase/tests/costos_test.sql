@@ -49,9 +49,12 @@ do $$ begin
 end $$;
 set role authenticated;
 
--- Servicio de la camaronera: 1.12.903 Bombeo y canales.
+-- Servicio de la camaronera: 1.12.903.0001.01 Bombeo y canales (se crea con la camaronera, 0035).
 select id as farm12_node from cost_centers where farm_id = :'farm12' \gset
-insert into cost_centers(company_id, parent_id, code, name, kind) values (:'company_a', :'farm12_node', '903', 'Bombeo y canales', 'servicio') returning id as bombeo \gset
+select id as bombeo from cost_centers where path = '1.12.903.0001.01' \gset
+reset role;
+delete from allocation_rules where company_id = :'company_a';
+set role authenticated;
 
 -- No se registra costo en la camaronera ni en la corrida (agrupan).
 \set ON_ERROR_STOP off
@@ -76,7 +79,7 @@ select run_allocation(:'company_a', '2026-09-01') as run1 \gset
 select run_allocation(:'company_a', '2026-09-01') as run2 \gset
 reset role;
 do $$ declare a1 numeric; a2 numeric; cid uuid := (select id from companies where name = 'Camaronera A'); begin
-  if (select coalesce(sum(amount), 0) from cost_movements m join cost_centers c on c.id = m.cost_center_id where c.path = '1.12.903') <> 0 then
+  if (select coalesce(sum(amount), 0) from cost_movements m join cost_centers c on c.id = m.cost_center_id where c.path = '1.12.903.0001.01') <> 0 then
     raise exception 'FALLO: bombeo no quedó en cero'; end if;
   if (select count(*) from allocation_runs where company_id = cid and status = 'aplicado') <> 1 then raise exception 'FALLO: un solo prorrateo aplicado'; end if;
   -- P1: 8,5 ha × 30 días = 255; P2: 5 ha × 15 días = 75 → 772,73 y 227,27 en Engorde.
