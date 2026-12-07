@@ -149,36 +149,12 @@ export default async function DescargoPage({ params, searchParams }: { params: P
         lastIssues={lastIssues}
       />
 
-      {issue && status !== "borrador" && (
-        <section className="panel">
-          <div className="panel-head"><h2>Estado</h2></div>
-          <dl className="panel-body issue-facts">
-            {issue.confirmed_at && <><dt>Grabado</dt><dd>{fmtDateTime(issue.confirmed_at)} · {members.get(issue.confirmed_by) ?? "—"}</dd></>}
-            {issue.posted_at && <><dt>Contabilizado</dt><dd>{fmtDateTime(issue.posted_at)} · egreso ERP <b>{issue.erp_doc}</b></dd></>}
-            {issue.voided_at && <><dt>Anulado</dt><dd>{fmtDateTime(issue.voided_at)} · {members.get(issue.voided_by) ?? "—"} · {issue.void_reason}</dd></>}
-            <dt>Qué generó</dt><dd>Cada línea de alimento creó un registro de alimento en su piscina con el documento {issueLabel(issue.doc_number)} (Historial). Cada insumo cargó su costo a la etapa de la corrida. Todo el descargo tiene su diario contable.</dd>
-          </dl>
-        </section>
-      )}
-
-      {issue && (status === "confirmado" && isAdmin) && (
-        <section className="panel">
-          <div className="panel-head"><h2>Contabilizar en el ERP</h2></div>
-          <p className="panel-note">Cuando el egreso ya esté registrado en el ERP, anota su número: el descargo deja de restarse del stock que da el ERP.</p>
-          <form action={postIssueAction} className="inline panel-body">
-            <input type="hidden" name="id" value={issue.id} />
-            <label>N° de egreso en el ERP<input name="erp_doc" required maxLength={40} /></label>
-            <SubmitButton pending="Guardando…">Marcar contabilizado</SubmitButton>
-          </form>
-        </section>
-      )}
-
       {issue && (status === "borrador" || (status === "confirmado" && isAdmin)) && (isAdmin || issue.created_by === user.id) && (
         <section className="panel">
           <div className="panel-head"><h2>Anular</h2></div>
           <p className="panel-note">
             {status === "confirmado"
-              ? "Anula los registros de alimento y el costo de los insumos de este descargo, y su diario. El número queda."
+              ? "Anula el alimento, el costo de los insumos y el diario. El número queda."
               : "El borrador no afectó el stock. El número queda anulado."}
           </p>
           <form action={voidIssueAction} className="inline panel-body">
@@ -189,23 +165,55 @@ export default async function DescargoPage({ params, searchParams }: { params: P
         </section>
       )}
 
-      {isAdmin && hist.length > 0 && (
+      {/* Solo administración: estado, contabilización en el ERP y auditoría, plegados. */}
+      {isAdmin && issue && (status !== "borrador" || hist.length > 0) && (
         <section className="panel">
-          <div className="panel-head"><h2>Auditoría</h2><span className="count">{hist.length}</span></div>
-          <div className="table-wrap">
-            <table className="data">
-              <thead><tr><th>Cuándo</th><th>Quién</th><th>Qué</th><th>Detalle</th></tr></thead>
-              <tbody>
-                {hist.map((h) => (
-                  <tr key={h.id}>
-                    <td>{fmtDateTime(h.changed_at)}</td>
-                    <td>{(h.changed_by && members.get(h.changed_by)) ?? "—"}</td>
-                    <td>{ACTION_LABEL[h.action] ?? h.action}</td>
-                    <td className="small">{historyDetail(h.action, h.new_data)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="panel-body">
+            <details>
+              <summary>Detalles para administración</summary>
+
+              {status !== "borrador" && (
+                <dl className="issue-facts">
+                  {issue.confirmed_at && <><dt>Grabado</dt><dd>{fmtDateTime(issue.confirmed_at)} · {members.get(issue.confirmed_by) ?? "—"}</dd></>}
+                  {issue.posted_at && <><dt>Contabilizado</dt><dd>{fmtDateTime(issue.posted_at)} · egreso ERP <b>{issue.erp_doc}</b></dd></>}
+                  {issue.voided_at && <><dt>Anulado</dt><dd>{fmtDateTime(issue.voided_at)} · {members.get(issue.voided_by) ?? "—"} · {issue.void_reason}</dd></>}
+                  <dt>Qué generó</dt><dd>Registros de alimento en cada piscina ({issueLabel(issue.doc_number)}), costo de insumos en la etapa de la corrida y diario contable.</dd>
+                </dl>
+              )}
+
+              {status === "confirmado" && (
+                <>
+                  <h3>Contabilizar en el ERP</h3>
+                  <p className="small muted">Con el N° de egreso del ERP, el descargo deja de restarse del stock.</p>
+                  <form action={postIssueAction} className="inline">
+                    <input type="hidden" name="id" value={issue.id} />
+                    <label>N° de egreso en el ERP<input name="erp_doc" required maxLength={40} /></label>
+                    <SubmitButton pending="Guardando…">Marcar contabilizado</SubmitButton>
+                  </form>
+                </>
+              )}
+
+              {hist.length > 0 && (
+                <>
+                  <h3>Auditoría <span className="count">{hist.length}</span></h3>
+                  <div className="table-wrap">
+                    <table className="data">
+                      <thead><tr><th>Cuándo</th><th>Quién</th><th>Qué</th><th>Detalle</th></tr></thead>
+                      <tbody>
+                        {hist.map((h) => (
+                          <tr key={h.id}>
+                            <td>{fmtDateTime(h.changed_at)}</td>
+                            <td>{(h.changed_by && members.get(h.changed_by)) ?? "—"}</td>
+                            <td>{ACTION_LABEL[h.action] ?? h.action}</td>
+                            <td className="small">{historyDetail(h.action, h.new_data)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </details>
           </div>
         </section>
       )}

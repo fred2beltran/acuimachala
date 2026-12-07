@@ -7,6 +7,15 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.16.0 — sin publicar
+
+Detalle del descargo de bodega más limpio.
+
+- El usuario solo ve el descargo y la opción de anular (con un texto más corto).
+- Estado (quién grabó, qué generó), «Contabilizar en el ERP» y la auditoría pasan a «Detalles para administración», plegado al final y visible solo para administradores.
+
+Sin migración.
+
 ## 0.15.1 — sin publicar
 
 Inicio más limpio: el semáforo y el control de piscinas quedan en un solo bloque.
