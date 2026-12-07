@@ -11,6 +11,7 @@ import { costsReady, loadCenters, loadElements, loadFarms, loadSums, periodStatu
 import { assignPonds, createCenter, createFarm, deleteCenter, deleteMovement, fillErpCodes, importErpStructure, saveLevels, updateCenter } from "./actions";
 import { CostosHead, MissingMigration } from "./CostosHead";
 import { CenterPicker, type PickNode } from "./CenterPicker";
+import { pendingProrrateo } from "./prorrateo/Descargos";
 
 export const metadata: Metadata = { title: "Costos" };
 
@@ -49,6 +50,8 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
   const parentChoices = allRows.filter((r) => !r.center.parent_id || r.center.farm_id || (r.center.kind === "agrupador" && !r.center.pond_id));
   const root = rows.find((r) => r.center.parent_id == null);
   const pending = allRows.filter((r) => SHARED.includes(r.center.kind)).reduce((a, r) => a + r.own.period, 0);
+  // Descargos sin centro de costo (Prorratea) que esperan su prorrateo (migración 0037).
+  const proPending = (await pendingProrrateo(db, cid)) ?? 0;
   const postable = postableCenters(allRows);
   // Para registrar un costo: se baja por camaronera › piscina › corrida › etapa hasta un centro sin hijos.
   const LEVEL = ["Empresa", "Camaronera", "Piscina o centro de servicio", "Corrida o preparación", "Etapa de la corrida"];
@@ -98,9 +101,10 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
         </div>
         <div className="tile tile-wide">
           <p className="tile-label">Por repartir</p>
-          <p className="tile-value"><span className="unit unit-pre">USD</span>{fmt(pending, 2)}</p>
+          <p className="tile-value"><span className="unit unit-pre">USD</span>{fmt(pending + proPending, 2)}</p>
           <p className="tile-foot">
-            {Math.abs(pending) < 0.005 ? "Los centros de servicio quedaron en cero" : <Link href={`/costos/prorrateo?${qp}`}>Correr el prorrateo del mes</Link>}
+            {Math.abs(pending) < 0.005 && proPending < 0.005 ? "Los centros de servicio quedaron en cero" : <Link href={`/costos/prorrateo?${qp}`}>Correr el prorrateo del mes</Link>}
+            {proPending >= 0.005 && <><br />Incluye USD {fmt(proPending, 2)} de descargos sin centro de costo</>}
           </p>
         </div>
       </section>

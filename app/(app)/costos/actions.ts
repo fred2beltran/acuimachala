@@ -468,3 +468,36 @@ export async function fillErpCodes() {
   if (error) fail("/costos", error);
   done("/costos", `${data ?? 0} códigos del ERP completados`);
 }
+
+// Prorrateo de descargos sin centro de costo (migración 0037) -------------------------------------
+const PRO_PATH = "/costos/prorrateo";
+const proFriendly = (e: { code?: string; message: string }) =>
+  e.code === "PGRST202" || e.code === "42883" || e.code === "42P01" ? "Falta ejecutar la migración 0037_prorrateo_descargos.sql en Supabase." : friendly(e);
+
+/** Reparte los descargos elegidos entre las corridas con los parámetros elegidos y arma su diario. */
+export async function prorratearDescargos(f: FormData) {
+  const { db, cid } = await admin();
+  const volver = back(f, PRO_PATH);
+  const p = {
+    date: str(f, "fecha"),
+    line_ids: f.getAll("l").map(String).filter(Boolean),
+    basis: str(f, "base") ?? "hectareas",
+    farm_id: str(f, "cam"),
+    cycle_ids: f.getAll("pis").map(String).filter(Boolean),
+    stage: str(f, "etapa") ?? "30",
+    note: str(f, "nota"),
+  };
+  if (p.line_ids.length === 0) fail(volver, "Elige al menos un descargo por prorratear.");
+  const { error } = await db.rpc("prorratear", { cid, p });
+  if (error) fail(volver, proFriendly(error));
+  revalidatePath("/diarios");
+  done(PRO_PATH, "Prorrateo aplicado: el costo quedó en las corridas y su diario de tipo Prorrateo está en Diarios");
+}
+
+export async function anularProrrateo(f: FormData) {
+  const { db } = await admin();
+  const { error } = await db.rpc("anular_prorrateo", { pid: str(f, "id"), reason: str(f, "motivo") ?? "" });
+  if (error) fail(PRO_PATH, proFriendly(error));
+  revalidatePath("/diarios");
+  done(PRO_PATH, "Prorrateo anulado: los descargos vuelven a quedar por prorratear");
+}
