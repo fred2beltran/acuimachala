@@ -243,6 +243,8 @@ describe("lineStage (0033)", () => {
     expect(lineStage("insumo", false, "30")).toBe("10");
     expect(lineStage("insumo", true, "10")).toBe("10");
     expect(lineStage("insumo", true, "90")).toBe("30");
+    expect(lineStage("insumo", true, "20")).toBe("30");
+    expect(lineStage("insumo", true, "20", true)).toBe("20");
   });
 });
 

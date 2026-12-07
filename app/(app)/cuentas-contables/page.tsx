@@ -7,7 +7,7 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { requireCompany } from "@/lib/data";
 import { CostosTabs } from "../costos/CostosHead";
 import { MOVEMENTS, type Movement } from "@/lib/cuentas-contables";
-import { deleteAccount, importAccounts, saveAccount } from "./actions";
+import { deleteAccount, importAccounts, saveAccount, saveTransferAccounts } from "./actions";
 
 export const metadata: Metadata = { title: "Cuentas contables" };
 export const dynamic = "force-dynamic";
@@ -25,12 +25,16 @@ export default async function CuentasContablesPage({ searchParams }: { searchPar
   if (membership.role !== "admin") redirect("/");
   const cid = membership.company_id;
 
-  const [accRes, usedRes] = await Promise.all([
+  const [accRes, usedRes, invRes] = await Promise.all([
     db.from("product_accounts")
       .select("id, product_code, product_name, movement, debit_account, debit_name, credit_account, credit_name")
       .eq("company_id", cid).order("product_code").order("movement").range(0, 9999),
     db.from("feed_issue_lines").select("item_code, item_name").eq("company_id", cid).order("item_code").range(0, 9999),
+    db.from("inventory_settings").select("*").eq("company_id", cid).maybeSingle(),
   ]);
+  // Cuentas de transferencias biológicas (migración 0034): sin la columna, no se muestra el bloque.
+  const inv = (invRes.data ?? {}) as Record<string, string | null>;
+  const hasTransfer = !invRes.error && (invRes.data == null || "transfer_debit_account" in inv);
   const missingTable = accRes.error && ["42P01", "PGRST205"].includes(accRes.error.code ?? "");
   const all = (accRes.data ?? []) as Row[];
 
@@ -95,6 +99,20 @@ export default async function CuentasContablesPage({ searchParams }: { searchPar
               <div className="form-end"><SubmitButton pending="Cargando…">Cargar Excel</SubmitButton></div>
             </form>
           </section>
+
+          {hasTransfer && (
+            <section className="panel" aria-labelledby="transfer">
+              <header className="panel-head"><h2 id="transfer">Transferencias de juveniles</h2></header>
+              <p className="panel-note">Diario de cada transferencia: Debe recepción de juveniles con el centro de la etapa 20 de la piscina; Haber liquidación y transferencia biológica con el centro de la etapa 40 del pre-criadero.</p>
+              <form action={saveTransferAccounts} className="panel-body form-grid">
+                <label>Recepción de juveniles (debe)<input name="transfer_debit_account" defaultValue={inv.transfer_debit_account ?? ""} placeholder="1.2.03.01.001" inputMode="decimal" /></label>
+                <label>Nombre<input name="transfer_debit_name" defaultValue={inv.transfer_debit_name ?? ""} /></label>
+                <label>Liquidación y transferencia (haber)<input name="transfer_credit_account" defaultValue={inv.transfer_credit_account ?? ""} placeholder="1.2.03.01.001" inputMode="decimal" /></label>
+                <label>Nombre<input name="transfer_credit_name" defaultValue={inv.transfer_credit_name ?? ""} /></label>
+                <div className="form-end"><SubmitButton>Guardar cuentas</SubmitButton></div>
+              </form>
+            </section>
+          )}
 
           {withoutAccount.length > 0 && (
             <section className="notice amarillo stack" role="status">

@@ -6,7 +6,7 @@ import { accionHref, parseAccion, type Accion } from "@/lib/acciones";
 import { load, QUEUE_EVENT, QUEUE_KEY } from "@/lib/offline-queue";
 import { BrandLogo } from "./BrandLogo";
 import {
-  IconAdmin, IconCosts, IconFarm, IconFeed, IconHarvest, IconHistory, IconHome, IconMore, IconPlus, IconPonds, IconRun, IconSample, IconSeed, IconSettings, IconTeam, IconWarehouse, IconWater,
+  IconAdmin, IconCosts, IconFarm, IconFeed, IconHarvest, IconHistory, IconHome, IconMore, IconPlus, IconPonds, IconRun, IconSample, IconSeed, IconSettings, IconTeam, IconTransfer, IconWarehouse, IconWater,
 } from "./icons";
 import { ThemeToggle } from "./ThemeToggle";
 import { versionLabel } from "@/lib/version";
@@ -55,6 +55,7 @@ export function AppNav({ company, isAdmin, isOwner, signOut, pendingByAction }: 
     { key: "bodega", href: "/bodega", label: "Bodega", icon: <IconWarehouse /> },
     ...(isAdmin ? [
       { key: "siembras", href: "/piscinas/siembra", label: "Sembrar", icon: <IconSeed /> },
+      { key: "transferencias", href: "/transferencias", label: "Transferir", icon: <IconTransfer /> },
       { key: "cosechas", href: accionHref("cosechas"), label: "Cosechar", icon: <IconHarvest />, prefetch: false },
     ] : []),
   ];
@@ -63,14 +64,14 @@ export function AppNav({ company, isAdmin, isOwner, signOut, pendingByAction }: 
   const groups: Group[] = [
     { label: "Hoy", items: [
       { key: "inicio", href: "/", label: "Inicio", icon: <IconHome /> },
-      ...registrar.filter((it) => it.key !== "siembras" && it.key !== "cosechas"),
+      ...registrar.filter((it) => !["siembras", "transferencias", "cosechas"].includes(it.key)),
     ] },
     { label: "Piscinas", items: [
       ...(isAdmin ? [{ key: "camaroneras", href: "/camaroneras", label: "Camaroneras", icon: <IconFarm /> }] : []),
       { key: "piscinas", href: "/piscinas", label: "Piscinas", icon: <IconPonds /> },
       // Orden del ciclo: la corrida empieza con la preparación, luego se siembra y se cosecha.
       { key: "corridas", href: "/corridas", label: "Corridas", icon: <IconRun /> },
-      ...registrar.filter((it) => it.key === "siembras" || it.key === "cosechas"),
+      ...registrar.filter((it) => ["siembras", "transferencias", "cosechas"].includes(it.key)),
       { key: "historial", href: "/historial", label: "Historial", icon: <IconHistory /> },
     ] },
     ...(isAdmin || isOwner ? [{ label: "Administración", items: [

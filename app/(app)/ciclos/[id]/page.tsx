@@ -24,6 +24,7 @@ import { daysBetween } from "@/lib/kpis";
 import { Ruta } from "@/components/Ruta";
 import { ejemplosCiclo } from "@/lib/ejemplos";
 import { camaroneraLabel, corridaLabel, etapaActual } from "@/lib/estructura";
+import { transferLabel } from "@/lib/transferencias";
 
 export const metadata: Metadata = { title: "Ciclo" };
 
@@ -90,6 +91,14 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
   const needCosts = isAdmin && tabParam === "historial" && editar?.startsWith("expenses.");
   // Código de la corrida en la estructura de costos (solo administración).
   const corridaCode = isAdmin ? ((await supabase.from("cost_centers").select("path").eq("cycle_id", id).maybeSingle()).data as { path: string } | null)?.path : null;
+  // Transferencias de juveniles (migración 0034): de qué pre-criadero vino el costo de la etapa 20, o a qué piscinas fue.
+  type TrLine = { id: string; origin_cycle_id: string; dest_cycle_id: string; juveniles: number; pounds: number | string | null; share_pct: number | string; cost: number | string;
+    bio_transfers: { id: string; doc_number: number; date: string; status: string }; origin: { ponds: { name: string } | null } | null; dest: { ponds: { name: string } | null } | null };
+  const trRes = await supabase.from("bio_transfer_lines")
+    .select("id, origin_cycle_id, dest_cycle_id, juveniles, pounds, share_pct, cost, bio_transfers!inner(id, doc_number, date, status), origin:cycles!bio_transfer_lines_origin_cycle_id_fkey(ponds(name)), dest:cycles!bio_transfer_lines_dest_cycle_id_fkey(ponds(name))")
+    .or(`origin_cycle_id.eq.${id},dest_cycle_id.eq.${id}`).eq("bio_transfers.status", "confirmada");
+  const trLines = (trRes.error ? [] : (trRes.data ?? [])) as unknown as TrLine[];
+  const received = trLines.some((l) => l.dest_cycle_id === id);
   const costOptions = needCosts ? await loadCostOptions(supabase, raw.cycle.company_id, today(), id) : undefined;
 
   const tabs = TABS.filter((t) => t.id !== "registrar" || (open && isAdmin));
@@ -143,7 +152,9 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
             <span className={`status ${status ? status.light : "neutral"}`}>{status ? status.label : "Cerrado"}</span>
           </h1>
           <p className="page-sub">
-            Sembrada el {fmtDate(raw.cycle.stocking_date)}
+            {raw.cycle.origin_stocking_date
+              ? <>Sembrada el {fmtDate(raw.cycle.origin_stocking_date)} en pre-cría · en esta piscina desde el {fmtDate(raw.cycle.stocking_date)}</>
+              : <>Sembrada el {fmtDate(raw.cycle.stocking_date)}</>}
             {!open && <> · cerrada el {fmtDate(raw.cycle.closed_at)}</>} · {k.daysOfCulture} días · {fmt(data.hectares, 2)} ha
           </p>
         </div>
@@ -248,6 +259,42 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
               </div>
             </section>
           </div>
+
+          {trLines.length > 0 && (
+          <section className="panel" aria-labelledby="juveniles">
+            <header className="panel-head"><h2 id="juveniles">{received ? "Origen de los juveniles" : "Transferido a"}</h2></header>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">{received ? "Pre-criadero" : "Piscina"}</th><th scope="col">Transferencia</th>
+                    <th scope="col" className="num">Juveniles</th><th scope="col" className="num hide-sm">Libras</th><th scope="col" className="num hide-sm">% del lote</th>
+                    {isAdmin && <th scope="col" className="num">USD</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {trLines.map((l) => {
+                    const other = received ? l.origin_cycle_id : l.dest_cycle_id;
+                    const name = (received ? l.origin : l.dest)?.ponds?.name ?? "—";
+                    return (
+                      <tr key={l.id}>
+                        <th scope="row"><Link href={`/ciclos/${other}`} className="row-link">{name}</Link></th>
+                        <td>{isAdmin ? <Link href={`/transferencias?ver=${l.bio_transfers.id}`}>{transferLabel(l.bio_transfers.doc_number)}</Link> : transferLabel(l.bio_transfers.doc_number)}<span className="cell-sub">{fmtDate(l.bio_transfers.date)}</span></td>
+                        <td className="num">{fmt(Number(l.juveniles))}</td>
+                        <td className="num hide-sm">{l.pounds == null ? "—" : fmt(Number(l.pounds), 2)}</td>
+                        <td className="num hide-sm">{fmt(Number(l.share_pct), 2)}</td>
+                        {isAdmin && <td className="num">{fmt(Number(l.cost), 2)}</td>}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {isAdmin && <p className="panel-foot">{received
+              ? <>Costo heredado de pre-cría en la etapa 20 Siembra / recepción: USD {fmt(trLines.reduce((a, l) => a + Number(l.cost), 0), 2)}.</>
+              : <>El costo del lote (USD {fmt(trLines.reduce((a, l) => a + Number(l.cost), 0), 2)}) pasó a las piscinas por la etapa 40 Transferencia; el pre-criadero queda en 0.</>}</p>}
+          </section>
+          )}
 
           {isAdmin && (
           <section className="panel" aria-labelledby="dinero">

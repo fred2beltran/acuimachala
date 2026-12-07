@@ -37,9 +37,11 @@ export const DEFAULT_PHASE = "30";
  * Etapa (centro de costo) de una línea del descargo (regla de Freddy, migración 0033): el alimento va solo a
  * 30 Engorde; un insumo va a 10 Preparación mientras la piscina no esté sembrada y, sembrada, a 10 o 30.
  */
-export function lineStage(kind: "alimento" | "insumo" | undefined, sown: boolean, chosen: string): "10" | "30" {
+export function lineStage(kind: "alimento" | "insumo" | undefined, sown: boolean, chosen: string, received = false): "10" | "20" | "30" {
   if (kind !== "insumo") return "30";
   if (!sown) return "10";
+  // Piscina que recibió juveniles de pre-cría: la logística de la transferencia va a 20 (migración 0034).
+  if (received && chosen === "20") return "20";
   return chosen === "10" ? "10" : "30";
 }
 

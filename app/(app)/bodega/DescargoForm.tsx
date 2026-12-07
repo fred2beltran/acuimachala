@@ -22,6 +22,8 @@ export type CycleOption = {
   id: string; pond: string; farm_id: string | null; label: string; corrida?: string | null; stages?: { code: string; label: string }[];
   /** Sembrada; sin sembrar la corrida está en preparación (solo insumos, a 10 Preparación). */
   sown?: boolean;
+  /** Sembrada con juveniles de pre-criadero: los insumos de la transferencia pueden ir a 20 (migración 0034). */
+  received?: boolean;
   /** Nombre de la camaronera (P01 se repite entre camaroneras) y hectáreas de la piscina. */
   farm?: string | null; hectares?: number | null;
 };
@@ -609,12 +611,12 @@ export function DescargoForm(p: Props) {
                           if (!canEdit) return labelOf(l.phase_code);
                           if (!l.cycle_id) return <span className="muted">Elige la piscina</span>;
                           // Alimento solo a Engorde; insumo sin sembrar solo a Preparación; sembrada, Preparación o Engorde.
-                          const stage = lineStage(l.kind, cy?.sown !== false, l.phase_code);
+                          const stage = lineStage(l.kind, cy?.sown !== false, l.phase_code, cy?.received);
                           if (l.kind !== "insumo" || cy?.sown === false) return labelOf(stage);
                           return (
                             <select className="issue-stage" data-line={l.key} data-f="stage" aria-label={`Etapa de la línea ${idx + 1}`}
                               value={stage} onChange={(e) => setLine(l.key, { phase_code: e.target.value })}>
-                              {["10", "30"].map((code) => <option key={code} value={code}>{labelOf(code)}</option>)}
+                              {(cy?.received ? ["10", "20", "30"] : ["10", "30"]).map((code) => <option key={code} value={code}>{labelOf(code)}</option>)}
                             </select>
                           );
                         })()}

@@ -35,7 +35,7 @@ do $$ begin
   if not exists (select 1 from cost_centers where path = '1.80.002.2612' and erp_code = path and name = 'CAM 80. PISCINA 02. CORRIDA 07-12-2026') then
     raise exception 'FALLO: corrida 1.80.002.2612 (hay %)', (select string_agg(path || ' ' || name, '; ') from cost_centers where path like '1.80.002.%'); end if;
   if (select string_agg(code || ' ' || name, ',' order by code) from cost_centers where path like '1.80.002.2612.%' and kind = 'etapa' and erp_code = path) <>
-     '10 CAM 80. PISCINA 02. PREPARACION,20 CAM 80. PISCINA 02. SIEMBRA,30 CAM 80. PISCINA 02. ENGORDE,40 CAM 80. PISCINA 02. COSECHA,50 CAM 80. PISCINA 02. CIERRE DE CORRIDA,90 CAM 80. PISCINA 02. AJUSTES AUTORIZADOS' then
+     '10 CAM 80. PISCINA 02. PREPARACION,20 CAM 80. PISCINA 02. SIEMBRA / RECEPCION,30 CAM 80. PISCINA 02. ENGORDE,40 CAM 80. PISCINA 02. COSECHA,50 CAM 80. PISCINA 02. CIERRE DE CORRIDA,90 CAM 80. PISCINA 02. AJUSTES AUTORIZADOS' then
     raise exception 'FALLO: etapas'; end if;
   if exists (select 1 from cost_centers where pond_id = (select id from ponds where name = 'P02') and kind = 'preparacion') then
     raise exception 'FALLO: ya no se crea el centro PREP'; end if;

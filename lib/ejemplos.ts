@@ -142,6 +142,7 @@ export function ejemplosCiclo(d: CycleData, k: CycleKpis, extra: ExtraCiclo = {}
       ["alimento", sum(d.feedings, (f) => f.cost)],
       ["otros", sum(d.expenses, (x) => x.amount)],
       ["prorrateo", d.indirectCost ?? 0],
+      [(d.transferCost ?? 0) < 0 ? "transferido" : "juveniles", d.transferCost ?? 0],
     ];
     const usadas = partes.filter(([, v]) => v !== 0);
     e.costoTotal = usadas.length > 1 ? `${usadas.map(([l, v]) => `${l} ${n(v)}`).join(" + ")} = ${usd(k.totalCost)}.` : `${usadas[0]?.[0] ?? "costo"}: ${usd(k.totalCost)}.`;
