@@ -7,6 +7,16 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.15.1 — sin publicar
+
+Inicio más limpio: el semáforo y el control de piscinas quedan en un solo bloque.
+
+- Se quita el bloque «Semáforo de piscinas»; su información pasa a «Control de piscinas», que sigue ordenado con las piscinas en rojo y amarillo primero y con los filtros por estado.
+- Junto al estado de cada piscina en rojo o amarillo hay un «+»: abre el motivo, qué hacer y el botón para registrar (alimento, agua o muestreo). Se ve aunque el modo explicativo esté apagado.
+- Se quita el texto fijo al pie de la tabla; la explicación de los colores está en el «+» del título.
+
+Sin migración.
+
 ## 0.15.0 — sin publicar
 
 Muestreos más prácticos: se elige qué se registra y cómo se escribe el peso.
