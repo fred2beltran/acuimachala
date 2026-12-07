@@ -40,6 +40,7 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
   ]);
   const farms = farmsRes.error ? [] : (farmsRes.data ?? []) as Farm[];
   const farmById = new Map(farms.map((x) => [x.id, x]));
+  const hasFarm = farms.some((x) => x.code !== "00");
   const pondFarm = new Map(pondFarmRes.error ? [] : (pondFarmRes.data ?? []).map((x) => [x.id as string, farmById.get(x.farm_id as string)]));
 
   const day = today();
@@ -123,11 +124,15 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
         <section className="panel empty">
           <h2>Todavía no hay piscinas</h2>
           <p className="muted">
-            {isAdmin
-              ? <>Crea la primera con su nombre y área en hectáreas. Después registra su siembra para empezar a llevar el ciclo.</>
-              : "Pide al administrador que cree las piscinas de la finca."}
+            {!isAdmin
+              ? "Pide al administrador que cree las piscinas de la finca."
+              : hasFarm
+                ? <>Crea la primera con su nombre y área en hectáreas. Después inicia su corrida en Corridas.</>
+                : <>Primero crea la camaronera: sus piscinas toman su número (1.80.001, 1.80.002…).</>}
           </p>
-          {isAdmin && <Link href={qs({ nuevo: "piscina" })} scroll={false} className="btn">Crear la primera piscina</Link>}
+          {isAdmin && (hasFarm
+            ? <Link href={qs({ nuevo: "piscina" })} scroll={false} className="btn">Crear la primera piscina</Link>
+            : <Link href="/camaroneras" className="btn">Crear la camaronera</Link>)}
         </section>
       ) : (
         <section className="panel" aria-labelledby="lista">
@@ -227,7 +232,7 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
           <form action={createPond} className="form-stack">
             {farms.length > 1 && (
               <label>Camaronera
-                <select name="farm_id" defaultValue={camId && camId !== "-" ? camId : farms.find((x) => x.code !== "00")?.id}>
+                <select name="farm_id" defaultValue={farms.some((x) => x.id === cam) ? cam : farms.find((x) => x.code !== "00")?.id}>
                   {farms.map((x) => <option key={x.id} value={x.id}>{x.code} · {x.name}</option>)}
                 </select>
               </label>
