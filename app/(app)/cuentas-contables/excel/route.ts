@@ -9,11 +9,15 @@ import { toXlsx, xlsxResponse } from "@/lib/xlsx";
 export async function GET() {
   const { supabase: db, membership } = await requireCompany();
   if (membership.role !== "admin") return new Response("Solo la administración", { status: 403 });
-  const { data, error } = await db.from("product_accounts")
-    .select("product_code, product_name, movement, debit_account, debit_name, credit_account, credit_name")
+  const cols = "product_code, product_name, movement, debit_account, debit_name, credit_account, credit_name";
+  const read = (c: string) => db.from("product_accounts").select(c)
     .eq("company_id", membership.company_id).order("product_code").order("movement").range(0, 9999);
+  let res = await read(`${cols}, prorratea`);
+  // Sin la migración 0036 no hay columna prorratea.
+  if (res.error && ["42703", "PGRST204"].includes(res.error.code ?? "")) res = await read(cols);
+  const { data, error } = res as unknown as { data: { movement: string; prorratea?: boolean }[] | null; error: { message: string } | null };
   if (error) return new Response(error.message, { status: 500 });
-  const rows = (data ?? []).map((r) => ({ ...r, movement: r.movement === "todos" ? "" : MOVEMENTS[r.movement as Movement] ?? r.movement }));
+  const rows = (data ?? []).map((r) => ({ ...r, movement: r.movement === "todos" ? "" : MOVEMENTS[r.movement as Movement] ?? r.movement, prorratea: r.prorratea ? "si" : "no" }));
   const buf = await toXlsx([{
     name: "Cuentas",
     columns: [
@@ -24,6 +28,7 @@ export async function GET() {
       { header: "nombre_cre", key: "credit_name", width: 36 },
       { header: "movimiento", key: "movement", width: 20 },
       { header: "nombre producto", key: "product_name", width: 36 },
+      { header: "prorratea", key: "prorratea", width: 11 },
     ],
     rows,
   }], "Cuentas contables por producto");

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accountsFor, parseAccountRows, parseMovement } from "./cuentas-contables";
+import { accountsFor, parseAccountRows, parseMovement, parseProrratea } from "./cuentas-contables";
 
 const HEAD = ["codigo producto", "cta_debito", "nombre_deb", "cta_credito", "nombre_cre"];
 
@@ -14,6 +14,7 @@ describe("parseAccountRows", () => {
       product_code: "01-CAM-LAR-0001", product_name: null, movement: "todos",
       debit_account: "1.2.03.01.001", debit_name: "ANIMALES VIVOS EN CRECIMIENTO",
       credit_account: "1.1.03.01.001", credit_name: "INV. DE MATERIALES DIRECTOS MPD.",
+      prorratea: null,
     }]);
   });
 
@@ -53,6 +54,18 @@ describe("parseAccountRows", () => {
     expect(r.rows[0].debit_account).toBe("1.2");
   });
 
+  it("lee la columna opcional prorratea (si, no o vacío) y rechaza otros valores", () => {
+    const r = parseAccountRows([
+      [...HEAD, "Prorratea"],
+      ["A", "1.1", "", "2.1", "", "SI"],
+      ["B", "1.1", "", "2.1", "", "no"],
+      ["C", "1.1", "", "2.1", "", ""],
+      ["D", "1.1", "", "2.1", "", "tal vez"],
+    ]);
+    expect(r.rows.map((x) => x.prorratea)).toEqual([true, false, null]);
+    expect(r.errors).toEqual(["Fila 5: prorratea «tal vez» debe ser si, no o vacío."]);
+  });
+
   it("archivo vacío", () => {
     expect(parseAccountRows([[null, ""]]).errors).toEqual(["El archivo está vacío."]);
   });
@@ -76,5 +89,17 @@ describe("accountsFor", () => {
     expect(accountsFor(list, "A", "siembra")?.debit_account).toBe("2");
     expect(accountsFor(list, "A ", "descargo")?.debit_account).toBe("1");
     expect(accountsFor(list, "B", "todos")).toBeNull();
+  });
+});
+
+describe("parseProrratea", () => {
+  it("entiende si/no, casillas de Excel y vacío", () => {
+    expect(parseProrratea("Sí")).toBe(true);
+    expect(parseProrratea(true)).toBe(true);
+    expect(parseProrratea("X")).toBe(true);
+    expect(parseProrratea("NO")).toBe(false);
+    expect(parseProrratea(0)).toBe(false);
+    expect(parseProrratea(null)).toBeNull();
+    expect(parseProrratea("quizá")).toBeUndefined();
   });
 });

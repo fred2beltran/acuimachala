@@ -208,6 +208,8 @@ export type CheckOptions = {
   cycleFarm?: Map<string, string | null>;
   /** Nombre de cada camaronera (id → nombre), para el aviso de descargo con varias camaroneras. */
   farmName?: Map<string, string>;
+  /** Productos con «Prorratea» en Cuentas contables: pueden ir sin piscina (sin centro de costo). */
+  prorratea?: Set<string>;
 };
 
 const addDay = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -242,13 +244,15 @@ export function checkIssue(h: IssueHeader, lines: IssueLine[], items: Map<string
     const q = num(l.qty);
     const kg = lineKg(l);
     const cost = num(l.unit_cost);
-    if (!l.cycle_id) c.field.cycle = "Elige la piscina";
+    const noCenter = !l.cycle_id && !!o.prorratea?.has(l.item_code);
+    if (noCenter) { /* Prorratea: va sin piscina ni centro de costo. */ }
+    else if (!l.cycle_id) c.field.cycle = "Elige la piscina";
     else if (o.openCycles && !o.openCycles.has(l.cycle_id)) c.field.cycle = "La corrida ya está cerrada";
     else if (h.farm_id && o.cycleFarm && o.cycleFarm.get(l.cycle_id) !== h.farm_id) c.field.cycle = "La piscina no es de la camaronera elegida";
     else if (l.kind !== "insumo" && o.unsownCycles?.has(l.cycle_id)) c.field.cycle = "La piscina aún no está sembrada: el alimento va solo a Engorde";
     if (q == null) c.field.qty = "Escribe la cantidad";
     else if (q <= 0) c.field.qty = "La cantidad debe ser mayor que 0";
-    if (l.kind !== "insumo" && l.unit !== "kg" && (kg == null || kg <= 0)) c.field.kg = `Escribe los kg de ${l.unit_name}`;
+    if (!noCenter && l.kind !== "insumo" && l.unit !== "kg" && (kg == null || kg <= 0)) c.field.kg = `Escribe los kg de ${l.unit_name}`;
     if (cost == null) c.field.unit_cost = it && it.unitCost == null ? "El ERP no dio el costo: escríbelo" : "Escribe el costo unitario";
     else if (cost < 0) c.field.unit_cost = "El costo no puede ser negativo";
     if (!it) c.field.item = "Este producto no está en la bodega elegida";

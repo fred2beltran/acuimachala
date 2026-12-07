@@ -16,7 +16,10 @@ type Search = { q?: string; mov?: string; editar?: string; ok?: string; error?: 
 type Row = {
   id: string; product_code: string; product_name: string | null; movement: Movement;
   debit_account: string; debit_name: string | null; credit_account: string; credit_name: string | null;
+  /** Migración 0036; sin ella no viene. */
+  prorratea?: boolean;
 };
+const COLS = "id, product_code, product_name, movement, debit_account, debit_name, credit_account, credit_name";
 
 /** Configuración de cuentas contables por producto del ERP: base de los diarios de cada movimiento. */
 export default async function CuentasContablesPage({ searchParams }: { searchParams: Promise<Search> }) {
@@ -25,18 +28,21 @@ export default async function CuentasContablesPage({ searchParams }: { searchPar
   if (membership.role !== "admin") redirect("/");
   const cid = membership.company_id;
 
-  const [accRes, usedRes, invRes] = await Promise.all([
-    db.from("product_accounts")
-      .select("id, product_code, product_name, movement, debit_account, debit_name, credit_account, credit_name")
-      .eq("company_id", cid).order("product_code").order("movement").range(0, 9999),
+  const accounts = (cols: string) => db.from("product_accounts").select(cols)
+    .eq("company_id", cid).order("product_code").order("movement").range(0, 9999);
+  const [acc0, usedRes, invRes] = await Promise.all([
+    accounts(`${COLS}, prorratea`),
     db.from("feed_issue_lines").select("item_code, item_name").eq("company_id", cid).order("item_code").range(0, 9999),
     db.from("inventory_settings").select("*").eq("company_id", cid).maybeSingle(),
   ]);
+  // Sin la migración 0036 no existe la columna prorratea: se muestra lo demás.
+  const hasProrratea = !(acc0.error && ["42703", "PGRST204"].includes(acc0.error.code ?? ""));
+  const accRes = hasProrratea ? acc0 : await accounts(COLS);
   // Cuentas de transferencias biológicas (migración 0034): sin la columna, no se muestra el bloque.
   const inv = (invRes.data ?? {}) as Record<string, string | null>;
   const hasTransfer = !invRes.error && (invRes.data == null || "transfer_debit_account" in inv);
   const missingTable = accRes.error && ["42P01", "PGRST205"].includes(accRes.error.code ?? "");
-  const all = (accRes.data ?? []) as Row[];
+  const all = (accRes.data ?? []) as unknown as Row[];
 
   // Nombre del producto: el del Excel o, si no lo trae, el que quedó en los descargos.
   const names = new Map<string, string>();
@@ -85,7 +91,7 @@ export default async function CuentasContablesPage({ searchParams }: { searchPar
           <section className="panel" aria-labelledby="cargar">
             <header className="panel-head"><h2 id="cargar">Cargar desde Excel</h2></header>
             <p className="panel-note">
-              Columnas: <b>codigo producto</b>, <b>cta_debito</b>, <b>nombre_deb</b>, <b>cta_credito</b>, <b>nombre_cre</b>. Opcionales: <b>movimiento</b> (todos, descargo, siembra o cosecha; vacío es todos) y <b>nombre producto</b>.
+              Columnas: <b>codigo producto</b>, <b>cta_debito</b>, <b>nombre_deb</b>, <b>cta_credito</b>, <b>nombre_cre</b>. Opcionales: <b>movimiento</b> (todos, descargo, siembra o cosecha; vacío es todos), <b>nombre producto</b>{hasProrratea && <> y <b>prorratea</b> (si o no; vacío deja lo que tenía)</>}.
               Si el archivo tiene una fila con error no se carga nada y se indica la fila. Para cambiar varias cuentas, descarga el Excel, edítalo y vuelve a cargarlo.
             </p>
             <form action={importAccounts} className="panel-body form-grid">
@@ -142,6 +148,7 @@ export default async function CuentasContablesPage({ searchParams }: { searchPar
                   <thead>
                     <tr>
                       <th scope="col">Producto</th><th scope="col">Movimiento</th><th scope="col">Cuenta débito</th><th scope="col">Cuenta crédito</th>
+                      {hasProrratea && <th scope="col">Prorratea</th>}
                       <th scope="col"><span className="sr-only">Acciones</span></th>
                     </tr>
                   </thead>
@@ -152,6 +159,7 @@ export default async function CuentasContablesPage({ searchParams }: { searchPar
                         <td>{r.movement === "todos" ? "General" : MOVEMENTS[r.movement]}</td>
                         <td><span className="cell-main">{r.debit_account}</span>{r.debit_name && <span className="cell-sub">{r.debit_name}</span>}</td>
                         <td><span className="cell-main">{r.credit_account}</span>{r.credit_name && <span className="cell-sub">{r.credit_name}</span>}</td>
+                        {hasProrratea && <td>{r.prorratea ? <span title="En el descargo de bodega puede ir sin centro de costo">✓ Sí</span> : <span className="muted">No</span>}</td>}
                         <td className="row-actions">
                           <Link className="btn btn-ghost btn-sm" href={editHref(r.id)} scroll={false}>Editar</Link>
                           <form action={deleteAccount.bind(null, r.id)}>
@@ -164,7 +172,7 @@ export default async function CuentasContablesPage({ searchParams }: { searchPar
                 </table>
               </div>
             )}
-            <p className="panel-foot"><b>General:</b> se usa en todos los movimientos del producto. Si un movimiento necesita otras cuentas, agrega una fila para ese movimiento: tiene prioridad sobre la general.</p>
+            <p className="panel-foot"><b>General:</b> se usa en todos los movimientos del producto. Si un movimiento necesita otras cuentas, agrega una fila para ese movimiento: tiene prioridad sobre la general.{hasProrratea && <> <b>Prorratea:</b> en el descargo de bodega el producto se puede registrar sin piscina, sin centro de costo.</>}</p>
           </section>
         </>
       )}
@@ -185,6 +193,12 @@ export default async function CuentasContablesPage({ searchParams }: { searchPar
             <label>Nombre de la cuenta débito<input name="debit_name" defaultValue={editing?.debit_name ?? ""} placeholder="ANIMALES VIVOS EN CRECIMIENTO" /></label>
             <label>Cuenta crédito<input name="credit_account" defaultValue={editing?.credit_account} required pattern="[0-9]+(\.[0-9]+)*" inputMode="decimal" placeholder="1.1.03.01.001" autoComplete="off" /></label>
             <label>Nombre de la cuenta crédito<input name="credit_name" defaultValue={editing?.credit_name ?? ""} placeholder="INV. DE MATERIALES DIRECTOS MPD." /></label>
+            {hasProrratea && (
+              <label className="check-row">
+                <input type="checkbox" name="prorratea" defaultChecked={editing?.prorratea ?? false} />
+                <span>Prorratea<span className="field-hint">En el descargo de bodega se puede registrar sin piscina (sin centro de costo).</span></span>
+              </label>
+            )}
             <SubmitButton>Guardar</SubmitButton>
           </form>
         </Drawer>

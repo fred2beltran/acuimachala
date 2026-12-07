@@ -22,6 +22,7 @@ function friendly(error: { code?: string; message: string }): string {
   switch (error.code) {
     case "42P01": case "PGRST205": case "PGRST202": case "42883": return MISSING;
     case "42501": return "Solo la administración puede cambiar las cuentas contables.";
+    case "42703": case "PGRST204": return "Falta ejecutar la migración 0036_prorratea_producto.sql en Supabase.";
     case "23505": return "Ese producto ya tiene cuentas para ese movimiento. Edita la fila que ya existe.";
     case "23514": return "Algún código de cuenta no es válido: usa solo números y puntos (1.1.03.01.001).";
     default: return error.message;
@@ -65,6 +66,7 @@ export async function saveAccount(f: FormData) {
     debit_name: str(f, "debit_name"),
     credit_account: str(f, "credit_account"),
     credit_name: str(f, "credit_name"),
+    prorratea: f.get("prorratea") === "on",
   };
   if (!row.product_code) fail("Escribe el código del producto del ERP.", back);
   if (!isMovement(row.movement)) fail("Elige el movimiento.", back);
