@@ -19,7 +19,7 @@ export function CamaroneraFields({ taken, code: code0 = "", name: name0 = "" }: 
       <label>Nombre<input name="name" placeholder={ok ? `Camaronera ${code}` : "Camaronera 80"} autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} /></label>
       {ok && (
         <p className={dup ? "small-note error" : "small-note muted"} role="status">
-          {dup ? `Ya existe la camaronera ${code}.` : <>Código <b>1.{code}</b> · sus piscinas serán 1.{code}.001, 1.{code}.002…</>}
+          {dup ? `Ya existe la camaronera ${code}.` : <>Código <b>1.{code}</b> · sus piscinas serán 1.{code}.001, 1.{code}.002…; pre-criaderos 1.{code}.501…; indirectos 1.{code}.901 a 905 (se crean solos)</>}
         </p>
       )}
     </>

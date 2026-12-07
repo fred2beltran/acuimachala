@@ -21,7 +21,9 @@ Pre-criaderos y transferencias de juveniles a las piscinas.
 - Prorrateo: nueva base «Días de corrida»; un pre-criadero transferido cuenta solo los días antes de la transferencia.
 - Indicadores: el costo de la corrida suma los juveniles recibidos y resta lo transferido, así la camaronera no cuenta dos veces.
 
-Migración: `0034_precriaderos_transferencias.sql`.
+- Al crear una camaronera se crean solos sus centros indirectos (CIF / prorrateo) con tres niveles: 1.NN.901 Administración, 902 Mantenimiento, 903 Bombeo y canales, 904 Laboratorio y calidad y 905 Seguridad y servicios, cada uno con .0001 y .0001.01 («CAM 12. ADMINISTRACION»). El costo se carga en .0001.01. Las camaroneras que ya existen reciben la misma estructura y lo que estaba en 1.NN.9xx (costos y reglas de prorrateo) pasa a 1.NN.9xx.0001.01.
+
+Migraciones: `0034_precriaderos_transferencias.sql` y `0035_indirectos_camaronera.sql`.
 
 ## 0.21.0 — sin publicar
 

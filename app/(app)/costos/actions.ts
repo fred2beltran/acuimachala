@@ -425,6 +425,12 @@ export async function importErpStructure(f: FormData) {
     }
     const { data: node } = await db.from("cost_centers").select("id, path").eq("farm_id", farmIds.get(code)!).single();
     if (!node) fail(path, `No se encontró el centro de la camaronera ${code}.`);
+    // 901 a 905 con sus niveles .0001 y .0001.01 (migración 0035); otros 9xx, como vienen del ERP.
+    if (farm.services.some((x) => /^90[1-5]$/.test(x.code.split(".").pop()!))) {
+      const { error } = await db.rpc("cost_ensure_farm_services", { fid: farmIds.get(code)! });
+      if (error && error.code !== "PGRST202" && error.code !== "42883") fail(path, error);
+      if (!error) farm.services.forEach((x) => { if (/^90[1-5]$/.test(x.code.split(".").pop()!)) paths.add(`${node.path}.${x.code.split(".").pop()}`); });
+    }
     for (const s of farm.services) {
       const sc = s.code.split(".").pop()!;
       if (paths.has(`${node.path}.${sc}`)) continue;
