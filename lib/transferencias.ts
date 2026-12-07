@@ -49,10 +49,21 @@ export function sharesPct(weights: number[]): number[] {
 export type PreviewLine = { index: number; origin: string; dest: string; juveniles: number; pounds: number | null; pct: number; cost: number | null };
 
 /**
- * Vista previa: por cada pre-criadero, el % de su lote y el costo que lleva cada destino.
- * costs = costo acumulado de cada pre-criadero (solo lo ve la administración; sin él, cost = null).
+ * Costo que sale de un pre-criadero en esta transferencia (adendum de Freddy, 2026-12-07):
+ * vaciado final = todo el saldo (la mortalidad queda en el costo del juvenil); parcial = saldo × juveniles ÷ disponibles.
  */
-export function previewTransfer(lines: TransferLine[], basis: Basis, costs?: Map<string, number>): PreviewLine[] {
+export function costToTransfer(balance: number, isFinal: boolean, juveniles: number, available: number | null | undefined): number {
+  if (isFinal || balance <= 0) return Math.round(balance * 100) / 100;
+  if (!available || available <= 0) return 0;
+  return Math.round(((balance * juveniles) / available) * 100) / 100;
+}
+
+/**
+ * Vista previa: por cada pre-criadero, el % de lo que sale en esta transferencia y el costo que lleva cada destino.
+ * costs = costo acumulado de cada pre-criadero (solo lo ve la administración; sin él, cost = null).
+ * available = juveniles disponibles (sembrados menos lo ya transferido), para la transferencia parcial.
+ */
+export function previewTransfer(lines: TransferLine[], basis: Basis, costs?: Map<string, number>, opts: { isFinal?: boolean; available?: Map<string, number> } = {}): PreviewLine[] {
   const parsed = lines.map((l, index) => ({ index, origin: l.origin, dest: l.dest, juveniles: num(l.juveniles), pounds: l.pounds.trim() ? num(l.pounds) : null }));
   const out: PreviewLine[] = [];
   const origins = [...new Set(parsed.filter((l) => l.origin).map((l) => l.origin))];
@@ -63,7 +74,9 @@ export function previewTransfer(lines: TransferLine[], basis: Basis, costs?: Map
       return Number.isFinite(v) && v > 0 ? v : 0;
     });
     const pct = sharesPct(w);
-    const total = costs?.get(o);
+    const juv = mine.reduce((a, l) => a + (Number.isFinite(l.juveniles) && l.juveniles > 0 ? l.juveniles : 0), 0);
+    const balance = costs?.get(o);
+    const total = balance == null ? undefined : costToTransfer(balance, opts.isFinal ?? true, juv, opts.available?.get(o));
     const amounts = total == null ? null : splitByWeight(total, w);
     mine.forEach((l, i) => out.push({ ...l, juveniles: Number.isFinite(l.juveniles) ? l.juveniles : 0, pct: pct[i], cost: amounts ? amounts[i] : null }));
   }
@@ -71,8 +84,9 @@ export function previewTransfer(lines: TransferLine[], basis: Basis, costs?: Map
 }
 
 /** Lo que falta o no cuadra antes de grabar (la base vuelve a revisarlo todo). */
-export function checkTransfer(f: { date: string; basis: Basis; lines: TransferLine[] }, today: string): string[] {
+export function checkTransfer(f: { date: string; basis: Basis; lines: TransferLine[]; isFinal?: boolean | null; available?: Map<string, number> }, today: string): string[] {
   const errors: string[] = [];
+  if (f.isFinal == null) errors.push("Indica si es parcial o vaciado final");
   if (!f.date) errors.push("Escribe la fecha");
   else if (f.date > today) errors.push("La fecha no puede ser futura");
   const lines = f.lines.filter((l) => l.origin || l.dest || l.juveniles.trim() || l.pounds.trim());
@@ -91,6 +105,14 @@ export function checkTransfer(f: { date: string; basis: Basis; lines: TransferLi
     if (l.origin && l.dest && seen.has(key)) errors.push(`Línea ${n}: ese pre-criadero y esa piscina ya están en otra línea`);
     seen.add(key);
   });
+  // Parcial: no puede llevarse todos los disponibles (eso es el vaciado final).
+  if (f.isFinal === false && f.available) {
+    for (const o of new Set(lines.map((l) => l.origin).filter(Boolean))) {
+      const juv = lines.filter((l) => l.origin === o).reduce((a, l) => a + (num(l.juveniles) || 0), 0);
+      const av = f.available.get(o);
+      if (av != null && juv >= av) errors.push(`Ese pre-criadero tiene ${av.toLocaleString("es-EC")} juveniles disponibles: si pasan todos, es vaciado final`);
+    }
+  }
   return errors;
 }
 

@@ -6,6 +6,10 @@
 --   la estructura es «CAM 12. PRE-CRIADERO 01». Tiene las mismas corridas (AAMM) y etapas que una piscina:
 --   10 Preparación, 20 Siembra larva, 30 Levante / pre-engorde, 40 Transferencia (salida), 50 Cierre de lote,
 --   90 Ajustes autorizados. En las piscinas (001 a 499) la etapa 20 pasa a llamarse «Siembra / recepción».
+-- - Cada transferencia es Parcial (queda camarón en el pre-criadero) o Vaciado final (última pesca), adendum de
+--   Freddy 2026-12-07. Parcial: se lleva saldo × juveniles transferidos ÷ población disponible (sembrada menos lo ya
+--   transferido); el pre-criadero sigue abierto. Vaciado final: se lleva el 100 % del saldo que quede (la mortalidad
+--   queda en el costo del juvenil), el pre-criadero queda en 0 y cerrado.
 -- - Transferencia (documento TRB-000001): uno o varios pre-criaderos pasan sus juveniles a una o varias piscinas
 --   de la misma camaronera (1 a 1, 1 a N y N a 1). El costo acumulado de cada pre-criadero (todo lo cargado a su
 --   corrida) se reparte entre sus destinos por juveniles o por libras; el último destino lleva los centavos.
@@ -203,6 +207,7 @@ create table if not exists public.bio_transfers (
   doc_number  int  not null,
   date        date not null,
   basis       text not null default 'juveniles' check (basis in ('juveniles', 'libras')),
+  is_final    boolean not null default true,   -- vaciado final: se lleva todo el saldo y cierra el pre-criadero
   notes       text,
   status      text not null default 'confirmada' check (status in ('confirmada', 'anulada')),
   created_by  uuid references auth.users(id) on delete set null default auth.uid(),
@@ -213,6 +218,7 @@ create table if not exists public.bio_transfers (
   unique (company_id, doc_number)
 );
 create index if not exists bio_transfers_date on public.bio_transfers(company_id, date desc);
+alter table public.bio_transfers add column if not exists is_final boolean not null default true;
 
 create table if not exists public.bio_transfer_lines (
   id              uuid primary key default gen_random_uuid(),
@@ -446,7 +452,8 @@ language plpgsql security definer set search_path = public as $$
 declare t record; o record; bal numeric; amts numeric[]; ids uuid[]; dests uuid[]; shares numeric[]; i int; n int := 0; eid uuid; d date;
 begin
   select * into t from public.bio_transfers where id = tid;
-  if not found or t.status <> 'confirmada' then return 0; end if;
+  -- Solo el vaciado final deja el pre-criadero en 0; tras una parcial el saldo sigue en el pre-criadero.
+  if not found or t.status <> 'confirmada' or not t.is_final then return 0; end if;
   eid := public.cost_juvenile_element(t.company_id);
   delete from public.cost_movements m using public.bio_transfer_lines l
    where l.transfer_id = tid and m.source_type = 'transferencia' and m.source_id = l.id
@@ -475,7 +482,14 @@ begin
   return n;
 end $$;
 
--- Crea una transferencia: p = {company_id, date, basis ('juveniles'|'libras'), notes,
+-- Juveniles ya transferidos de un pre-criadero (transferencias confirmadas).
+create or replace function public.bio_transferred_juveniles(cyid uuid) returns bigint
+language sql stable security definer set search_path = public as $$
+  select coalesce(sum(l.juveniles), 0)::bigint from public.bio_transfer_lines l join public.bio_transfers t on t.id = l.transfer_id
+   where l.origin_cycle_id = cyid and t.status = 'confirmada'
+$$;
+
+-- Crea una transferencia: p = {company_id, date, basis, is_final ('juveniles'|'libras'), notes,
 --   lines: [{origin_cycle_id, dest_cycle_id, juveniles, pounds}]}. Todo o nada. Devuelve {id, doc_number}.
 create or replace function public.bio_transfer_create(p jsonb) returns jsonb
 language plpgsql security definer set search_path = public as $$
@@ -483,6 +497,8 @@ declare
   cid uuid := (p->>'company_id')::uuid;
   d date := (p->>'date')::date;
   b text := coalesce(nullif(p->>'basis', ''), 'juveniles');
+  fin boolean := p->>'is_final';
+  avail bigint; moved bigint;
   tid uuid; doc int; farm uuid; r record; o record; x record; ln int := 0;
   total numeric; w numeric[]; amts numeric[]; ids uuid[]; i int; eid uuid; wsum numeric; acc numeric;
 begin
@@ -495,6 +511,7 @@ begin
     raise exception 'El período % está cerrado', to_char(d, 'MM/YYYY') using errcode = 'P0001';
   end if;
   if b not in ('juveniles', 'libras') then raise exception 'Base de reparto no válida' using errcode = 'P0001'; end if;
+  if fin is null then raise exception 'Indica si es transferencia parcial o vaciado final' using errcode = 'P0001'; end if;
   if jsonb_typeof(p->'lines') <> 'array' or jsonb_array_length(p->'lines') = 0 then
     raise exception 'Agrega al menos un destino' using errcode = 'P0001';
   end if;
@@ -544,14 +561,33 @@ begin
   end loop;
 
   doc := public.next_doc_number(cid, 'bio_transfers');
-  insert into public.bio_transfers(company_id, farm_id, doc_number, date, basis, notes)
-    values (cid, farm, doc, d, b, nullif(trim(p->>'notes'), '')) returning id into tid;
+  -- Parcial: no puede llevarse toda la población disponible (eso es el vaciado final).
+  if not fin then
+    for o in select t.origin_cycle_id as id, sum(t.juveniles) as juv, y.larvae_stocked, po.name
+               from _trl t join public.cycles y on y.id = t.origin_cycle_id join public.ponds po on po.id = y.pond_id
+              group by t.origin_cycle_id, y.larvae_stocked, po.name loop
+      avail := o.larvae_stocked - public.bio_transferred_juveniles(o.id);
+      if o.juv >= avail then
+        raise exception 'El pre-criadero % tiene % juveniles disponibles: si pasan todos, márcala como vaciado final', o.name, greatest(avail, 0)
+          using errcode = 'P0001'; end if;
+    end loop;
+  end if;
+
+  insert into public.bio_transfers(company_id, farm_id, doc_number, date, basis, is_final, notes)
+    values (cid, farm, doc, d, b, fin, nullif(trim(p->>'notes'), '')) returning id into tid;
   insert into public.bio_transfer_lines(transfer_id, company_id, line_no, origin_cycle_id, dest_cycle_id, juveniles, pounds)
     select tid, cid, line_no, origin_cycle_id, dest_cycle_id, juveniles::int, pounds from _trl;
 
   eid := public.cost_juvenile_element(cid);
   for o in select distinct origin_cycle_id as id from _trl loop
     total := round(public.cycle_accumulated_cost(o.id), 2);
+    if not fin and total > 0 then
+      -- Parcial: saldo × juveniles transferidos ÷ población disponible antes de esta transferencia.
+      select sum(juveniles) into moved from public.bio_transfer_lines where transfer_id = tid and origin_cycle_id = o.id;
+      avail := (select larvae_stocked from public.cycles where id = o.id)
+               - (public.bio_transferred_juveniles(o.id) - moved);
+      total := round(total * moved / avail, 2);
+    end if;
     if total < 0 then
       raise exception 'El pre-criadero % tiene saldo negativo (USD %): revisa sus costos', public.cost_pond_label((select pond_id from public.cycles where id = o.id)), total
         using errcode = 'P0001'; end if;
@@ -581,10 +617,12 @@ begin
     end if;
   end loop;
 
-  -- El pre-criadero queda cerrado (CERRADA) y la piscina sembrada con lo recibido.
-  update public.cycles set closed_at = d where id in (select origin_cycle_id from _trl);
-  update public.ponds set status = 'preparacion'
-   where id in (select pond_id from public.cycles where id in (select origin_cycle_id from _trl)) and status = 'activa';
+  -- Vaciado final: el pre-criadero queda cerrado (CERRADA). Siempre: la piscina queda sembrada con lo recibido.
+  if fin then
+    update public.cycles set closed_at = d where id in (select origin_cycle_id from _trl);
+    update public.ponds set status = 'preparacion'
+     where id in (select pond_id from public.cycles where id in (select origin_cycle_id from _trl)) and status = 'activa';
+  end if;
   perform public.bio_transfer_restock(dest_cycle_id) from (select distinct dest_cycle_id from _trl) z;
 
   perform public.accounting_build_transfer(tid);
@@ -633,16 +671,23 @@ begin
   end loop;
   for x in select distinct y.id, y.pond_id, po.name from public.bio_transfer_lines l join public.cycles y on y.id = l.origin_cycle_id
              join public.ponds po on po.id = y.pond_id where l.transfer_id = tid loop
-    if exists (select 1 from public.cycles where pond_id = x.pond_id and closed_at is null and id <> x.id) then
+    -- Las parciales se calculan sobre las anteriores: se anula de la última hacia atrás.
+    if exists (select 1 from public.bio_transfer_lines l2 join public.bio_transfers t2 on t2.id = l2.transfer_id
+                where l2.origin_cycle_id = x.id and t2.status = 'confirmada' and t2.id <> tid
+                  and (t2.date, t2.doc_number) > (t.date, t.doc_number)) then
+      raise exception 'El pre-criadero % tiene una transferencia posterior: anula primero esa', x.name using errcode = 'P0001'; end if;
+    if t.is_final and exists (select 1 from public.cycles where pond_id = x.pond_id and closed_at is null and id <> x.id) then
       raise exception 'El pre-criadero % ya empezó otra corrida: no se puede anular', x.name using errcode = 'P0001'; end if;
   end loop;
 
   delete from public.cost_movements where source_type = 'transferencia'
      and (source_id = tid or source_id in (select id from public.bio_transfer_lines where transfer_id = tid));
   update public.bio_transfers set status = 'anulada', voided_at = now(), voided_by = auth.uid(), void_reason = nullif(trim(reason), '') where id = tid;
-  update public.cycles set closed_at = null where id in (select origin_cycle_id from public.bio_transfer_lines where transfer_id = tid);
-  update public.ponds set status = 'activa'
-   where id in (select y.pond_id from public.cycles y where y.id in (select origin_cycle_id from public.bio_transfer_lines where transfer_id = tid));
+  if t.is_final then
+    update public.cycles set closed_at = null where id in (select origin_cycle_id from public.bio_transfer_lines where transfer_id = tid);
+    update public.ponds set status = 'activa'
+     where id in (select y.pond_id from public.cycles y where y.id in (select origin_cycle_id from public.bio_transfer_lines where transfer_id = tid));
+  end if;
   for x in select distinct l.dest_cycle_id as id, po.name from public.bio_transfer_lines l join public.cycles y on y.id = l.dest_cycle_id
              join public.ponds po on po.id = y.pond_id where l.transfer_id = tid loop
     if not exists (select 1 from public.bio_transfer_lines l2 join public.bio_transfers t2 on t2.id = l2.transfer_id
@@ -697,7 +742,7 @@ create or replace function public.alloc_last_day(cyid uuid, closed date, per_end
 language sql stable security definer set search_path = public as $$
   select least(per_end, coalesce(closed - case when exists (
            select 1 from public.bio_transfer_lines l join public.bio_transfers t on t.id = l.transfer_id
-            where l.origin_cycle_id = cyid and t.status = 'confirmada') then 1 else 0 end, per_end))
+            where l.origin_cycle_id = cyid and t.status = 'confirmada' and t.is_final) then 1 else 0 end, per_end))
 $$;
 
 create or replace function public.run_allocation(cid uuid, p date) returns uuid

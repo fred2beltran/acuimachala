@@ -30,10 +30,12 @@ export async function createTransfer(f: FormData) {
   const basis: Basis = f.get("basis") === "libras" ? "libras" : "juveniles";
   const date = String(f.get("date") ?? "");
   const keep = { nueva: "1", ...(f.get("farm_id") ? { cam: String(f.get("farm_id")) } : {}) };
-  const errors = checkTransfer({ date, basis, lines }, dayIn());
+  const fin = f.get("is_final");
+  const isFinal = fin === "true" ? true : fin === "false" ? false : null;
+  const errors = checkTransfer({ date, basis, lines, isFinal }, dayIn());
   if (errors.length) redirect(back({ ...keep, error: errors.join(" · ") }));
   const { data, error } = await supabase.rpc("bio_transfer_create", {
-    p: { company_id: membership.company_id, date, basis, notes: String(f.get("notes") ?? ""), lines: toPayload(lines) },
+    p: { company_id: membership.company_id, date, basis, is_final: isFinal, notes: String(f.get("notes") ?? ""), lines: toPayload(lines) },
   });
   if (error) redirect(back({ ...keep, error: friendly(error) }));
   const r = data as { id: string; doc_number: number };

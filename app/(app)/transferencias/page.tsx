@@ -18,7 +18,7 @@ type Search = { ok?: string; error?: string; nueva?: string; origen?: string; ca
 type Pond = { id: string; name: string; number: number | null; kind: string; farm_id: string | null };
 type Cy = { id: string; pond_id: string; start_date: string; stocking_date: string | null; larvae_stocked: number | null; closed_at: string | null; stocking_origin: string };
 type Line = { id: string; line_no: number; origin_cycle_id: string; dest_cycle_id: string; juveniles: number; pounds: number | string | null; share_pct: number | string; cost: number | string };
-type Transfer = { id: string; doc_number: number; date: string; basis: string; notes: string | null; status: string; farm_id: string | null; void_reason: string | null; bio_transfer_lines: Line[] };
+type Transfer = { id: string; doc_number: number; date: string; basis: string; is_final?: boolean; notes: string | null; status: string; farm_id: string | null; void_reason: string | null; bio_transfer_lines: Line[] };
 
 /**
  * Transferir: los juveniles de uno o varios pre-criaderos pasan a una o varias piscinas. El costo acumulado del
@@ -36,7 +36,7 @@ export default async function TransferenciasPage({ searchParams }: { searchParam
     supabase.from("farms").select("id, code, name").eq("company_id", cid).order("code"),
     supabase.from("ponds").select("id, name, number, kind, farm_id").eq("company_id", cid),
     supabase.from("cycles").select("id, pond_id, start_date, stocking_date, larvae_stocked, closed_at, stocking_origin").eq("company_id", cid),
-    supabase.from("bio_transfers").select("id, doc_number, date, basis, notes, status, farm_id, void_reason, bio_transfer_lines(id, line_no, origin_cycle_id, dest_cycle_id, juveniles, pounds, share_pct, cost)")
+    supabase.from("bio_transfers").select("*, farm_id, void_reason, bio_transfer_lines(id, line_no, origin_cycle_id, dest_cycle_id, juveniles, pounds, share_pct, cost)")
       .eq("company_id", cid).order("date", { ascending: false }).order("doc_number", { ascending: false }).limit(100),
   ]);
   if (trRes.error && (trRes.error.code === "42P01" || trRes.error.code === "PGRST205")) {
@@ -70,10 +70,15 @@ export default async function TransferenciasPage({ searchParams }: { searchParam
       }
     }
   }
+  // Juveniles disponibles de cada pre-criadero: sembrados menos los ya transferidos (para la parcial).
+  const transfersAll = (trRes.data ?? []) as unknown as Transfer[];
+  const sent = new Map<string, number>();
+  for (const t of transfersAll) if (t.status !== "anulada") for (const l of t.bio_transfer_lines) sent.set(l.origin_cycle_id, (sent.get(l.origin_cycle_id) ?? 0) + Number(l.juveniles));
   const byName = (a: { label: string }, b: { label: string }) => a.label.localeCompare(b.label, "es", { numeric: true });
   const origins: OriginOpt[] = openOrigins.map((c) => {
     const p = pondById.get(c.pond_id)!;
-    return { id: c.id, farm_id: p.farm_id ?? "", label: `${p.name}${c.larvae_stocked ? ` · ${fmt(c.larvae_stocked)} sembradas` : ""}`, larvae: c.larvae_stocked, cost: costByCycle.get(c.id) ?? 0 };
+    return { id: c.id, farm_id: p.farm_id ?? "", label: `${p.name}${c.larvae_stocked ? ` · ${fmt(c.larvae_stocked - (sent.get(c.id) ?? 0))} disponibles` : ""}`, larvae: c.larvae_stocked, cost: costByCycle.get(c.id) ?? 0,
+      available: Math.max(0, (c.larvae_stocked ?? 0) - (sent.get(c.id) ?? 0)) };
   }).sort(byName);
   const dests: DestOpt[] = cycles
     .filter((c) => !c.closed_at && pondById.get(c.pond_id)?.kind !== "precriadero" && (!c.stocking_date || c.stocking_origin === "transferencia"))
@@ -81,7 +86,7 @@ export default async function TransferenciasPage({ searchParams }: { searchParam
     .sort(byName);
   const farms: FarmOpt[] = farmsAll.filter((f) => origins.some((o) => o.farm_id === f.id) || dests.some((d) => d.farm_id === f.id)).map((f) => ({ id: f.id, label: farmName.get(f.id)! }));
 
-  const transfers = (trRes.data ?? []) as unknown as Transfer[];
+  const transfers = transfersAll;
   const detail = ver ? transfers.find((t) => t.id === ver) : undefined;
   const panel = nueva || origen ? "nueva" : null;
   const uniq = (xs: string[]) => [...new Set(xs)];
@@ -114,7 +119,7 @@ export default async function TransferenciasPage({ searchParams }: { searchParam
           <div className="table-wrap">
             <table>
               <thead>
-                <tr><th scope="col">Documento</th><th scope="col">Fecha</th><th scope="col">Pre-criadero</th><th scope="col">Piscinas</th><th scope="col" className="num">Juveniles</th><th scope="col" className="num hide-sm">Costo USD</th><th scope="col">Estado</th></tr>
+                <tr><th scope="col">Documento</th><th scope="col">Fecha</th><th scope="col" className="hide-sm">Tipo</th><th scope="col">Pre-criadero</th><th scope="col">Piscinas</th><th scope="col" className="num">Juveniles</th><th scope="col" className="num hide-sm">Costo USD</th><th scope="col">Estado</th></tr>
               </thead>
               <tbody>
                 {transfers.map((t) => (
@@ -122,6 +127,7 @@ export default async function TransferenciasPage({ searchParams }: { searchParam
                     <th scope="row"><Link href={`/transferencias?ver=${t.id}`} scroll={false} className="row-link">{transferLabel(t.doc_number)}</Link>
                       {t.farm_id && <span className="cell-sub">{farmName.get(t.farm_id)}</span>}</th>
                     <td>{fmtDate(t.date)}</td>
+                    <td className="hide-sm">{t.is_final === false ? "Parcial" : "Vaciado final"}</td>
                     <td>{uniq(t.bio_transfer_lines.map((l) => pondName(l.origin_cycle_id))).join(", ")}</td>
                     <td>{uniq(t.bio_transfer_lines.map((l) => pondName(l.dest_cycle_id))).join(", ")}</td>
                     <td className="num">{fmt(t.bio_transfer_lines.reduce((a, l) => a + Number(l.juveniles), 0))}</td>
@@ -144,11 +150,11 @@ export default async function TransferenciasPage({ searchParams }: { searchParam
       {detail && (
         <Drawer title={`Transferencia ${transferLabel(detail.doc_number)}`} closeHref="/transferencias">
           <Flash ok={ok} error={error} />
-          <p className="small-note">{fmtDate(detail.date)}{detail.farm_id && <> · {farmName.get(detail.farm_id)}</>} · costo repartido por {detail.basis === "libras" ? "libras" : "juveniles"}
+          <p className="small-note">{fmtDate(detail.date)}{detail.farm_id && <> · {farmName.get(detail.farm_id)}</>} · {detail.is_final === false ? "Parcial" : "Vaciado final"} · costo repartido por {detail.basis === "libras" ? "libras" : "juveniles"}
             {detail.status === "anulada" && <> · <b>Anulada</b>{detail.void_reason && <> ({detail.void_reason})</>}</>}</p>
           <div className="table-wrap">
             <table>
-              <thead><tr><th scope="col">Pre-criadero</th><th scope="col">Piscina</th><th scope="col" className="num">Juveniles</th><th scope="col" className="num">Libras</th><th scope="col" className="num">% del lote</th><th scope="col" className="num">USD</th></tr></thead>
+              <thead><tr><th scope="col">Pre-criadero</th><th scope="col">Piscina</th><th scope="col" className="num">Juveniles</th><th scope="col" className="num">Libras</th><th scope="col" className="num">% de lo que sale</th><th scope="col" className="num">USD</th></tr></thead>
               <tbody>
                 {[...detail.bio_transfer_lines].sort((a, b) => a.line_no - b.line_no).map((l) => {
                   const g = avgWeightG(Number(l.juveniles), l.pounds == null ? null : Number(l.pounds));
@@ -172,7 +178,7 @@ export default async function TransferenciasPage({ searchParams }: { searchParam
               <summary>Anular</summary>
               <form action={voidTransfer} className="form-stack">
                 <input type="hidden" name="id" value={detail.id} />
-                <p className="muted small-note">Solo si ninguna piscina se cosechó ni cerró y el diario no se exportó. El pre-criadero vuelve a abrirse y las piscinas quedan sin sembrar.</p>
+                <p className="muted small-note">Solo si ninguna piscina se cosechó ni cerró, el diario no se exportó y no hay una transferencia posterior del mismo pre-criadero. El costo vuelve al pre-criadero{detail.is_final === false ? "" : ", que se abre otra vez"}.</p>
                 <label>Motivo<input name="reason" autoComplete="off" /></label>
                 <SubmitButton className="btn btn-ghost btn-sm" pending="Anulando…" confirm="¿Anular esta transferencia?">Anular transferencia</SubmitButton>
               </form>
