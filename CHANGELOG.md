@@ -7,6 +7,12 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.23.1 — sin publicar
+
+- Cuentas contables: si falta ejecutar la migración 0036, la pantalla lo avisa en vez de ocultar la columna Prorratea sin decir nada.
+
+Sin migración nueva.
+
 ## 0.23.0 — sin publicar
 
 Casilla «Prorratea» por producto.
