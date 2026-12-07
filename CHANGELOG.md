@@ -7,6 +7,18 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.18.0 — sin publicar
+
+La estructura Empresa › Camaronera › Piscina › Corrida › Etapa se ve en las pantallas, con nombres.
+
+- Ficha de la corrida: arriba, la ruta completa (por ejemplo ACUIMACHALA › Camaronera 63 › P01 › Corrida 07-12-2026 › Preparación), en lugar de «Piscinas / P01». La etapa es la que está en curso: Preparación, Engorde, Cosecha o Cierre de corrida.
+- Registrar: la piscina elegida muestra la misma ruta.
+- Piscinas: muestra la empresa y, si se filtra, la camaronera.
+- Siembra y descargo de bodega: la corrida se nombra por su fecha de inicio («Corrida 07-12-2026»); la siembra muestra la ubicación desde la empresa.
+- Los códigos (1.63.001.2612…) quedan solo para administración: en la ficha, en Dinero o en Detalles para administración.
+
+Sin migración (usa la 0033).
+
 ## 0.17.0 — sin publicar
 
 Centros de costo con codificación automática (reglas de Freddy).

@@ -11,6 +11,8 @@ import { BulkEntry, ctxOf } from "./BulkEntry";
 import type { ActionCycle, FarmOption } from "@/lib/acciones-data";
 import { confirmRecord, formValues, RecordFields } from "@/components/RecordFields";
 import type { WaterRanges } from "@/lib/kpis";
+import { Ruta } from "@/components/Ruta";
+import { corridaLabel, etapaActual } from "@/lib/estructura";
 
 /** Lista de piscinas guardada en el teléfono para registrar sin señal. */
 const CACHE_KEY = "zora.registrar.v1";
@@ -37,8 +39,8 @@ const QUE_SE_ANOTA: Record<Accion, string> = {
 const daysSince = (from: string, to: string) => Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000);
 
 
-export default function RegistrarClient({ companyId, cycles: serverCycles, farms: serverFarms, ranges, isAdmin }: {
-  companyId: string; cycles: ActionCycle[]; farms: FarmOption[]; ranges?: WaterRanges; isAdmin: boolean;
+export default function RegistrarClient({ companyId, companyName, cycles: serverCycles, farms: serverFarms, ranges, isAdmin }: {
+  companyId: string; companyName?: string; cycles: ActionCycle[]; farms: FarmOption[]; ranges?: WaterRanges; isAdmin: boolean;
 }) {
   const params = useSearchParams();
   const [accion, setAccion] = useState<Accion>(() => parseAccion(params.get("accion")));
@@ -237,8 +239,11 @@ export default function RegistrarClient({ companyId, cycles: serverCycles, farms
               {selected ? (
                 <>
                   <div className="record-ctx">
-                    {farmLabel(selected.farm_id) && <span>Camaronera <b>{farmLabel(selected.farm_id)}</b></span>}
-                    <span>Piscina <b>{selected.pond}</b></span>
+                    <Ruta niveles={[
+                      { valor: companyName }, { valor: farmLabel(selected.farm_id) }, { valor: selected.pond },
+                      { valor: corridaLabel(selected.start_date ?? selected.stocking_date) },
+                      { valor: etapaActual({ sown: true, harvested: selected.has_harvest }).label },
+                    ]} />
                     <span>Sembrada <b>{fmtDate(selected.stocking_date)}</b> · {Math.max(0, daysSince(selected.stocking_date, today))} días</span>
                   </div>
                   {kind === "feedings" && <FeedRefLine cycle={selected} today={today} />}

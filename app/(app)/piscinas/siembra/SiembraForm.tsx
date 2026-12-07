@@ -1,6 +1,7 @@
 "use client";
 // Siembra simplificada, con el estilo del descargo de bodega: cabecera, larva del ERP y totales como factura.
 // Teclado: Ctrl+Enter graba.
+import { corridaLabel } from "@/lib/estructura";
 import Link from "next/link";
 import { CycleSteps } from "@/components/CycleSteps";
 import { useRouter } from "next/navigation";
@@ -20,6 +21,8 @@ type Props = {
   warehouses: (Option & { farm_id: string | null })[];
   farms: Option[];
   ponds: PondOption[];
+  /** Empresa, primer nivel de la estructura. */
+  companyName?: string;
   closedPeriods: string[];
   initialStock: { items: StockItem[]; at: string } | { error: string } | null;
   initial: SowingForm;
@@ -181,8 +184,8 @@ export function SiembraForm(p: Props) {
             </select>
             {showErr("pond_id")}
           </label>
-          <label className="issue-notes">Centro de costo
-            <input readOnly tabIndex={-1} value={pond ? [farmName(pond.farm_id), pond.name, pond.start_date ? `Corrida del ${pond.start_date.split("-").reverse().join("/")}` : "Corrida nueva", "Siembra"].filter(Boolean).join(" › ") : "Elige la piscina"} />
+          <label className="issue-notes">Ubicación
+            <input readOnly tabIndex={-1} value={pond ? [p.companyName, farmName(pond.farm_id), pond.name, pond.start_date ? corridaLabel(pond.start_date) : "Corrida nueva", "Siembra"].filter(Boolean).join(" › ") : "Elige la piscina"} />
           </label>
         </fieldset>
 

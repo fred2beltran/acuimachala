@@ -8,6 +8,8 @@ export type ActionCycle = {
   id: string;
   pond: string;
   stocking_date: string;
+  /** Fecha de inicio de la corrida (migración 0033). */
+  start_date?: string | null;
   larvae_stocked?: number;
   hectares?: number;
   last_weight_g?: number | null;
@@ -28,7 +30,7 @@ export async function loadActionData(db: Db, companyId: string) {
   const today = dayIn();
   const [cyclesRes, farmsRes] = await Promise.all([
     // Corridas sembradas: la que está en preparación (sin siembra) no lleva registro diario.
-    db.from("cycles").select("id, stocking_date, larvae_stocked, pond_id, ponds(name, hectares)").eq("company_id", companyId).is("closed_at", null).not("stocking_date", "is", null),
+    db.from("cycles").select("*, ponds(name, hectares)").eq("company_id", companyId).is("closed_at", null).not("stocking_date", "is", null),
     db.from("farms").select("id, code, name").eq("company_id", companyId).order("code"),
   ]);
   const raw = (cyclesRes.data ?? []) as any[];
@@ -69,6 +71,7 @@ export async function loadActionData(db: Db, companyId: string) {
     id: c.id,
     pond: c.ponds?.name ?? "Piscina",
     stocking_date: c.stocking_date,
+    start_date: c.start_date ?? null,
     larvae_stocked: Number(c.larvae_stocked),
     hectares: Number(c.ponds?.hectares) || undefined,
     last_weight_g: lastSampling.has(c.id) ? Number(lastSampling.get(c.id)!.avg_weight_g) : null,

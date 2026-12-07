@@ -55,7 +55,8 @@ type Rows = Record<string, any>[];
 
 export async function loadCycleData(supabase: Db, cycleId: string, opts: { allWater?: boolean } = {}) {
   const [cycle, feedings, samplings, harvests, expenses, water, indirect] = await Promise.all([
-    supabase.from("cycles").select("*, ponds(name, hectares)").eq("id", cycleId).single(),
+    // Con la camaronera de la piscina, para la ruta Empresa › Camaronera › Piscina › Corrida › Etapa.
+    supabase.from("cycles").select("*, ponds(name, hectares, farm_id, farms(code, name))").eq("id", cycleId).single(),
     supabase.from("feedings").select("*").eq("cycle_id", cycleId).order("date", { ascending: false }),
     supabase.from("samplings").select("*").eq("cycle_id", cycleId).order("date", { ascending: false }),
     supabase.from("harvests").select("*").eq("cycle_id", cycleId).order("date", { ascending: false }),
