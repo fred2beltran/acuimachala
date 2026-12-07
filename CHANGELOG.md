@@ -7,6 +7,17 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.21.0 — sin publicar
+
+Ejemplos con datos reales en el «+» de cada indicador.
+
+- Si la piscina tiene los datos, el «+» muestra «Con tus datos» y hace la cuenta con sus números (por ejemplo, Biomasa: 412.000 camarones × 11,8 g = 4.861.600 g ÷ 453,6 = 10.718 lb), con el mismo resultado que el indicador.
+- Aplica a biomasa, peso, crecimiento, supervivencia, población, densidad, FCR, alimento, alimento 7 días, cosechado, rendimiento, agua y dinero, en la ficha de la piscina y en el panel de Inicio.
+- En los totales de la finca (Inicio): biomasa (suma de piscinas), FCR, supervivencia y alimento de 7 días.
+- Sin datos suficientes se sigue mostrando el ejemplo fijo.
+
+Sin migración.
+
 ## 0.20.0 — sin publicar
 
 Camaroneras al inicio del bloque Piscinas (solo administración): Camaroneras, Piscinas, Corridas, Sembrar, Cosechar, Historial.

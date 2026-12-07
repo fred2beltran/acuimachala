@@ -74,7 +74,7 @@ export function farmTotals(rows: { k: CycleKpis; hectares: number }[]) {
     }
   }
   return {
-    biomassLb, feedKg, cost, ha,
+    biomassLb, feedKg, cost, ha, gainKg, survivors, stockedCounted: stocked,
     fcr: gainKg > 0 ? feedKg / gainKg : null,
     costPerLb: producedLb > 0 ? cost / producedLb : null,
     survivalPct: stocked > 0 ? (survivors / stocked) * 100 : null,

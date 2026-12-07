@@ -1,5 +1,6 @@
 // Explicación de cada indicador para el botón «+»: qué es, cómo lo calcula la app (las mismas
 // fórmulas de lib/kpis.ts), un ejemplo con números y para qué sirve. En palabras simples.
+// El ejemplo es el fijo: con datos de la piscina o finca se usa el de lib/ejemplos.ts.
 
 export type Indicador = { title: string; que: string; calculo: string; ejemplo: string; tip?: string };
 
