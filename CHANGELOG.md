@@ -7,6 +7,22 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.22.0 — sin publicar
+
+Pre-criaderos y transferencias de juveniles a las piscinas.
+
+- Al agregar una piscina se elige el tipo: Piscina de engorde (001 a 499) o Pre-criadero (01 a 99, código 501 a 599, «CAM 12. PRE-CRIADERO 01»). Tienen las mismas corridas y etapas; en el pre-criadero son 30 Levante / pre-engorde, 40 Transferencia (salida) y 50 Cierre de lote. En las piscinas, la etapa 20 pasa a «Siembra / recepción».
+- Nueva opción «Transferir» en el bloque Piscinas (solo administración): uno o varios pre-criaderos pasan sus juveniles a una o varias piscinas de la misma camaronera (1 a 1, 1 a N y N a 1), en un solo documento TRB. El costo acumulado del pre-criadero se reparte por juveniles o por libras, al centavo (el último destino lleva la diferencia).
+- El costo sale por la etapa 40 del pre-criadero y entra a la etapa 20 de la piscina; no se tocan los costos históricos. El pre-criadero queda en 0 y su corrida cerrada: ya no recibe costos. Los indirectos que llegan después por los días anteriores a la transferencia pasan solos a las piscinas.
+- La piscina queda sembrada con los juveniles y el peso que llegan; los días de cultivo cuentan desde la siembra de la larva en el pre-criadero, y la ficha muestra desde cuándo está en la piscina y de qué pre-criadero vino (con enlace).
+- Diario de cada transferencia: Debe 1.2.03.01.002 Recepción de juveniles (centro de la etapa 20 de la piscina) / Haber 1.2.03.01.003 Liquidación y transferencia biológica (centro de la etapa 40 del pre-criadero). Son cuentas sugeridas: se cambian en Cuentas contables › Transferencias de juveniles.
+- Anular una transferencia: solo si ninguna piscina se cosechó ni cerró y el diario no se exportó.
+- Descargo: los insumos de la maniobra (hielo, oxígeno…) pueden ir a la etapa 20 de la piscina que recibió juveniles.
+- Prorrateo: nueva base «Días de corrida»; un pre-criadero transferido cuenta solo los días antes de la transferencia.
+- Indicadores: el costo de la corrida suma los juveniles recibidos y resta lo transferido, así la camaronera no cuenta dos veces.
+
+Migración: `0034_precriaderos_transferencias.sql`.
+
 ## 0.21.0 — sin publicar
 
 Ejemplos con datos reales en el «+» de cada indicador.

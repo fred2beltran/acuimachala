@@ -23,7 +23,7 @@ const FILTERS = [
 type Filter = (typeof FILTERS)[number]["id"];
 
 type Search = { error?: string; ok?: string; form?: string; ver?: string; cam?: string; nuevo?: string; piscina?: string; editar?: string };
-type Cy = { id: string; start_date: string; stocking_date: string | null; closed_at: string | null };
+type Cy = { id: string; start_date: string; stocking_date: string | null; closed_at: string | null; origin_stocking_date?: string | null };
 type Farm = { id: string; code: string; name: string };
 /** Nombre de la camaronera para mostrar: su nombre; el código solo si no tiene nombre. */
 const farmName = (f: Farm | undefined) => (f ? f.name?.trim() || `Camaronera ${f.code}` : "Sin camaronera");
@@ -32,7 +32,7 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
   const { error, ok, form, ver, cam, nuevo, piscina, editar } = await searchParams;
   const { supabase, membership } = await requireCompany();
   const isAdmin = membership.role === "admin";
-  const { data } = await supabase.from("ponds").select("id, name, number, hectares, status, cycles(id, start_date, stocking_date, closed_at)").order("name");
+  const { data } = await supabase.from("ponds").select("id, name, number, kind, hectares, status, cycles(*)").order("name");
   // Camaronera de cada piscina (migración 0009). Sin la migración, las consultas fallan y no se muestra.
   const [farmsRes, pondFarmRes] = await Promise.all([
     supabase.from("farms").select("id, code, name").eq("company_id", membership.company_id).order("code"),
@@ -52,9 +52,10 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
       const open = started?.stocking_date ? started : null;
       const prep = started && !started.stocking_date ? started : null;
       const closed = cycles.filter((c) => c.closed_at != null);
-      const days = open?.stocking_date ? Math.max(0, daysBetween(open.stocking_date, day)) : null;
+      // Juveniles de pre-cría: los días cuentan desde la siembra en el pre-criadero (migración 0034).
+      const days = open?.stocking_date ? Math.max(0, daysBetween(open.origin_stocking_date ?? open.stocking_date, day)) : null;
       const farm = pondFarm.get(p.id);
-      return { id: p.id, name: p.name, number: (p as { number?: number | null }).number ?? null, hectares: Number(p.hectares), status: pondState(p.status, open != null, prep != null), open, prep, last: closed[0] ?? null, closedCount: closed.length, days, farm };
+      return { id: p.id, name: p.name, number: (p as { number?: number | null }).number ?? null, pre: (p as { kind?: string }).kind === "precriadero", cycleCount: cycles.length, hectares: Number(p.hectares), status: pondState(p.status, open != null, prep != null), open, prep, last: closed[0] ?? null, closedCount: closed.length, days, farm };
     })
     // Por camaronera y, dentro, en orden natural: P2 antes de P10.
     .sort((a, b) => (a.farm?.code ?? "").localeCompare(b.farm?.code ?? "", "es", { numeric: true }) || a.name.localeCompare(b.name, "es", { numeric: true }));
@@ -186,7 +187,7 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
                         {target
                           ? <Link href={`/ciclos/${target.id}`} className="row-link">{r.name}</Link>
                           : <span className="row-name">{r.name}</span>}
-                        <span className="cell-sub">{fmt(r.hectares, 2)} ha</span>
+                        <span className="cell-sub">{r.pre ? "Pre-criadero · " : ""}{fmt(r.hectares, 2)} ha</span>
                       </th>
                       <td>
                         {r.open
@@ -200,6 +201,9 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
                       <td className="hide-sm">{STATUS[r.status] ?? r.status}</td>
                       <td className="num hide-sm">{r.closedCount}</td>
                       <td className="row-actions">
+                        {isAdmin && r.pre && r.open && (
+                          <Link href={`/transferencias?origen=${r.open.id}`} className="btn btn-ghost btn-sm" aria-label={`Transferir ${r.name}`}>Transferir</Link>
+                        )}
                         {r.open ? (
                           <Link href={`/registrar?accion=agua&ciclo=${r.open.id}`} prefetch={false} className="btn btn-ghost btn-sm" aria-label={`Registrar en ${r.name}`}>
                             <IconField size={16} /><span className="hide-sm">Registrar</span>
@@ -237,9 +241,15 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
                 </select>
               </label>
             )}
+            <label>Tipo
+              <select name="kind" defaultValue="piscina">
+                <option value="piscina">Piscina de engorde</option>
+                <option value="precriadero">Pre-criadero</option>
+              </select>
+            </label>
             <label>Nombre<input name="name" required placeholder="P01" autoComplete="off" /></label>
-            <label>Número de piscina<input name="number" type="number" inputMode="numeric" min="1" max="999" step="1" placeholder="Sale del nombre" /></label>
-            <p className="muted small-note">Va con 3 dígitos en el centro de costo: la piscina 2 de la camaronera 80 es 1.80.002. Si lo dejas vacío, se toma del nombre (P02 → 2).</p>
+            <label>Número<input name="number" type="number" inputMode="numeric" min="1" max="599" step="1" placeholder="Sale del nombre" /></label>
+            <p className="muted small-note">Piscinas del 1 al 499 (la 2 de la camaronera 80 es 1.80.002). Pre-criaderos del 1 al 99: el 01 es 1.80.501. Si lo dejas vacío, se toma del nombre.</p>
             <label>Hectáreas<input name="hectares" type="number" inputMode="decimal" step="0.01" min="0.01" required /></label>
             <label>Estado del estanque
               <select name="status" defaultValue="preparacion">
@@ -266,7 +276,15 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
               </label>
             )}
             <label>Nombre<input name="name" required defaultValue={editing.name} autoComplete="off" /></label>
-            <label>Número de piscina<input name="number" type="number" inputMode="numeric" min="1" max="999" step="1" defaultValue={editing.number ?? ""} /></label>
+            {editing.cycleCount === 0 ? (
+              <label>Tipo
+                <select name="kind" defaultValue={editing.pre ? "precriadero" : "piscina"}>
+                  <option value="piscina">Piscina de engorde</option>
+                  <option value="precriadero">Pre-criadero</option>
+                </select>
+              </label>
+            ) : <p className="muted small-note">Tipo: {editing.pre ? "Pre-criadero" : "Piscina de engorde"} (ya tiene corridas, no se cambia).</p>}
+            <label>Número<input name="number" type="number" inputMode="numeric" min="1" max="599" step="1" defaultValue={editing.number ?? ""} /></label>
             <label>Hectáreas<input name="hectares" type="number" inputMode="decimal" step="0.01" min="0.01" required defaultValue={String(editing.hectares)} /></label>
             {editing.open ? (
               <p className="muted small-note">Estado del estanque: Activa (tiene un ciclo abierto). Cambia al cerrar el ciclo.</p>

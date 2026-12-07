@@ -5,6 +5,8 @@ export const GRAMS_PER_LB = 453.592;
 
 export type Cycle = {
   stocking_date: string; // YYYY-MM-DD
+  /** Juveniles de pre-cría: siembra de la larva en el pre-criadero (migración 0034). */
+  origin_stocking_date?: string | null;
   larvae_stocked: number;
   stocking_weight_g: number;
   larvae_cost: number;
@@ -32,6 +34,8 @@ export type CycleData = {
   expenses: Expense[];
   /** Costos de todos los ciclos activos que el prorrateo le asignó a este ciclo (migración 0013). */
   indirectCost?: number;
+  /** Juveniles de pre-cría: + costo recibido por transferencia, − costo enviado (migración 0034). */
+  transferCost?: number;
 };
 
 export type CycleKpis = {
@@ -86,7 +90,8 @@ export function daysBetween(from: string, to: string): number {
 export function computeCycleKpis(d: CycleData, today: string): CycleKpis {
   const { cycle } = d;
   const end = cycle.closed_at ?? today;
-  const daysOfCulture = daysBetween(cycle.stocking_date, end);
+  // Juveniles de pre-cría: los días cuentan desde la siembra de la larva en el pre-criadero (migración 0034).
+  const daysOfCulture = daysBetween(cycle.origin_stocking_date ?? cycle.stocking_date, end);
   const stocked = Number(cycle.larvae_stocked) || 0;
 
   const all = byDate(d.samplings);
@@ -158,7 +163,7 @@ export function computeCycleKpis(d: CycleData, today: string): CycleKpis {
       ? ((last.avg_weight_g - prev.avg_weight_g) / daysBetween(prev.date, last.date)) * 7
       : null;
 
-  const totalCost = Number(cycle.larvae_cost) + sum(d.feedings, (f) => f.cost) + sum(d.expenses, (e) => e.amount) + (d.indirectCost ?? 0);
+  const totalCost = Number(cycle.larvae_cost) + sum(d.feedings, (f) => f.cost) + sum(d.expenses, (e) => e.amount) + (d.indirectCost ?? 0) + (d.transferCost ?? 0);
   const costPerLb = producedLb > 0 ? totalCost / producedLb : null;
   const costPerHaDay = d.hectares > 0 && daysOfCulture > 0 ? totalCost / d.hectares / daysOfCulture : null;
 

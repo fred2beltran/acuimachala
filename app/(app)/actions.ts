@@ -24,6 +24,8 @@ function friendly(error: { code?: string; message: string }): string {
   if (error.message.includes("cycles_close_after_start")) return "El cierre no puede ser antes del inicio de la corrida.";
   if (error.message.includes("ponds_farm_number")) return "Esa camaronera ya tiene una piscina con ese número.";
   if (error.message.includes("ponds_number_range")) return "El número de la piscina va de 1 a 999.";
+  if (error.code === "23514" && /pre-criadero|piscinas van/.test(error.message)) return error.message;
+  if (error.message.includes("kind") && (error.code === "42703" || error.code === "PGRST204")) return "Falta ejecutar la migración 0034_precriaderos_transferencias.sql en Supabase.";
   switch (error.code) {
     case "42501": return "Tu usuario no tiene permiso para hacer esto. Pide ayuda al administrador.";
     case "23505": return "Ese registro ya existe.";
@@ -42,6 +44,8 @@ export async function createPond(f: FormData) {
     hectares: n(f, "hectares"),
     // Número de la piscina en el centro de costo (1.80.002); sin escribirlo sale del nombre (migración 0033).
     ...(n(f, "number") != null ? { number: n(f, "number") } : {}),
+    // Piscina de engorde (001-499) o pre-criadero (501-599), migración 0034.
+    ...(str(f, "kind") === "precriadero" ? { kind: "precriadero" } : {}),
     // Una piscina nueva no tiene ciclo: queda Activa recién al sembrarla.
     status: str(f, "status") === "seca" ? "seca" : "preparacion",
     // Camaronera (migración 0009); sin elegir, la base pone la única que haya.
@@ -67,6 +71,7 @@ export async function updatePond(f: FormData) {
     status,
     ...(str(f, "farm_id") ? { farm_id: str(f, "farm_id") } : {}),
     ...(n(f, "number") != null ? { number: n(f, "number") } : {}),
+    ...(str(f, "kind") ? { kind: str(f, "kind") === "precriadero" ? "precriadero" : "piscina" } : {}),
   }).eq("id", id).eq("company_id", membership.company_id);
   if (error) fail(back, error.code === "23505" && !error.message.includes("number") ? "Ya existe una piscina con ese nombre en esa camaronera" : friendly(error), extra);
   revalidatePath("/piscinas");
