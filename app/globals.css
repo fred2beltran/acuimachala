@@ -1030,30 +1030,17 @@ button.ind-close:hover:not(:disabled) { background: var(--surface-2); color: var
 .ind-sec b { font-size: var(--text-xs); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 .ind-ej { padding: var(--space-2) var(--space-3); border-radius: var(--radius); background: var(--accent-soft); color: var(--text); font-variant-numeric: tabular-nums; }
 
-/* Semáforo de piscinas en Inicio: conteo por color, motivo, qué hacer y datos clave. */
-.semaforo.has-critical { border-color: var(--error-line); }
-.semaforo h2 { display: flex; align-items: center; }
-.sema-counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); padding: var(--space-3) var(--space-4); }
-.sema-count { display: flex; align-items: center; gap: var(--space-2); min-height: 52px; padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); color: var(--text); text-decoration: none; }
-.sema-count b { font-family: var(--font-display); font-size: var(--text-xl); font-variant-numeric: tabular-nums; }
-.sema-count span:last-child { font-size: var(--text-sm); color: var(--text-2); }
-.sema-count:hover { background: var(--surface-2); }
-.sema-count[aria-current="true"] { border-color: var(--accent); background: var(--accent-soft); }
-.sema-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
-.sema-list li { display: grid; grid-template-columns: 7.5rem 1fr auto; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); }
-.sema-list li + li { border-top: 1px solid var(--line); }
-.sema-main { display: grid; gap: 2px; min-width: 0; }
-.sema-main .row-link { font-weight: 700; }
-.sema-why { color: var(--text); font-size: var(--text-sm); }
-.sema-todo, .sema-kpis { color: var(--text-2); font-size: var(--text-sm); }
-.sema-kpis { color: var(--muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
-@media (max-width: 767px) {
-  .sema-counts { padding: var(--space-3); }
-  .sema-count { flex-direction: column; align-items: flex-start; gap: 0; }
-  .sema-list li { grid-template-columns: 1fr; gap: var(--space-2); padding: var(--space-3); }
-  .sema-list .status { justify-self: start; }
-  .sema-list .btn { justify-self: start; }
-}
+/* Control de piscinas en Inicio: «+» junto al estado (rojo o amarillo) con el motivo, qué hacer
+   y el botón para registrar. No lo oculta el modo explicativo. */
+.estado-cell { display: inline-flex; align-items: center; gap: var(--space-1); }
+button.todo-btn { display: inline-grid; place-items: center; width: 22px; height: 22px; min-height: 0; padding: 0; border: 1px solid var(--line-strong); border-radius: 999px; background: transparent; color: var(--accent); font: 700 var(--text-sm)/1 var(--font-sans); position: relative; }
+button.todo-btn::after { content: ""; position: absolute; inset: -11px; }
+button.todo-btn:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); }
+.todo-pop { width: min(420px, calc(100vw - 32px)); max-height: calc(100vh - 64px); overflow: auto; margin: auto; padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--card); color: var(--text); box-shadow: var(--shadow-overlay); font: 400 var(--text-sm)/1.5 var(--font-sans); text-align: left; white-space: normal; }
+.todo-pop:popover-open { display: grid; gap: var(--space-3); }
+.todo-pop::backdrop { background: rgba(15, 23, 42, .35); }
+.todo-pop .ind-sec b { text-transform: none; letter-spacing: normal; font-size: var(--text-sm); color: var(--text); }
+.todo-pop .btn { justify-self: start; }
 
 /* Modo explicativo apagado (Ajustes): se ocultan las ayudas. */
 .explica-off .ind-btn, .explica-off .ind-pop, .explica-off .cycle-steps, .explica-off .explica { display: none !important; }

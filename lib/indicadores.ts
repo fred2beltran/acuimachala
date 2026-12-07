@@ -102,7 +102,7 @@ export const INDICADORES = {
     que: "Un resumen de si la piscina está bien atendida.",
     calculo: "Rojo «Atender ya»: agua fuera de rango o caída fuerte de supervivencia. Amarillo «Revisar»: más de 36 h sin lectura de agua, más de 10 días sin muestreo o caída del alimento. Verde «Al día»: todo registrado y en rango.",
     ejemplo: "Sembrada hace 3 días y sin lectura de agua → amarillo «Revisar».",
-    tip: "Toca la piscina para ver el motivo exacto.",
+    tip: "En Control de piscinas, toca el «+» junto al estado para ver el motivo y qué hacer.",
   },
   costoTotal: {
     title: "Costo total",

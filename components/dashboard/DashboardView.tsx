@@ -13,11 +13,11 @@ import { fmt } from "@/lib/data";
 import { farmTotals, feedByDay, pctChange } from "@/lib/dashboard";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 import type { CycleKpis, WaterRanges } from "@/lib/kpis";
-import { LIGHT_LABEL, SAMPLING_MAX_DAYS, todoFor, WATER_MAX_HOURS, type Light, type PondStatus, type Todo } from "@/lib/pond-status";
+import { LIGHT_LABEL, todoFor, type Light, type PondStatus, type Todo } from "@/lib/pond-status";
 import type { Point } from "@/lib/series";
 
-// Vista del Inicio (gerencia): bento de indicadores, alertas, control de piscinas y
-// panel lateral de detalle. Solo presenta: los datos llegan calculados desde la página.
+// Vista del Inicio (gerencia): bento de indicadores, control de piscinas (con el semáforo de
+// cada una y su «Qué hacer» detrás de un «+») y panel lateral de detalle. Solo presenta: los datos llegan calculados desde la página.
 
 export type PondRow = {
   id: string;
@@ -63,7 +63,6 @@ const FILTERS: { id: "todas" | Light; label: string }[] = [
   { id: "verde", label: LIGHT_LABEL.verde },
 ];
 
-const LIGHTS: Light[] = ["rojo", "amarillo", "verde"];
 const TODO_LABEL: Record<Todo["accion"], string> = { alimento: "alimento", agua: "agua", muestreos: "muestreo" };
 
 const TODAY_ITEMS: { accion: Accion; label: string; when: string; icon: React.ReactNode; key: "alimento" | "agua" | "muestreos" }[] = [
@@ -87,7 +86,6 @@ export function DashboardView({ company, day, rows: allRows, farms, ranges, isAd
   const feedPrev7 = farmFeed.slice(0, 7).reduce((a, d) => a + d.y, 0);
   const feedDelta = pctChange(feed7, feedPrev7);
   const count = (l: Light) => rows.filter((r) => r.status.light === l).length;
-  const attention = rows.filter((r) => r.status.light !== "verde");
   const filter = FILTERS.some((f) => f.id === estado) ? (estado as "todas" | Light) : "todas";
   const visible = filter === "todas" ? rows : rows.filter((r) => r.status.light === filter);
   const selected = ver ? allRows.find((r) => r.id === ver) : undefined;
@@ -137,44 +135,6 @@ export function DashboardView({ company, day, rows: allRows, farms, ranges, isAd
         </section>
       ) : (
         <>
-          <section className={`panel semaforo${count("rojo") ? " has-critical" : ""}`} aria-labelledby="semaforo">
-            <header className="panel-head">
-              <h2 id="semaforo">Semáforo de piscinas<IndicatorInfo k="estado" scope="s" /></h2>
-              <span className="panel-meta">Lo primero que hay que atender hoy</span>
-            </header>
-            <div className="sema-counts">
-              {LIGHTS.map((l) => (
-                <Link key={l} href={qs({ estado: filter === l ? undefined : l })} scroll={false} className={`sema-count ${l}`} aria-current={filter === l ? "true" : undefined}>
-                  <span className={`dot ${l}`} aria-hidden="true" />
-                  <b>{count(l)}</b>
-                  <span>{LIGHT_LABEL[l]}</span>
-                </Link>
-              ))}
-            </div>
-            {attention.length === 0 ? (
-              <p className="panel-body muted">Todas las piscinas están al día: agua en rango, alimento y muestreos registrados.</p>
-            ) : (
-              <ul className="sema-list">
-                {attention.map((r) => {
-                  const todo = todoFor(r.status.reasons[0] ?? "");
-                  const farm = farms.length > 1 ? farms.find((f) => f.id === r.farmId)?.label : undefined;
-                  return (
-                    <li key={r.id}>
-                      <span className={`status ${r.status.light}`}>{r.status.label}</span>
-                      <div className="sema-main">
-                        <Link href={qs({ estado: estadoParam, ver: r.id })} scroll={false} className="row-link">{r.pond}{farm && <span className="muted"> · {farm}</span>}</Link>
-                        <span className="sema-why">{r.status.reasons.join(" · ")}</span>
-                        <span className="sema-todo"><b>Qué hacer:</b> {todo.text}</span>
-                        <span className="sema-kpis">Día {r.k.daysOfCulture} · peso {fmt(r.k.avgWeightG, 1)} g · supervivencia {r.k.survivalPct == null ? "sin conteo" : `${fmt(r.k.survivalPct, 0)} %`} · FCR {fmt(r.k.fcr, 2)}</span>
-                      </div>
-                      <Link href={accionHref(todo.accion, r.id)} prefetch={false} className="btn btn-ghost btn-sm">Registrar {TODO_LABEL[todo.accion]}</Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
-
           <section className="bento" aria-label="Resumen de la finca">
             <article className="tile tile-wide">
               <p className="tile-label">Biomasa en pie<IndicatorInfo k="biomasa" scope="t" /></p>
@@ -256,7 +216,7 @@ export function DashboardView({ company, day, rows: allRows, farms, ranges, isAd
 
           <section className="panel" aria-labelledby="control">
             <header className="panel-head">
-              <h2 id="control">Control de piscinas</h2>
+              <h2 id="control">Control de piscinas<IndicatorInfo k="estado" scope="s" /></h2>
               <nav className="chips" aria-label="Filtrar por estado">
                 {FILTERS.map((f) => (
                   <Link key={f.id} href={qs({ estado: f.id === "todas" ? undefined : f.id })} aria-current={filter === f.id ? "true" : undefined} scroll={false} replace>
@@ -286,7 +246,7 @@ export function DashboardView({ company, day, rows: allRows, farms, ranges, isAd
                         <Link href={qs({ estado: estadoParam, ver: r.id })} scroll={false} className="row-link">{r.pond}</Link>
                         <span className="cell-sub">{fmt(r.hectares, 1)} ha</span>
                       </th>
-                      <td><span className={`status ${r.status.light}`}>{r.status.label}</span></td>
+                      <td><span className="estado-cell"><span className={`status ${r.status.light}`}>{r.status.label}</span>{r.status.light !== "verde" && <StatusTodo row={r} />}</span></td>
                       <td className="num">{r.k.daysOfCulture}</td>
                       <td className="num">
                         <span className="with-spark"><Sparkline values={r.weight.map((p) => p.y)} width={56} height={20} className="hide-sm" />{fmt(r.k.avgWeightG, 1)} g</span>
@@ -301,7 +261,6 @@ export function DashboardView({ company, day, rows: allRows, farms, ranges, isAd
                 </tbody>
               </table>
             </div>
-            <p className="panel-foot">Toca una piscina para ver el detalle. Revisar: sin lectura de agua en {WATER_MAX_HOURS} h, sin muestreo en {SAMPLING_MAX_DAYS} días o caída del alimento. Atender ya: agua fuera de rango o caída fuerte de supervivencia.</p>
           </section>
         </>
       )}
@@ -361,3 +320,28 @@ export function DashboardView({ company, day, rows: allRows, farms, ranges, isAd
   );
 }
 
+
+/**
+ * «+» junto al estado de una piscina en rojo o amarillo: abre el motivo, qué hacer y el botón
+ * para registrar. Siempre visible (no lo oculta el modo explicativo): es lo que hay que atender.
+ */
+function StatusTodo({ row }: { row: PondRow }) {
+  const id = `todo-${row.id}`;
+  const todos = row.status.reasons.map((reason) => ({ reason, todo: todoFor(reason) }));
+  const main = todos[0]?.todo ?? todoFor("");
+  return (
+    <>
+      <button type="button" className="todo-btn" popoverTarget={id} aria-label={`Motivo y qué hacer: ${row.pond}`} title="Motivo y qué hacer">+</button>
+      <span id={id} popover="auto" className="todo-pop" role="dialog" aria-label={`Piscina ${row.pond}`}>
+        <span className="ind-pop-head">
+          <b>Piscina {row.pond} · <span className={`status ${row.status.light}`}>{row.status.label}</span></b>
+          <button type="button" className="ind-close" popoverTarget={id} popoverTargetAction="hide" aria-label="Cerrar">×</button>
+        </span>
+        {todos.map(({ reason, todo }) => (
+          <span key={reason} className="ind-sec"><b>{reason}</b>{todo.text}</span>
+        ))}
+        <Link href={accionHref(main.accion, row.id)} prefetch={false} className="btn btn-sm">Registrar {TODO_LABEL[main.accion]}</Link>
+      </span>
+    </>
+  );
+}
