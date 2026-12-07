@@ -44,7 +44,7 @@ function columns(kind: RecordKind, ranges: WaterRanges): Col[] {
     case "samplings":
       return [
         { h: "Fecha", v: (r) => fmtDate(r.date) },
-        { h: "Peso (g)", num: true, v: (r) => fmt(r.avg_weight_g, 2) },
+        { h: "Peso (g)", num: true, v: (r) => (r.avg_weight_g != null ? fmt(r.avg_weight_g, 2) : "") },
         { h: "Muestra", num: true, v: (r) => (r.sample_count != null ? fmt(r.sample_count) : "") },
         { h: "Población", num: true, v: (r) => (r.estimated_population != null ? fmt(r.estimated_population) : "") },
         { h: "Muda (%)", num: true, v: (r) => (r.molting_pct != null ? fmt(r.molting_pct) : "") },

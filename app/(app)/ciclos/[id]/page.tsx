@@ -50,12 +50,14 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
   const ranges = rangesOf(membership.companies);
   const alerts = raw.water[0] ? waterAlerts(raw.water[0], ranges) : [];
   // Lo que ayuda a validar un registro nuevo (fechas, población, crecimiento).
+  // Último grameo (un muestreo solo de población no trae peso).
+  const lastWeighed = raw.samplings.find((s: { avg_weight_g: unknown }) => s.avg_weight_g != null);
   const recordCtx: RecordContext = {
     stockingDate: raw.cycle.stocking_date,
     larvaeStocked: Number(raw.cycle.larvae_stocked),
     hectares: data.hectares,
-    lastWeightG: raw.samplings[0] ? Number(raw.samplings[0].avg_weight_g) : null,
-    lastSamplingDate: raw.samplings[0]?.date ?? null,
+    lastWeightG: lastWeighed ? Number(lastWeighed.avg_weight_g) : null,
+    lastSamplingDate: lastWeighed?.date ?? null,
     ranges,
   };
   const survivalText = k.survivalPct == null ? "sin conteo" : `${fmt(k.survivalPct, 1)} %`;
@@ -99,7 +101,7 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
     ? pondStatus({
         alerts,
         lastWaterAt: lastWater?.taken_at ?? null,
-        lastSamplingDate: raw.samplings[0]?.date ?? null,
+        lastSamplingDate: lastWeighed?.date ?? null,
         stockingDate: raw.cycle.stocking_date,
         now: new Date(),
         signals: [...survivalSignals(data.samplings, Number(raw.cycle.larvae_stocked)), ...feedSignals(data.feedings, raw.cycle.stocking_date, day)],

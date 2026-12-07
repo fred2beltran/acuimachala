@@ -11,8 +11,9 @@ export function dailyFeed(feedings: { date: string; kg: number }[]): Point[] {
 }
 
 /** Peso promedio (g) en cada muestreo. */
-export function weightSeries(samplings: { date: string; avg_weight_g: number }[]): Point[] {
-  return [...samplings]
+export function weightSeries(samplings: { date: string; avg_weight_g: number | null }[]): Point[] {
+  return samplings
+    .filter((s) => s.avg_weight_g != null && Number(s.avg_weight_g) > 0)
     .sort((a, b) => a.date.localeCompare(b.date))
     .map((s) => ({ x: s.date, y: Number(s.avg_weight_g) }));
 }

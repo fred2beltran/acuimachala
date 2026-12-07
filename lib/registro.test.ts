@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildRecord, categoryLabel, docLabel, isMissingColumn, samplingDerived, withoutDetail, type RecordContext } from "./registro";
+import { buildRecord, categoryLabel, docLabel, isMissingColumn, samplingChoice, samplingDerived, withoutDetail, type RecordContext } from "./registro";
 
 const ctx: RecordContext = { today: "2026-12-03", stockingDate: "2026-10-01", larvaeStocked: 1_000_000, hectares: 10, lastWeightG: 10, lastSamplingDate: "2026-11-26" };
 
@@ -116,5 +116,51 @@ describe("formularios completos", () => {
   it("número de documento", () => {
     expect(docLabel("feedings", 123)).toBe("ALI-000123");
     expect(docLabel("expenses", null)).toBe("");
+  });
+});
+
+describe("muestreo: qué se registra y forma de entrada", () => {
+  const d = "2026-12-03";
+  it("grameo con peso total y cantidad calcula el promedio e ignora la atarraya", () => {
+    const r = buildRecord("samplings", { date: d, registra: "grameo", forma_peso: "total", sample_weight_g: "1150", sample_count: "100", cast_count: "12" }, ctx);
+    expect(r.error).toBeUndefined();
+    expect(r.row?.avg_weight_g).toBe(11.5);
+    expect(r.row?.cast_count).toBeUndefined();
+    expect(r.row).not.toHaveProperty("registra");
+    expect(r.row).not.toHaveProperty("forma_peso");
+    expect(buildRecord("samplings", { date: d, registra: "grameo", forma_peso: "total", sample_count: "100" }, ctx).error).toMatch(/peso total/);
+    expect(buildRecord("samplings", { date: d, registra: "grameo", forma_peso: "total", sample_weight_g: "1150" }, ctx).error).toMatch(/cantidad/);
+  });
+  it("grameo con peso promedio no usa la muestra", () => {
+    const r = buildRecord("samplings", { date: d, registra: "grameo", forma_peso: "promedio", avg_weight_g: "11,2", sample_count: "100", sample_weight_g: "900" }, ctx);
+    expect(r.row?.avg_weight_g).toBe(11.2);
+    expect(r.warnings).toEqual([]);
+    expect(buildRecord("samplings", { date: d, registra: "grameo", forma_peso: "promedio" }, ctx).error).toMatch(/peso promedio/);
+  });
+  it("solo población: sin peso, con atarraya obligatoria", () => {
+    const r = buildRecord("samplings", { date: d, registra: "poblacion", avg_weight_g: "11", cast_count: "12", cast_area_m2: "7", cast_animals: "600" }, ctx);
+    expect(r.error).toBeUndefined();
+    expect(r.row?.avg_weight_g).toBeNull();
+    expect(r.row?.estimated_population).toBe(714286);
+    expect(r.warnings).toEqual([]);
+    expect(buildRecord("samplings", { date: d, registra: "poblacion" }, ctx).error).toMatch(/lances/);
+    expect(buildRecord("samplings", { date: d, registra: "poblacion", estimated_population: "700000" }, ctx).row?.estimated_population).toBe(700000);
+  });
+  it("ambos pide peso y población", () => {
+    expect(buildRecord("samplings", { date: d, registra: "ambos", forma_peso: "promedio", avg_weight_g: "11" }, ctx).error).toMatch(/lances/);
+    const r = buildRecord("samplings", { date: d, registra: "ambos", forma_peso: "promedio", avg_weight_g: "11", cast_count: "12", cast_area_m2: "7", cast_animals: "600" }, ctx);
+    expect(r.row?.avg_weight_g).toBe(11);
+    expect(r.row?.estimated_population).toBe(714286);
+  });
+  it("al corregir, lo oculto queda vacío", () => {
+    const r = buildRecord("samplings", { date: d, registra: "grameo", forma_peso: "promedio", avg_weight_g: "11", cast_count: "12" }, ctx, { update: true });
+    expect(r.row?.cast_count).toBeNull();
+    expect(r.row?.sample_count).toBeNull();
+  });
+  it("elige los selectores de un muestreo guardado", () => {
+    expect(samplingChoice({ avg_weight_g: 11, sample_count: 100 })).toEqual({ registra: "grameo", forma_peso: "total" });
+    expect(samplingChoice({ avg_weight_g: 11 })).toEqual({ registra: "grameo", forma_peso: "promedio" });
+    expect(samplingChoice({ avg_weight_g: null, estimated_population: 5 })).toEqual({ registra: "poblacion", forma_peso: "total" });
+    expect(samplingChoice({ avg_weight_g: 11, estimated_population: 5 }).registra).toBe("ambos");
   });
 });

@@ -64,7 +64,44 @@ export type FieldSpec = {
   group?: string;
   /** Análisis de laboratorio del agua: se ocultan si Ajustes › Registro de agua lo indica (migración 0031). */
   lab?: boolean;
+  /** Selector de la pantalla que no se guarda (qué se registra, forma de entrada). */
+  virtual?: boolean;
+  /** Solo se muestra y se guarda si se cumple (según lo elegido en los selectores). */
+  when?: (f: Record<string, string>) => boolean;
 };
+
+// ---------- Muestreo: qué se registra y cómo se escribe el peso ----------
+
+export const SAMPLING_WHAT: [string, string][] = [["grameo", "Grameo (peso)"], ["poblacion", "Población con atarraya"], ["ambos", "Grameo y población"]];
+export const WEIGHT_INPUT: [string, string][] = [["total", "Peso total y cantidad de animales"], ["promedio", "Peso promedio"]];
+export type SamplingMode = { weight: boolean; pop: boolean; form: "total" | "promedio" | null; legacy: boolean };
+
+/**
+ * Lo elegido en el muestreo. Sin selector (registros o pantallas anteriores), se admite todo
+ * como antes: peso obligatorio, atarraya opcional, peso por muestra o promedio.
+ */
+export function samplingMode(f: Record<string, string | undefined>): SamplingMode {
+  const r = f.registra;
+  const legacy = r !== "grameo" && r !== "poblacion" && r !== "ambos";
+  const form = f.forma_peso === "total" || f.forma_peso === "promedio" ? f.forma_peso : null;
+  return { weight: legacy || r !== "poblacion", pop: legacy || r !== "grameo", form, legacy };
+}
+
+/** Selectores que corresponden a un muestreo ya guardado (para corregirlo). */
+export function samplingChoice(row: Record<string, unknown> | undefined | null): { registra: string; forma_peso: string } {
+  if (!row) return { registra: "grameo", forma_peso: "total" };
+  const weight = row.avg_weight_g != null;
+  const pop = row.estimated_population != null || row.cast_count != null;
+  return {
+    registra: weight && pop ? "ambos" : pop ? "poblacion" : "grameo",
+    forma_peso: row.sample_count != null || row.sample_weight_g != null ? "total" : weight ? "promedio" : "total",
+  };
+}
+
+const onWeight = (f: Record<string, string>) => samplingMode(f).weight;
+const onTotal = (f: Record<string, string>) => { const m = samplingMode(f); return m.weight && m.form !== "promedio"; };
+const onAverage = (f: Record<string, string>) => { const m = samplingMode(f); return m.weight && m.form !== "total"; };
+const onPop = (f: Record<string, string>) => samplingMode(f).pop;
 
 /** Datos del ciclo que ayudan a validar: lo que se sabe antes de escribir el registro. */
 export type RecordContext = {
@@ -160,42 +197,50 @@ export const FIELDS: Record<RecordKind, FieldSpec[]> = {
   samplings: [
     { name: "date", label: "Fecha", type: "date", required: true },
     {
+      name: "registra", label: "¿Qué vas a registrar?", type: "select", virtual: true, options: SAMPLING_WHAT,
+      hint: "El grameo se hace cada semana; la población con atarraya, cada 2 a 4 semanas. Si haces los dos el mismo día, elige ambos.",
+    },
+    {
       group: "Grameo (peso)",
-      name: "sample_count", label: "Animales pesados", type: "number", step: "1", integer: true, min: 1, max: 5000, typical: [30, 500],
-      placeholder: "Ej. 100", hint: "Cuántos camarones de la atarraya se pesaron. Lo recomendable es 100 o más.",
+      name: "forma_peso", label: "Forma de entrada", type: "select", virtual: true, options: WEIGHT_INPUT, when: onWeight,
+      hint: "Con el peso total y la cantidad, la app calcula el peso promedio.",
     },
     {
-      name: "sample_weight_g", label: "Peso de esos animales", unit: "g", type: "number", step: "0.1", min: 0.1, max: 50_000,
-      placeholder: "Ej. 1250", hint: "Peso total de la muestra en gramos. La app calcula el peso promedio.",
+      name: "sample_weight_g", label: "Peso total", unit: "gramos", type: "number", step: "0.1", min: 0.1, max: 50_000, when: onTotal,
+      placeholder: "Ej. 1250", hint: "Lo que pesaron juntos los animales de la muestra.",
     },
     {
-      name: "avg_weight_g", label: "Peso promedio", unit: "g por animal", type: "number", step: "0.01", min: 0.001, max: 60,
-      placeholder: "Ej. 12,5", hint: "Llénalo solo si no escribiste la muestra arriba.",
+      name: "sample_count", label: "Cantidad de animales", type: "number", step: "1", integer: true, min: 1, max: 5000, typical: [30, 500], when: onTotal,
+      placeholder: "Ej. 100", hint: "Cuántos camarones se pesaron. Lo recomendable es 100 o más.",
     },
     {
-      group: "Población con atarraya (opcional, cada 2 a 4 semanas)",
-      name: "cast_count", label: "Lances", type: "number", step: "1", integer: true, min: 1, max: 200, typical: [6, 40],
+      name: "avg_weight_g", label: "Peso promedio", unit: "g por animal", type: "number", step: "0.01", min: 0.001, max: 60, when: onAverage,
+      placeholder: "Ej. 12,5", hint: "Peso de un camarón, en gramos.",
+    },
+    {
+      group: "Población con atarraya",
+      name: "cast_count", label: "Lances", type: "number", step: "1", integer: true, min: 1, max: 200, typical: [6, 40], when: onPop,
       placeholder: "Ej. 12", hint: "Número de lances repartidos por toda la piscina (orillas y centro).",
     },
     {
-      name: "cast_area_m2", label: "Área de la atarraya", unit: "m²", type: "number", step: "0.1", min: 0.5, max: 40, typical: [2, 15],
+      name: "cast_area_m2", label: "Área de la atarraya", unit: "m²", type: "number", step: "0.1", min: 0.5, max: 40, typical: [2, 15], when: onPop,
       placeholder: "Ej. 7", hint: "Área que cubre abierta: π × radio². Una de 3 m de diámetro ≈ 7 m².",
     },
     {
-      name: "cast_animals", label: "Animales capturados", type: "number", step: "1", integer: true, min: 0, max: 1_000_000,
+      name: "cast_animals", label: "Animales capturados", type: "number", step: "1", integer: true, min: 0, max: 1_000_000, when: onPop,
       placeholder: "Ej. 1100", hint: "Total contado en todos los lances.",
     },
     {
-      name: "estimated_population", label: "Población estimada", unit: "animales", type: "number", step: "1", integer: true, min: 0,
+      name: "estimated_population", label: "Población estimada", unit: "animales", type: "number", step: "1", integer: true, min: 0, when: onPop,
       placeholder: "Ej. 850000", hint: "Se calcula con los lances. Escríbela solo si la estimaste por otro método.",
     },
     {
       group: "Estado de los animales",
-      name: "molting_pct", label: "En muda", unit: "% de la muestra", type: "number", step: "1", min: 0, max: 100, typical: [0, 40],
+      name: "molting_pct", label: "En muda", when: onWeight, unit: "% de la muestra", type: "number", step: "1", min: 0, max: 100, typical: [0, 40],
       placeholder: "Ej. 10", hint: "Camarones blandos o mudando. Con muda alta, el peso puede bajar un poco.",
     },
     {
-      name: "full_gut_pct", label: "Intestino lleno", unit: "% de la muestra", type: "number", step: "1", min: 0, max: 100,
+      name: "full_gut_pct", label: "Intestino lleno", when: onWeight, unit: "% de la muestra", type: "number", step: "1", min: 0, max: 100,
       placeholder: "Ej. 80", hint: "Indica si están comiendo bien. Menos de 50 % es señal de alerta.",
     },
     {
@@ -268,6 +313,10 @@ export const withoutDetail = (row: Record<string, unknown>, kind?: RecordKind) =
   Object.fromEntries(
     Object.entries(row).filter(([k]) => !(NEW_COLUMNS as readonly string[]).includes(k) && !(k === "notes" && kind && !BASE_NOTES[kind])),
   );
+/** La base aún exige peso en el muestreo: falta la migración 0032 (población sin grameo). */
+export const needsSamplingMigration = (e: { code?: string; message?: string } | null | undefined) =>
+  !!e && e.code === "23502" && /avg_weight_g/.test(e.message ?? "");
+export const SAMPLING_MIGRATION_MSG = "Para guardar población sin grameo falta ejecutar la migración 0032 en Supabase. Avisa al administrador.";
 /** Error de Supabase por columna que no existe (migración pendiente). */
 export const isMissingColumn = (e: { code?: string; message?: string } | null | undefined) =>
   !!e && (e.code === "42703" || e.code === "PGRST204" || /column .* (does not exist|could not find)|could not find the .* column/i.test(e.message ?? ""));
@@ -284,12 +333,14 @@ const fmtN = (n: number, d = 1) => n.toLocaleString("es-EC", { maximumFractionDi
 
 /** Valores calculados por la app a partir de la muestra (para mostrarlos mientras se escribe). */
 export function samplingDerived(f: Record<string, string>, hectares?: number) {
-  const count = parseNum(f.sample_count);
-  const weight = parseNum(f.sample_weight_g);
+  const m = samplingMode(f);
+  const total = m.weight && m.form !== "promedio";
+  const count = total ? parseNum(f.sample_count) : null;
+  const weight = total ? parseNum(f.sample_weight_g) : null;
   const avg = count && weight && count > 0 && weight > 0 ? weight / count : null;
-  const casts = parseNum(f.cast_count);
-  const area = parseNum(f.cast_area_m2);
-  const caught = parseNum(f.cast_animals);
+  const casts = m.pop ? parseNum(f.cast_count) : null;
+  const area = m.pop ? parseNum(f.cast_area_m2) : null;
+  const caught = m.pop ? parseNum(f.cast_animals) : null;
   const density = casts && area && caught != null && casts > 0 && area > 0 && caught >= 0 ? caught / (casts * area) : null;
   const population = density != null && hectares && hectares > 0 ? Math.round(density * hectares * 10_000) : null;
   return { avgWeightG: avg != null && Number.isFinite(avg) ? avg : null, densityPerM2: density, population };
@@ -304,6 +355,9 @@ export function buildRecord(kind: RecordKind, f: Record<string, string>, ctx: Re
   const today = ctx.today ?? new Date().toISOString().slice(0, 10);
 
   for (const spec of FIELDS[kind]) {
+    if (spec.virtual) continue;
+    // Campo oculto por lo elegido arriba: no se guarda aunque tenga algo escrito.
+    if (spec.when && !spec.when(f)) { row[spec.name] = null; continue; }
     const raw = f[spec.name];
     if (spec.type === "text") { row[spec.name] = text(raw); continue; }
     if (spec.type === "checkbox") { row[spec.name] = raw === "on" || raw === "true" || raw === "1"; continue; }
@@ -375,21 +429,31 @@ export function buildRecord(kind: RecordKind, f: Record<string, string>, ctx: Re
   }
 
   if (kind === "samplings") {
+    const m = samplingMode(f);
     const d = samplingDerived(f, ctx.hectares);
     const typed = row.avg_weight_g as number | null;
-    if (typed == null && d.avgWeightG == null)
-      return { error: "Escribe el peso promedio, o los animales pesados y el peso de la muestra", warnings };
-    if (d.avgWeightG != null && d.avgWeightG > 60)
-      return { error: `El peso promedio calculado (${fmtN(d.avgWeightG)} g) no es posible. ¿El peso de la muestra está en gramos?`, warnings };
-    if (typed != null && d.avgWeightG != null && Math.abs(typed - d.avgWeightG) / d.avgWeightG > 0.02)
-      warnings.push(`El peso promedio escrito (${fmtN(typed, 2)} g) no coincide con la muestra (${fmtN(d.avgWeightG, 2)} g). Se guardará el de la muestra.`);
-    const w = d.avgWeightG ?? (typed as number);
-    row.avg_weight_g = Math.round(w * 1000) / 1000;
+    let w: number | null = null;
+    if (m.weight) {
+      const hasCount = row.sample_count != null, hasWeight = row.sample_weight_g != null;
+      if (m.form === "total" && !(hasCount && hasWeight))
+        return { error: hasCount ? "Falta el peso total de los animales" : hasWeight ? "Falta la cantidad de animales pesados" : "Escribe el peso total y la cantidad de animales", warnings };
+      if (m.form === "promedio" && typed == null) return { error: "Escribe el peso promedio", warnings };
+      if (m.form == null && typed == null && d.avgWeightG == null)
+        return { error: "Escribe el peso promedio, o los animales pesados y el peso de la muestra", warnings };
+      if (d.avgWeightG != null && d.avgWeightG > 60)
+        return { error: `El peso promedio calculado (${fmtN(d.avgWeightG)} g) no es posible. ¿El peso total está en gramos?`, warnings };
+      if (typed != null && d.avgWeightG != null && Math.abs(typed - d.avgWeightG) / d.avgWeightG > 0.02)
+        warnings.push(`El peso promedio escrito (${fmtN(typed, 2)} g) no coincide con la muestra (${fmtN(d.avgWeightG, 2)} g). Se guardará el de la muestra.`);
+      w = d.avgWeightG ?? typed;
+      row.avg_weight_g = w == null ? null : Math.round(w * 1000) / 1000;
+    } else row.avg_weight_g = null;
 
     if (row.estimated_population == null && d.population != null) row.estimated_population = d.population;
     const pop = row.estimated_population as number | null;
     const castFilled = [row.cast_count, row.cast_area_m2, row.cast_animals].filter((x) => x != null).length;
     if (castFilled > 0 && castFilled < 3) return { error: "Para estimar la población faltan datos de la atarraya: lances, área y animales capturados.", warnings };
+    if (m.pop && !m.legacy && pop == null)
+      return { error: castFilled === 3 && !ctx.hectares ? "La piscina no tiene hectáreas: escribe la población estimada." : "Escribe los lances, el área de la atarraya y los animales capturados", warnings };
     if (pop != null && ctx.larvaeStocked && ctx.larvaeStocked > 0) {
       const surv = (pop / ctx.larvaeStocked) * 100;
       if (surv > 105) return { error: `La población (${fmtN(pop, 0)}) es mayor que las larvas sembradas (${fmtN(ctx.larvaeStocked, 0)}). Revisa los lances o el área de la atarraya.`, warnings };
@@ -398,7 +462,8 @@ export function buildRecord(kind: RecordKind, f: Record<string, string>, ctx: Re
     if (d.densityPerM2 != null && d.densityPerM2 > 150) warnings.push(`La atarraya da ${fmtN(d.densityPerM2)} animales por m²; es muy alto. Revisa el área de la atarraya.`);
 
     // Crecimiento frente al muestreo anterior.
-    if (ctx.lastWeightG && ctx.lastSamplingDate && day > ctx.lastSamplingDate) {
+    if (w == null) { /* solo población: no hay peso que comparar */ }
+    else if (ctx.lastWeightG && ctx.lastSamplingDate && day > ctx.lastSamplingDate) {
       const days = daysBetween(ctx.lastSamplingDate, day);
       const perWeek = ((w - ctx.lastWeightG) / days) * 7;
       if (w < ctx.lastWeightG * 0.9)

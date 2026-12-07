@@ -31,7 +31,7 @@ const uuid = () =>
 const QUE_SE_ANOTA: Record<Accion, string> = {
   alimento: "Sacos o kilos de balanceado que se dieron hoy en cada piscina.",
   agua: "Oxígeno, pH y temperatura medidos en la piscina.",
-  muestreos: "Una vez por semana: peso promedio del camarón (grameo) y, si se hizo, el conteo de población.",
+  muestreos: "Grameo (peso del camarón) cada semana y población con atarraya cada 2 a 4 semanas. Elige arriba qué vas a registrar: uno de los dos o ambos.",
   cosechas: "Libras sacadas de la piscina. Después de la cosecha final, cierra el ciclo en la ficha de la piscina.",
 };
 const daysSince = (from: string, to: string) => Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000);

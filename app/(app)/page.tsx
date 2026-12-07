@@ -56,7 +56,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     const lastWater = raw.water[0] ?? null;
     const alerts = lastWater ? waterAlerts(lastWater, ranges) : [];
     const signals = [...survivalSignals(data.samplings, Number(raw.cycle.larvae_stocked)), ...feedSignals(data.feedings, raw.cycle.stocking_date, day)];
-    const status = pondStatus({ alerts, lastWaterAt: lastWater?.taken_at ?? null, lastSamplingDate: raw.samplings[0]?.date ?? null, stockingDate: raw.cycle.stocking_date, now, signals });
+    const status = pondStatus({ alerts, lastWaterAt: lastWater?.taken_at ?? null, lastSamplingDate: raw.samplings.find((s: { avg_weight_g: unknown }) => s.avg_weight_g != null)?.date ?? null, stockingDate: raw.cycle.stocking_date, now, signals });
     const stocking = raw.cycle.stocking_date as string;
     return {
       id: c.id,
@@ -73,7 +73,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         stocking,
         fedToday: data.feedings.some((f) => f.date === day),
         waterToday: !!lastWater && dayIn(new Date(lastWater.taken_at)) === day,
-        sampledWeek: data.samplings.some((s) => s.date >= weekStart(day)),
+        sampledWeek: data.samplings.some((s) => s.avg_weight_g != null && s.date >= weekStart(day)),
       },
       reference: null,
     };
@@ -88,7 +88,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     const list = await closedSamplings;
     const byCycle = new Map<string, { date: string; avg_weight_g: number }[]>();
     for (const s of list) {
-      if (s.voided_at) continue;
+      if (s.voided_at || s.avg_weight_g == null) continue;
       const arr = byCycle.get(s.cycle_id) ?? [];
       arr.push({ date: s.date, avg_weight_g: Number(s.avg_weight_g) });
       byCycle.set(s.cycle_id, arr);
@@ -109,7 +109,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   );
 }
 
-type ClosedSampling = { cycle_id: string; date: string; avg_weight_g: number; voided_at?: string | null };
+type ClosedSampling = { cycle_id: string; date: string; avg_weight_g: number | null; voided_at?: string | null };
 
 /** Muestreos de las corridas cerradas, en páginas de 1000 (antes se cortaban en las primeras 1000 filas). */
 async function readClosedSamplings(supabase: Awaited<ReturnType<typeof requireCompany>>["supabase"], ids: string[]): Promise<ClosedSampling[]> {

@@ -1,6 +1,6 @@
 // Cola de registros de campo guardados en el teléfono cuando no hay señal.
 // Cada registro lleva su propio id (uuid) para que reenviarlo nunca lo duplique.
-import { buildRecord, type BuildResult, type RecordContext } from "./registro";
+import { buildRecord, needsSamplingMigration, SAMPLING_MIGRATION_MSG, type BuildResult, type RecordContext } from "./registro";
 
 export type Kind = "feedings" | "water_readings" | "samplings" | "harvests";
 export type Pending = {
@@ -47,7 +47,7 @@ export async function syncQueue(items: Pending[], insert: Insert): Promise<{ sen
     } else if (isNetwork(error)) {
       return { sent, remaining: [...remaining, ...items.slice(i)], offline: true };
     } else {
-      remaining.push({ ...p, error: error.code === "42501" ? "Tu usuario no tiene permiso para este registro" : error.message });
+      remaining.push({ ...p, error: error.code === "42501" ? "Tu usuario no tiene permiso para este registro" : needsSamplingMigration(error) ? SAMPLING_MIGRATION_MSG : error.message });
     }
   }
   return { sent, remaining, offline: false };

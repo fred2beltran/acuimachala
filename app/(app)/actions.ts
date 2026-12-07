@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { COMPANY_COOKIE, requireCompany } from "@/lib/data";
-import { buildRecord, docLabel, isMissingColumn, RECORD_LABEL, withoutDetail, type RecordKind } from "@/lib/registro";
+import { buildRecord, docLabel, isMissingColumn, needsSamplingMigration, RECORD_LABEL, SAMPLING_MIGRATION_MSG, withoutDetail, type RecordKind } from "@/lib/registro";
 
 const str = (f: FormData, k: string) => {
   const v = f.get(k);
@@ -18,6 +18,7 @@ function fail(path: string, message: string, extra = ""): never {
 }
 /** Mensajes de la base de datos en palabras simples. */
 function friendly(error: { code?: string; message: string }): string {
+  if (needsSamplingMigration(error)) return SAMPLING_MIGRATION_MSG;
   switch (error.code) {
     case "42501": return "Tu usuario no tiene permiso para hacer esto. Pide ayuda al administrador.";
     case "23505": return "Ese registro ya existe.";

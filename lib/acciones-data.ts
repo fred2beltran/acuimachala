@@ -51,7 +51,8 @@ export async function loadActionData(db: Db, companyId: string) {
 
   const farmOf = new Map<string, string | null>(pondFarm?.error ? [] : (pondFarm?.data ?? []).map((p: any) => [p.id, p.farm_id ?? null]));
   const lastSampling = new Map<string, { date: string; avg_weight_g: number }>();
-  for (const s of (samplings?.data ?? []) as any[]) if (!lastSampling.has(s.cycle_id)) lastSampling.set(s.cycle_id, s);
+  // Último grameo: los muestreos solo de población (sin peso) no cuentan.
+  for (const s of (samplings?.data ?? []) as any[]) if (s.avg_weight_g != null && !lastSampling.has(s.cycle_id)) lastSampling.set(s.cycle_id, s);
   const lastWater = new Map<string, { taken_at: string; oxygen_mg_l: number | null }>();
   for (const w of (water?.data ?? []) as any[])
     if (!lastWater.has(w.cycle_id)) lastWater.set(w.cycle_id, { taken_at: w.taken_at, oxygen_mg_l: w.oxygen_mg_l == null ? null : Number(w.oxygen_mg_l) });
@@ -95,7 +96,8 @@ export async function loadPendingCounts(db: Db, companyId: string): Promise<Part
   const [feeds, water, samples] = await Promise.all([
     db.from("feedings").select("cycle_id").in("cycle_id", ids).eq("date", today),
     db.from("water_readings").select("cycle_id").in("cycle_id", ids).gte("taken_at", `${today}T00:00:00-05:00`),
-    db.from("samplings").select("cycle_id").in("cycle_id", ids).gte("date", addDays(today, -6)),
+    // El pendiente semanal es el grameo: un conteo de población sin peso no lo cumple.
+    db.from("samplings").select("cycle_id").in("cycle_id", ids).gte("date", addDays(today, -6)).not("avg_weight_g", "is", null),
   ]);
   const col = (r: { data: any[] | null }) => (r.data ?? []).map((x) => x.cycle_id as string);
   return pendingCounts(cycles as { id: string; stocking_date: string }[], { feedToday: col(feeds), waterToday: col(water), sampledWeek: col(samples) }, today);

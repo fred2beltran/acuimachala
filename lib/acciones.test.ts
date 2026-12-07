@@ -98,6 +98,18 @@ describe("checkSamplingLine", () => {
     expect(c.status).toBe("listo");
     expect(c.result?.row?.avg_weight_g).toBe(13.5);
   });
+  it("según lo elegido: peso promedio, solo población", () => {
+    const prom = checkSamplingLine({ avg_weight_g: "13" }, { date: "2026-12-03", registra: "grameo", forma_peso: "promedio" }, ctx);
+    expect(prom.status).toBe("listo");
+    expect(prom.result?.row?.avg_weight_g).toBe(13);
+    expect(checkSamplingLine({ sample_count: "100" }, { date: "2026-12-03", registra: "grameo", forma_peso: "promedio" }, ctx).status).toBe("vacio");
+    const pop = { cast_count: "20", cast_animals: "1000" };
+    expect(checkSamplingLine(pop, { date: "2026-12-03", registra: "poblacion" }, ctx).error).toMatch(/área de la atarraya/);
+    const ok = checkSamplingLine(pop, { date: "2026-12-03", registra: "poblacion", cast_area_m2: "7" }, ctx);
+    expect(ok.status).not.toBe("error");
+    expect(ok.result?.row?.avg_weight_g).toBeNull();
+    expect(samplingPreview({ avg_weight_g: "13,4" }, { date: "2026-12-03", registra: "grameo", forma_peso: "promedio" }, ctx).perWeek).toBeCloseTo(1.4, 5);
+  });
   it("la atarraya necesita el área común", () => {
     const v = { sample_count: "100", sample_weight_g: "1350", cast_count: "20", cast_animals: "1000" };
     expect(checkSamplingLine(v, { date: "2026-12-03" }, ctx).error).toMatch(/área de la atarraya/);

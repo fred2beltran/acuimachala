@@ -7,6 +7,18 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.15.0 — sin publicar
+
+Muestreos más prácticos: se elige qué se registra y cómo se escribe el peso.
+
+- «¿Qué vas a registrar?»: Grameo (peso), Población con atarraya, o Grameo y población. Solo se muestran las casillas de lo elegido, en «Una piscina» y en «Varias piscinas».
+- Grameo con «Forma de entrada»: «Peso total y cantidad de animales» (la app calcula el peso promedio) o «Peso promedio» directo.
+- La app recuerda la última elección en el teléfono.
+- Un muestreo solo de población ya no pide peso. El peso, el crecimiento y el pendiente semanal de grameo salen del último muestreo con peso.
+- Al corregir un muestreo se abre con lo que se registró; si se cambia la elección, lo que queda oculto se borra.
+
+Migración: `0032_muestreo_poblacion_sola.sql` (el peso promedio deja de ser obligatorio). Sin ella, el grameo funciona igual que antes y solo falla el guardado de población sin peso, con un aviso claro. Va después de la 0031 (laboratorio de agua, 0.14.0).
+
 ## 0.14.0 — sin publicar
 
 - Ajustes › Registro de agua: casilla para mostrar u ocultar la sección «Laboratorio (opcional)» (amonio total, nitrito, alcalinidad) del registro de agua. Queda oculta por defecto; los datos ya anotados se conservan y se ven en el historial.
