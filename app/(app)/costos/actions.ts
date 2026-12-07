@@ -23,12 +23,13 @@ const periodFrom = (f: FormData) => {
 };
 const back = (f: FormData, fallback: string) => {
   const v = str(f, "volver");
-  return v && v.startsWith("/costos") ? v : fallback;
+  return v && (v.startsWith("/costos") || v.startsWith("/camaroneras")) ? v : fallback;
 };
 const withMsg = (path: string, key: "ok" | "error", msg: string) =>
   `${path}${path.includes("?") ? "&" : "?"}${key}=${encodeURIComponent(msg)}`;
 function done(path: string, msg: string): never {
   revalidatePath("/costos", "layout");
+  if (path.startsWith("/camaroneras")) { revalidatePath("/camaroneras"); revalidatePath("/piscinas"); }
   redirect(withMsg(path, "ok", msg));
 }
 function fail(path: string, error: { code?: string; message: string } | string): never {
@@ -121,14 +122,30 @@ export async function assignPonds(f: FormData) {
   done(path, moves.length === 1 ? "1 piscina asignada" : `${moves.length} piscinas asignadas`);
 }
 
+/** Crea una camaronera: número de 2 dígitos único en la empresa (1.NN, migración 0033). Desde Costos o Camaroneras. */
 export async function createFarm(f: FormData) {
   const { db, cid } = await admin();
   const path = back(f, "/costos");
+  const retry = path.startsWith("/camaroneras") ? `${path}${path.includes("?") ? "&" : "?"}nueva=1` : path;
   const code = (str(f, "code") ?? "").replace(/^1\./, "");
-  if (!/^[0-9]{2}$/.test(code)) fail(path, "El número de la camaronera lleva 2 dígitos (por ejemplo 80).");
+  if (!/^[0-9]{2}$/.test(code) || code === "00") fail(retry, "El número de la camaronera lleva 2 dígitos (por ejemplo 80).");
   const { error } = await db.from("farms").insert({ company_id: cid, code, name: str(f, "name") ?? `Camaronera ${code}` });
-  if (error) fail(path, error.code === "23505" ? `Ya existe la camaronera ${code}.` : error);
+  if (error) fail(retry, error.code === "23505" ? `Ya existe la camaronera ${code}.` : error);
   done(path.replace(/[?&]nuevo=camaronera/, ""), `Camaronera ${code} creada`);
+}
+
+/** Cambia nombre y número de una camaronera; la base no deja cambiar el número si ya tiene costos. */
+export async function updateFarm(f: FormData) {
+  const { db, cid } = await admin();
+  const id = str(f, "id") ?? "";
+  const path = back(f, "/camaroneras");
+  const retry = `${path}${path.includes("?") ? "&" : "?"}editar=${id}`;
+  const code = (str(f, "code") ?? "").replace(/^1\./, "");
+  if (!/^[0-9]{2}$/.test(code) || code === "00") fail(retry, "El número de la camaronera lleva 2 dígitos (por ejemplo 80).");
+  const name = str(f, "name") ?? `Camaronera ${code}`;
+  const { error } = await db.from("farms").update({ code, name }).eq("id", id).eq("company_id", cid);
+  if (error) fail(retry, error.code === "23505" ? `Ya existe la camaronera ${code}.` : error);
+  done(path, `Camaronera ${code} actualizada`);
 }
 
 export async function deleteCenter(f: FormData) {

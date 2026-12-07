@@ -50,6 +50,9 @@ export const IconMoney = ({ size = 22 }: P) => (
 export const IconHarvest = ({ size = 22 }: P) => (
   <svg {...base(size)}><path d="M4 10h16l-2 9H6z" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /><path d="M9 14h6" /></svg>
 );
+export const IconFarm = ({ size = 22 }: P) => (
+  <svg {...base(size)}><rect x="2" y="9" width="9" height="11" rx="2" /><rect x="13" y="9" width="9" height="11" rx="2" /><path d="M4 15c1-1 2-1 3 0s2 1 3 0" /><path d="M15 15c1-1 2-1 3 0s2 1 3 0" /><path d="M12 3 4 7h16z" /></svg>
+);
 export const IconRun = ({ size = 22 }: P) => (
   <svg {...base(size)}><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18" /><path d="M8 3v4" /><path d="M16 3v4" /><path d="M10 13.5v4l3.5-2z" /></svg>
 );

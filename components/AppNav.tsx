@@ -6,7 +6,7 @@ import { accionHref, parseAccion, type Accion } from "@/lib/acciones";
 import { load, QUEUE_EVENT, QUEUE_KEY } from "@/lib/offline-queue";
 import { BrandLogo } from "./BrandLogo";
 import {
-  IconAdmin, IconCosts, IconFeed, IconHarvest, IconHistory, IconHome, IconMore, IconPlus, IconPonds, IconRun, IconSample, IconSeed, IconSettings, IconTeam, IconWarehouse, IconWater,
+  IconAdmin, IconCosts, IconFarm, IconFeed, IconHarvest, IconHistory, IconHome, IconMore, IconPlus, IconPonds, IconRun, IconSample, IconSeed, IconSettings, IconTeam, IconWarehouse, IconWater,
 } from "./icons";
 import { ThemeToggle } from "./ThemeToggle";
 import { versionLabel } from "@/lib/version";
@@ -66,6 +66,7 @@ export function AppNav({ company, isAdmin, isOwner, signOut, pendingByAction }: 
       ...registrar.filter((it) => it.key !== "siembras" && it.key !== "cosechas"),
     ] },
     { label: "Piscinas", items: [
+      ...(isAdmin ? [{ key: "camaroneras", href: "/camaroneras", label: "Camaroneras", icon: <IconFarm /> }] : []),
       { key: "piscinas", href: "/piscinas", label: "Piscinas", icon: <IconPonds /> },
       // Orden del ciclo: la corrida empieza con la preparación, luego se siembra y se cosecha.
       { key: "corridas", href: "/corridas", label: "Corridas", icon: <IconRun /> },
@@ -111,7 +112,7 @@ export function AppNav({ company, isAdmin, isOwner, signOut, pendingByAction }: 
     </Link>
   );
   const registrarOn = registrar.some((it) => active(it.key));
-  const moreItems = [...groups[1].items.filter((it) => it.key === "corridas" || it.key === "historial"), ...groups.slice(2).flatMap((g) => g.items)];
+  const moreItems = [...groups[1].items.filter((it) => it.key === "camaroneras" || it.key === "corridas" || it.key === "historial"), ...groups.slice(2).flatMap((g) => g.items)];
   const moreOn = moreItems.some((it) => active(it.key));
 
   return (

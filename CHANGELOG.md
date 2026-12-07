@@ -7,6 +7,18 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.20.0 — sin publicar
+
+Camaroneras al inicio del bloque Piscinas (solo administración): Camaroneras, Piscinas, Corridas, Sembrar, Cosechar, Historial.
+
+- Pantalla Camaroneras: lista con número, piscinas, hectáreas y piscinas en cultivo. Sin camaroneras, la pantalla es directamente el formulario para crear la primera.
+- Nueva camaronera: número de 2 dígitos y nombre (si se deja vacío, «Camaronera 80»). Muestra el código 1.80 antes de grabar y avisa si el número ya existe.
+- Desde cada camaronera, «Agregar piscina» abre el formulario de Piscinas con esa camaronera elegida. Editar cambia nombre y número (el número no cambia si ya hay costos).
+- Piscinas sin camaroneras lleva a crear la camaronera primero.
+- Usa la misma acción que Costos › Estructura (sin duplicar reglas).
+
+Sin migración (usa la 0033).
+
 ## 0.19.0 — sin publicar
 
 Corridas en el menú de Piscinas, en el orden del ciclo: Piscinas, Corridas, Sembrar, Cosechar, Historial.
