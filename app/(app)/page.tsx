@@ -28,11 +28,12 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const day = dayIn(now);
 
   const [openRes, farmsRes, pondsRes, closedRes, refRes] = await Promise.all([
-    supabase.from("cycles").select("id, pond_id, ponds(name)").eq("company_id", cid).is("closed_at", null).order("stocking_date"),
+    // Solo corridas sembradas: una corrida iniciada (en preparación) aún no tiene cultivo que controlar.
+    supabase.from("cycles").select("id, pond_id, ponds(name)").eq("company_id", cid).is("closed_at", null).not("stocking_date", "is", null).order("stocking_date"),
     supabase.from("farms").select("id, code, name").eq("company_id", cid).order("code"),
     supabase.from("ponds").select("id, farm_id").eq("company_id", cid),
     // Corridas cerradas, para la curva de referencia (la mejor anterior).
-    supabase.from("cycles").select("id, pond_id, stocking_date, closed_at, ponds(name)").eq("company_id", cid).not("closed_at", "is", null).order("closed_at", { ascending: false }).limit(60),
+    supabase.from("cycles").select("id, pond_id, stocking_date, closed_at, ponds(name)").eq("company_id", cid).not("closed_at", "is", null).not("stocking_date", "is", null).order("closed_at", { ascending: false }).limit(60),
     // Curva propia de la empresa (migración 0014); si no hay, se usa la mejor corrida anterior.
     supabase.from("growth_reference").select("day, weight_g").eq("company_id", cid).order("day"),
   ]);

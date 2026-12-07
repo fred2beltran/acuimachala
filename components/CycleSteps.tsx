@@ -9,7 +9,7 @@ import Link from "next/link";
 export type Step = 1 | 2 | 3 | 4 | 5;
 
 const STEPS: { n: Exclude<Step, 5>; title: string; what: string }[] = [
-  { n: 1, title: "Preparar", what: "Piscina creada y lista" },
+  { n: 1, title: "Preparar", what: "Corrida iniciada: limpieza, encalado y llenado" },
   { n: 2, title: "Sembrar", what: "Larvas y fecha de siembra" },
   { n: 3, title: "Engorde", what: "Alimento y agua cada día, muestreo cada semana" },
   { n: 4, title: "Cosechar y cerrar", what: "Libras cosechadas y cierre del ciclo" },

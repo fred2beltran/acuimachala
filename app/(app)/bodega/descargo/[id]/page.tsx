@@ -30,7 +30,7 @@ export default async function DescargoPage({ params, searchParams }: { params: P
   const [whRes, farmsRes, cyclesRes, membersRes, periodsRes, issueRes, linesRes, histRes, centersRes, phasesRes] = await Promise.all([
     db.from("warehouses").select("id, name, erp_code, farm_id, active").eq("company_id", cid).order("name"),
     db.from("farms").select("id, code, name").eq("company_id", cid).order("code"),
-    db.from("cycles").select("id, closed_at, ponds(name, farm_id, hectares)").eq("company_id", cid),
+    db.from("cycles").select("id, closed_at, stocking_date, ponds(name, farm_id, hectares)").eq("company_id", cid),
     db.rpc("company_members", { cid }),
     db.from("cost_periods").select("period, status").eq("company_id", cid).neq("status", "abierto"),
     isNew ? Promise.resolve({ data: null, error: null }) : db.from("feed_issues").select("*").eq("id", id).eq("company_id", cid).maybeSingle(),
@@ -52,7 +52,7 @@ export default async function DescargoPage({ params, searchParams }: { params: P
   const warehouses = ((whRes.data ?? []) as { id: string; name: string; erp_code: string; farm_id: string | null; active: boolean }[])
     .filter((w) => w.active || w.id === issue?.warehouse_id)
     .map((w) => ({ id: w.id, label: `${w.name} (${w.erp_code})`, farm_id: w.farm_id }));
-  const allCycles = (cyclesRes.data ?? []) as unknown as { id: string; closed_at: string | null; ponds: { name: string; farm_id: string | null; hectares: number | null } | null }[];
+  const allCycles = (cyclesRes.data ?? []) as unknown as { id: string; closed_at: string | null; stocking_date: string | null; ponds: { name: string; farm_id: string | null; hectares: number | null } | null }[];
   type Center = { id: string; parent_id: string | null; code: string; path: string; name: string; kind: string; cycle_id: string | null };
   const centers = (centersRes.data ?? []) as Center[];
   const corridaOf = new Map(centers.filter((c) => c.cycle_id).map((c) => [c.cycle_id!, c]));
@@ -71,8 +71,8 @@ export default async function DescargoPage({ params, searchParams }: { params: P
       : phases.map((ph) => ({ code: ph.code, label: ph.name }));
     return {
       id: c.id, pond, farm_id: c.ponds?.farm_id ?? null, farm: farm ?? null, hectares: c.ponds?.hectares == null ? null : Number(c.ponds.hectares),
-      label: farm ? `${pond} · ${farm}` : pond,
-      corrida: corrida?.name ?? null, stages,
+      label: (farm ? `${pond} · ${farm}` : pond) + (c.stocking_date ? "" : " · preparación"),
+      corrida: corrida?.name ?? null, stages, sown: c.stocking_date != null,
     };
   };
   // Orden: camaronera (como en la lista de camaroneras) y luego piscina (P2 antes que P10).

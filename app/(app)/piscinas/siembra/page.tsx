@@ -22,7 +22,7 @@ export default async function SiembraPage({ searchParams }: { searchParams: Prom
   const [whRes, farmsRes, pondsRes, periodsRes] = await Promise.all([
     db.from("warehouses").select("id, name, erp_code, farm_id, active").eq("company_id", cid).eq("active", true).order("name"),
     db.from("farms").select("id, code, name").eq("company_id", cid).order("code"),
-    db.from("ponds").select("id, name, hectares, farm_id, cycles(id, closed_at)").eq("company_id", cid),
+    db.from("ponds").select("id, name, hectares, farm_id, cycles(id, closed_at, start_date, stocking_date)").eq("company_id", cid),
     db.from("cost_periods").select("period").eq("company_id", cid).neq("status", "abierto"),
   ]);
   if (whRes.error?.code === "42P01") {
@@ -32,10 +32,12 @@ export default async function SiembraPage({ searchParams }: { searchParams: Prom
   const farms = ((farmsRes.data ?? []) as { id: string; code: string; name: string }[]).map((f) => ({ id: f.id, label: f.name }));
   const warehouses = ((whRes.data ?? []) as { id: string; name: string; erp_code: string; farm_id: string | null }[])
     .map((w) => ({ id: w.id, label: `${w.name} (${w.erp_code})`, farm_id: w.farm_id }));
-  // Solo piscinas sin corrida abierta: al sembrar se crea su corrida nueva.
-  const ponds: PondOption[] = ((pondsRes.data ?? []) as { id: string; name: string; hectares: number; farm_id: string | null; cycles: { closed_at: string | null }[] | null }[])
-    .filter((p) => !(p.cycles ?? []).some((c) => c.closed_at == null))
-    .map((p) => ({ id: p.id, name: p.name, hectares: Number(p.hectares), farm_id: p.farm_id }))
+  // Piscinas con la corrida iniciada y sin sembrar (la siembra va a esa corrida) o sin corrida abierta.
+  type Row = { id: string; name: string; hectares: number; farm_id: string | null; cycles: { closed_at: string | null; start_date: string; stocking_date: string | null }[] | null };
+  const openOf = (p: Row) => (p.cycles ?? []).find((c) => c.closed_at == null);
+  const ponds: PondOption[] = ((pondsRes.data ?? []) as Row[])
+    .filter((p) => !openOf(p)?.stocking_date)
+    .map((p) => ({ id: p.id, name: p.name, hectares: Number(p.hectares), farm_id: p.farm_id, start_date: openOf(p)?.start_date ?? null }))
     .sort((a, b) => a.name.localeCompare(b.name, "es", { numeric: true }));
   const closedPeriods = ((periodsRes.data ?? []) as { period: string }[]).map((p) => p.period.slice(0, 7));
 
@@ -51,7 +53,7 @@ export default async function SiembraPage({ searchParams }: { searchParams: Prom
     return (
       <div className="panel empty">
         <h1>Siembra</h1>
-        <p>Todas las piscinas tienen una corrida abierta. Cierra una corrida o crea una piscina nueva para sembrar.</p>
+        <p>Todas las piscinas ya están sembradas. Cierra una corrida o crea una piscina nueva para sembrar.</p>
         <Link className="btn" href="/piscinas">Ir a Piscinas</Link>
       </div>
     );

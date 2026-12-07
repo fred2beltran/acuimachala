@@ -40,4 +40,10 @@ describe("siembra", () => {
     expect(checkSowing(form({ farm_id: "f2" }), new Map([["L1", item({})]]), opts).field.pond_id).toMatch(/camaronera/);
     expect(checkSowing(form({ date: "2026-12-10" }), new Map([["L1", item({})]]), opts).field.date).toMatch(/futura/);
   });
+
+  it("no siembra antes del inicio de la corrida", () => {
+    const starts = new Map([["p1", "2026-12-03"]]);
+    expect(checkSowing(form({ date: "2026-12-02" }), new Map([["L1", item({})]]), { ...opts, starts }).field.date).toMatch(/empezó el 03\/12\/2026/);
+    expect(checkSowing(form({ date: "2026-12-03" }), new Map([["L1", item({})]]), { ...opts, starts }).field.date).toBeUndefined();
+  });
 });

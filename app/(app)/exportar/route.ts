@@ -10,6 +10,7 @@ export async function GET() {
     .from("cycles")
     .select("id")
     .eq("company_id", membership.company_id)
+    .not("stocking_date", "is", null)
     .order("stocking_date", { ascending: false });
   // Todos los ciclos en pocas consultas por lotes (antes eran 7 consultas por ciclo).
   const loaded = await loadCyclesData(supabase, (cycles ?? []).map((c) => c.id), { water: "none" });

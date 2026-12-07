@@ -7,13 +7,14 @@ import { IconField } from "@/components/icons";
 import { fmt, requireCompany, today } from "@/lib/data";
 import { fmtDate } from "@/lib/format";
 import { daysBetween } from "@/lib/kpis";
-import { createPond, updatePond } from "../actions";
+import { createPond, startCycle, updatePond } from "../actions";
+import { dayIn } from "@/lib/acciones";
 
 export const metadata: Metadata = { title: "Piscinas" };
 
 const STATUS: Record<string, string> = { activa: "Activa", preparacion: "En preparación", seca: "Seca" };
 /** "Activa" solo con un ciclo abierto: el estado guardado puede haber quedado viejo o puesto a mano. */
-const pondState = (status: string, hasOpenCycle: boolean) => (hasOpenCycle ? "activa" : status === "activa" ? "preparacion" : status);
+const pondState = (status: string, sown: boolean, started: boolean) => (sown ? "activa" : started ? "preparacion" : status === "activa" ? "preparacion" : status);
 const FILTERS = [
   { id: "todas", label: "Todas" },
   { id: "cultivo", label: "En cultivo" },
@@ -21,16 +22,17 @@ const FILTERS = [
 ] as const;
 type Filter = (typeof FILTERS)[number]["id"];
 
-type Search = { error?: string; ok?: string; form?: string; ver?: string; cam?: string; nuevo?: string; piscina?: string; editar?: string };
+type Search = { error?: string; ok?: string; form?: string; ver?: string; cam?: string; nuevo?: string; piscina?: string; editar?: string; iniciar?: string };
+type Cy = { id: string; start_date: string; stocking_date: string | null; closed_at: string | null };
 type Farm = { id: string; code: string; name: string };
 /** Nombre de la camaronera para mostrar: su nombre; el código solo si no tiene nombre. */
 const farmName = (f: Farm | undefined) => (f ? f.name?.trim() || `Camaronera ${f.code}` : "Sin camaronera");
 
 export default async function PondsPage({ searchParams }: { searchParams: Promise<Search> }) {
-  const { error, ok, form, ver, cam, nuevo, piscina, editar } = await searchParams;
+  const { error, ok, form, ver, cam, nuevo, piscina, editar, iniciar } = await searchParams;
   const { supabase, membership } = await requireCompany();
   const isAdmin = membership.role === "admin";
-  const { data } = await supabase.from("ponds").select("id, name, hectares, status, cycles(id, stocking_date, closed_at)").order("name");
+  const { data } = await supabase.from("ponds").select("id, name, number, hectares, status, cycles(id, start_date, stocking_date, closed_at)").order("name");
   // Camaronera de cada piscina (migración 0009). Sin la migración, las consultas fallan y no se muestra.
   const [farmsRes, pondFarmRes] = await Promise.all([
     supabase.from("farms").select("id, code, name").eq("company_id", membership.company_id).order("code"),
@@ -43,12 +45,15 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
   const day = today();
   const rows = (data ?? [])
     .map((p) => {
-      const cycles = [...(p.cycles ?? [])].sort((a, b) => b.stocking_date.localeCompare(a.stocking_date));
-      const open = cycles.find((c) => c.closed_at == null) ?? null;
+      const cycles = [...((p.cycles ?? []) as Cy[])].sort((a, b) => b.start_date.localeCompare(a.start_date));
+      const started = cycles.find((c) => c.closed_at == null) ?? null;
+      // En cultivo = corrida abierta y sembrada; una corrida iniciada sin sembrar está en preparación.
+      const open = started?.stocking_date ? started : null;
+      const prep = started && !started.stocking_date ? started : null;
       const closed = cycles.filter((c) => c.closed_at != null);
-      const days = open ? Math.max(0, daysBetween(open.stocking_date, day)) : null;
+      const days = open?.stocking_date ? Math.max(0, daysBetween(open.stocking_date, day)) : null;
       const farm = pondFarm.get(p.id);
-      return { id: p.id, name: p.name, hectares: Number(p.hectares), status: pondState(p.status, open != null), open, last: closed[0] ?? null, closedCount: closed.length, days, farm };
+      return { id: p.id, name: p.name, number: (p as { number?: number | null }).number ?? null, hectares: Number(p.hectares), status: pondState(p.status, open != null, prep != null), open, prep, last: closed[0] ?? null, closedCount: closed.length, days, farm };
     })
     // Por camaronera y, dentro, en orden natural: P2 antes de P10.
     .sort((a, b) => (a.farm?.code ?? "").localeCompare(b.farm?.code ?? "", "es", { numeric: true }) || a.name.localeCompare(b.name, "es", { numeric: true }));
@@ -82,6 +87,7 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
     .filter((g) => g.rows.length > 0);
 
   const editing = editar ? rows.find((r) => r.id === editar) : undefined;
+  const starting = isAdmin && iniciar ? rows.find((r) => r.id === iniciar && !r.open && !r.prep) : undefined;
   const limit = membership.companies.pond_limit;
   const atLimit = rows.length >= limit;
   // El panel se abre por la dirección, y vuelve a abrirse si el formulario devolvió un error.
@@ -111,7 +117,7 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
           </div>
         )}
       </header>
-      {!form && <Flash ok={ok} error={error} />}
+      {!form && !starting && <Flash ok={ok} error={error} />}
 
       {rows.length === 0 ? (
         <section className="panel empty">
@@ -168,7 +174,7 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
                   </tr>
                 )}
                 {g.rows.map((r) => {
-                  const target = r.open ?? r.last;
+                  const target = r.open ?? r.prep ?? r.last;
                   return (
                     <tr key={r.id}>
                       <th scope="row">
@@ -180,10 +186,12 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
                       <td>
                         {r.open
                           ? <span className="status verde">En cultivo</span>
-                          : <span className="status neutral">Para sembrar</span>}
+                          : r.prep
+                            ? <span className="status neutral">Preparación</span>
+                            : <span className="status neutral">Sin corrida</span>}
                       </td>
                       <td className="num">{r.days ?? "—"}</td>
-                      <td className="hide-sm">{r.open ? fmtDate(r.open.stocking_date) : r.last ? <span className="muted">Último cierre {fmtDate(r.last.closed_at)}</span> : <span className="muted">—</span>}</td>
+                      <td className="hide-sm">{r.open?.stocking_date ? fmtDate(r.open.stocking_date) : r.prep ? <span className="muted">Inicio {fmtDate(r.prep.start_date)}</span> : r.last ? <span className="muted">Último cierre {fmtDate(r.last.closed_at)}</span> : <span className="muted">—</span>}</td>
                       <td className="hide-sm">{STATUS[r.status] ?? r.status}</td>
                       <td className="num hide-sm">{r.closedCount}</td>
                       <td className="row-actions">
@@ -191,8 +199,10 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
                           <Link href={`/registrar?accion=agua&ciclo=${r.open.id}`} prefetch={false} className="btn btn-ghost btn-sm" aria-label={`Registrar en ${r.name}`}>
                             <IconField size={16} /><span className="hide-sm">Registrar</span>
                           </Link>
-                        ) : isAdmin ? (
+                        ) : isAdmin && r.prep ? (
                           <Link href={`/piscinas/siembra?piscina=${r.id}`} className="btn btn-ghost btn-sm" aria-label={`Sembrar ${r.name}`}>Sembrar</Link>
+                        ) : isAdmin ? (
+                          <Link href={qs({ ...keep, iniciar: r.id })} scroll={false} className="btn btn-ghost btn-sm" aria-label={`Iniciar corrida en ${r.name}`}>Iniciar corrida</Link>
                         ) : null}
                         {isAdmin && <Link href={qs({ ...keep, editar: r.id })} scroll={false} className="btn btn-ghost btn-sm" aria-label={`Editar ${r.name}`}>Editar</Link>}
                       </td>
@@ -205,7 +215,7 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
             </table>
           </div>
           <p className="panel-foot">
-            Toca una piscina para abrir su ficha.<span className="explica"> Cada piscina sigue los mismos pasos: preparar, sembrar, engorde (registro diario) y cosechar y cerrar.</span>
+            Toca una piscina para abrir su ficha.<span className="explica"> Cada piscina sigue los mismos pasos: iniciar la corrida (preparar), sembrar, engorde (registro diario) y cosechar y cerrar.</span>
           </p>
         </section>
       )}
@@ -223,7 +233,8 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
               </label>
             )}
             <label>Nombre<input name="name" required placeholder="P01" autoComplete="off" /></label>
-            <p className="muted small-note">El número al final del nombre es el de la piscina en el ERP: P01 en la camaronera 12 queda como 1.12.001. Para crear de una vez todas las piscinas del ERP, sube su Excel en Administración › Costos y contabilidad › Centros y libro.</p>
+            <label>Número de piscina<input name="number" type="number" inputMode="numeric" min="1" max="999" step="1" placeholder="Sale del nombre" /></label>
+            <p className="muted small-note">Va con 3 dígitos en el centro de costo: la piscina 2 de la camaronera 80 es 1.80.002. Si lo dejas vacío, se toma del nombre (P02 → 2).</p>
             <label>Hectáreas<input name="hectares" type="number" inputMode="decimal" step="0.01" min="0.01" required /></label>
             <label>Estado del estanque
               <select name="status" defaultValue="preparacion">
@@ -233,6 +244,18 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
             </label>
             <p className="muted small-note">Queda Activa al registrar su siembra.</p>
             <SubmitButton>Agregar piscina</SubmitButton>
+          </form>
+        </Drawer>
+      )}
+
+      {starting && (
+        <Drawer title={`Iniciar corrida en ${starting.name}`} closeHref={qs(keep)}>
+          {iniciar && <Flash ok={ok} error={error} />}
+          <form action={startCycle} className="form-stack">
+            <input type="hidden" name="pond_id" value={starting.id} />
+            <label>Fecha de inicio<input name="start_date" type="date" required defaultValue={dayIn()} max={dayIn()} /></label>
+            <p className="muted small-note">Empieza la preparación. Se crean su código de corrida (año y mes del inicio) y sus etapas, de Preparación a Ajustes autorizados. La fecha no se puede cambiar después.</p>
+            <SubmitButton>Iniciar corrida</SubmitButton>
           </form>
         </Drawer>
       )}
@@ -250,6 +273,7 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
               </label>
             )}
             <label>Nombre<input name="name" required defaultValue={editing.name} autoComplete="off" /></label>
+            <label>Número de piscina<input name="number" type="number" inputMode="numeric" min="1" max="999" step="1" defaultValue={editing.number ?? ""} /></label>
             <label>Hectáreas<input name="hectares" type="number" inputMode="decimal" step="0.01" min="0.01" required defaultValue={String(editing.hectares)} /></label>
             {editing.open ? (
               <p className="muted small-note">Estado del estanque: Activa (tiene un ciclo abierto). Cambia al cerrar el ciclo.</p>
@@ -261,7 +285,7 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
                 </select>
               </label>
             )}
-            <p className="muted small-note">El número al final del nombre es el código de la piscina en el ERP (P07 → 007). Al cambiar de camaronera se mueven sus corridas y costos.</p>
+            <p className="muted small-note">El número va con 3 dígitos en el centro de costo (7 → 007). Si la piscina ya tiene costos, su número y su camaronera no se pueden cambiar.</p>
             <SubmitButton>Guardar</SubmitButton>
           </form>
         </Drawer>
