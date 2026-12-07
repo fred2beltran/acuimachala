@@ -50,6 +50,7 @@ do $$ begin
   if (select string_agg(code || ' ' || name, ',' order by code) from cost_centers where path like '1.45.501.2612.%' and kind = 'etapa') <>
      '10 CAM 45. PRE-CRIADERO 01. PREPARACION,20 CAM 45. PRE-CRIADERO 01. SIEMBRA LARVA,30 CAM 45. PRE-CRIADERO 01. LEVANTE / PRE-ENGORDE,40 CAM 45. PRE-CRIADERO 01. TRANSFERENCIA (SALIDA),50 CAM 45. PRE-CRIADERO 01. CIERRE DE LOTE,90 CAM 45. PRE-CRIADERO 01. AJUSTES AUTORIZADOS' then
     raise exception 'FALLO: etapas del pre-criadero'; end if;
+  if (select name from cost_centers where path = '1.45.501.2612') <> 'CAM 45. PRE-CRIADERO 01. LOTE/CORRIDA 12-2026' then raise exception 'FALLO: nombre de la corrida del pre-criadero'; end if;
   if (select name from cost_centers where path = '1.45.002.2612.20') <> 'CAM 45. PISCINA 02. SIEMBRA / RECEPCION' then raise exception 'FALLO: etapa 20 de la piscina'; end if;
 end $$;
 set role authenticated;

@@ -5,6 +5,7 @@ describe("corridas", () => {
   it("nombra la corrida como el centro de costo", () => {
     expect(corridaNombre("80", 2, "2026-12-07")).toBe("CAM 80. PISCINA 02. CORRIDA 07-12-2026");
     expect(corridaNombre("63", 105, "2026-01-31")).toBe("CAM 63. PISCINA 105. CORRIDA 31-01-2026");
+    expect(corridaNombre("12", 501, "2026-01-05")).toBe("CAM 12. PRE-CRIADERO 01. LOTE/CORRIDA 01-2026");
   });
   it("arma el código de nivel 4 con año y mes del inicio", () => {
     expect(corridaCodigo("80", 2, "2026-12-07")).toBe("1.80.002.2612");

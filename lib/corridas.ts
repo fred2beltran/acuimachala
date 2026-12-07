@@ -3,11 +3,15 @@
  * Aquí lo que ve el usuario antes de crearla: el nombre del centro de costo y si choca con otra corrida del mes.
  */
 
-/** «CAM 80. PISCINA 02. CORRIDA 07-12-2026», igual que cost_pond_label + corrida en la base. */
+/**
+ * «CAM 80. PISCINA 02. CORRIDA 07-12-2026», igual que cost_pond_label + corrida en la base.
+ * Pre-criadero (501 a 599): «CAM 80. PRE-CRIADERO 01. LOTE/CORRIDA 12-2026» (migración 0034).
+ */
 export function corridaNombre(farmCode: string | null | undefined, pondNumber: number | null | undefined, start: string): string {
   const num = pondNumber ?? 0;
   const p = num < 100 ? String(num).padStart(2, "0") : String(num);
   const [y, m, d] = start.slice(0, 10).split("-");
+  if (num >= 501 && num <= 599) return `CAM ${farmCode || "00"}. PRE-CRIADERO ${String(num - 500).padStart(2, "0")}. LOTE/CORRIDA ${m}-${y}`;
   return `CAM ${farmCode || "00"}. PISCINA ${p}. CORRIDA ${d}-${m}-${y}`;
 }
 
