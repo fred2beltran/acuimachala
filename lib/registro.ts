@@ -62,6 +62,8 @@ export type FieldSpec = {
   typical?: [number, number];
   /** Subtítulo de grupo que se muestra antes del campo. */
   group?: string;
+  /** Análisis de laboratorio del agua: se ocultan si Ajustes › Registro de agua lo indica (migración 0031). */
+  lab?: boolean;
 };
 
 /** Datos del ciclo que ayudan a validar: lo que se sabe antes de escribir el registro. */
@@ -141,16 +143,16 @@ export const FIELDS: Record<RecordKind, FieldSpec[]> = {
       placeholder: "Ej. 5", hint: "Porcentaje del agua de la piscina renovada ese día.",
     },
     {
-      group: "Laboratorio (opcional)",
+      group: "Laboratorio (opcional)", lab: true,
       name: "ammonia_mg_l", label: "Amonio total", unit: "mg/L", type: "number", step: "0.01", min: 0, max: 50, typical: [0, 2],
       placeholder: "Ej. 0,3", hint: "Ideal menos de 1 mg/L.",
     },
     {
-      name: "nitrite_mg_l", label: "Nitrito", unit: "mg/L", type: "number", step: "0.01", min: 0, max: 50, typical: [0, 1],
+      name: "nitrite_mg_l", lab: true, label: "Nitrito", unit: "mg/L", type: "number", step: "0.01", min: 0, max: 50, typical: [0, 1],
       placeholder: "Ej. 0,1", hint: "Ideal menos de 0,5 mg/L (en agua salobre tolera algo más).",
     },
     {
-      name: "alkalinity_mg_l", label: "Alcalinidad", unit: "mg/L CaCO₃", type: "number", step: "1", min: 0, max: 1000, typical: [60, 250],
+      name: "alkalinity_mg_l", lab: true, label: "Alcalinidad", unit: "mg/L CaCO₃", type: "number", step: "1", min: 0, max: 1000, typical: [60, 250],
       placeholder: "Ej. 120", hint: "Lo recomendable es 100 a 150 mg/L.",
     },
     { name: "notes", label: "Notas", type: "text", wide: true, placeholder: "Ej. agua verde intensa, aireadores encendidos a las 3:00" },

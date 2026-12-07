@@ -7,6 +7,12 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.14.0 — sin publicar
+
+- Ajustes › Registro de agua: casilla para mostrar u ocultar la sección «Laboratorio (opcional)» (amonio total, nitrito, alcalinidad) del registro de agua. Queda oculta por defecto; los datos ya anotados se conservan y se ven en el historial.
+
+Migración: `0031_laboratorio_agua.sql`.
+
 ## 0.13.2 — sin publicar
 
 - Corrección: un error del servidor al grabar un descargo ya no se toma como «sin señal». Con Internet se muestra el motivo y el descargo sigue en el formulario para volver a intentar.

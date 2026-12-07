@@ -67,8 +67,8 @@ export function RecordFields({ kind, ctx, submitError, initial }: { kind: Record
         const describedBy = f.hint ? `${kind}-${f.name}-ayuda` : undefined;
         const init = f.type === "datetime-local" ? undefined : str(initial?.[f.name]);
         return (
-          <FieldGroup key={f.name} group={f.group}>
-            <label className={`field${f.wide ? " field-wide" : ""}`}>
+          <FieldGroup key={f.name} group={f.group} lab={f.lab}>
+            <label className={`field${f.wide ? " field-wide" : ""}${f.lab ? " lab-field" : ""}`}>
               <span className="field-label">{f.label}{f.unit && <span className="unit">{f.unit}</span>}{f.required && <span className="sr-only"> (obligatorio)</span>}</span>
               {f.type === "select" ? (
                 <select name={f.name} required={f.required} defaultValue={init || undefined} aria-describedby={describedBy}>
@@ -120,8 +120,8 @@ export function RecordFields({ kind, ctx, submitError, initial }: { kind: Record
   );
 }
 
-function FieldGroup({ group, children }: { group?: string; children: React.ReactNode }) {
-  return group ? <><p className="field-group">{group}</p>{children}</> : <>{children}</>;
+function FieldGroup({ group, lab, children }: { group?: string; lab?: boolean; children: React.ReactNode }) {
+  return group ? <><p className={`field-group${lab ? " lab-field" : ""}`}>{group}</p>{children}</> : <>{children}</>;
 }
 
 /**
