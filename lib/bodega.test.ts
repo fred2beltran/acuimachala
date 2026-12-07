@@ -259,3 +259,18 @@ describe("checkIssue con corrida sin sembrar (0033)", () => {
     expect(ins.lines.a.field.cycle).toBeUndefined();
   });
 });
+
+describe("checkIssue con productos que se prorratean (0036)", () => {
+  const h: IssueHeader = { date: "2026-12-07", warehouse_id: "w", farm_id: "", area: "", consumption_type: "alimentacion", reference: "", notes: "" };
+  const l: IssueLine = { key: "a", item_code: "G", item_name: "Gasolina", unit: "kg", unit_name: "GALON", cycle_id: "", phase_code: "30", qty: "5", kg: "", unit_cost: "4", kind: "insumo" };
+  const items = new Map<string, StockItem>([["G", { code: "G", name: "Gasolina", line: "", erpStock: 100, unit: "kg", unitName: "GALON", unitCost: 4 } as StockItem]]);
+  it("sin Prorratea la piscina es obligatoria", () => {
+    const r = checkIssue(h, [l], items, { today: "2026-12-07", isAdmin: true, limitUsd: null });
+    expect(r.lines.a.field.cycle).toBe("Elige la piscina");
+  });
+  it("con Prorratea se graba sin piscina (sin centro de costo)", () => {
+    const r = checkIssue(h, [l], items, { today: "2026-12-07", isAdmin: true, limitUsd: null, prorratea: new Set(["G"]) });
+    expect(r.lines.a.errors).toEqual([]);
+    expect(r.blocking).toEqual([]);
+  });
+});

@@ -7,6 +7,15 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.23.0 — sin publicar
+
+Casilla «Prorratea» por producto.
+
+- Cuentas contables › Productos: nueva columna y casilla **Prorratea**, editable en «Editar» y «Agregar producto». También va en el Excel (columna opcional `prorratea`: si, no o vacío; vacío deja lo que tenía).
+- Descargo de bodega: un producto con Prorratea se puede registrar sin piscina («Sin centro de costo (prorratea)»; al agregarlo empieza así). Sale de la bodega y va al diario sin centro de costo (Debe cuenta débito del producto / Haber cuenta crédito); no se carga a ninguna corrida. Los demás productos siguen exigiendo la piscina.
+
+Migración: `0036_prorratea_producto.sql`.
+
 ## 0.22.0 — sin publicar
 
 Pre-criaderos y transferencias de juveniles a las piscinas.

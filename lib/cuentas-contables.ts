@@ -1,7 +1,7 @@
 // Cuentas contables por producto: de qué cuenta sale (haber) y a qué cuenta va (debe) el costo de
 // cada producto del ERP cuando se mueve en la app. Sirve para armar el diario contable de cada
 // movimiento (descargo de bodega, siembra, cosecha…). El formato del Excel es el de contabilidad:
-// codigo producto | cta_debito | nombre_deb | cta_credito | nombre_cre [| movimiento] [| nombre producto]
+// codigo producto | cta_debito | nombre_deb | cta_credito | nombre_cre [| movimiento] [| nombre producto] [| prorratea]
 
 /** Movimientos de la app que generan diario. "todos" es la cuenta por defecto del producto. */
 export const MOVEMENTS = {
@@ -21,6 +21,8 @@ export type ProductAccount = {
   debit_name: string | null;
   credit_account: string;
   credit_name: string | null;
+  /** El costo del producto se prorratea. null: el Excel no lo dice (se conserva lo que había). */
+  prorratea: boolean | null;
 };
 
 export type ParseResult = { rows: ProductAccount[]; errors: string[] };
@@ -48,9 +50,20 @@ const HEADERS: Record<string, keyof ProductAccount> = {
   cta_credito: "credit_account", cuenta_credito: "credit_account", haber: "credit_account", cta_haber: "credit_account",
   nombre_cre: "credit_name", nombre_credito: "credit_name", nombre_haber: "credit_name",
   movimiento: "movement", tipo_movimiento: "movement", evento: "movement",
+  prorratea: "prorratea", prorrateo: "prorratea", prorratear: "prorratea",
 };
 /** Orden del formato base cuando el archivo no trae encabezados. */
 const DEFAULT_ORDER: (keyof ProductAccount)[] = ["product_code", "debit_account", "debit_name", "credit_account", "credit_name", "movement", "product_name"];
+
+/** Casilla Prorratea del Excel: "si", "x", "1", "verdadero" → true; "no", "0", "falso" → false; vacío → null. undefined si no se reconoce. */
+export function parseProrratea(v: unknown): boolean | null | undefined {
+  if (typeof v === "boolean") return v;
+  const s = norm(v);
+  if (!s) return null;
+  if (["si", "s", "x", "1", "true", "verdadero", "yes"].includes(s)) return true;
+  if (["no", "n", "0", "false", "falso"].includes(s)) return false;
+  return undefined;
+}
 
 /** "Descargo de bodega", "descargo", "" → "descargo"; null si no se reconoce. */
 export function parseMovement(v: unknown): Movement | null {
@@ -90,6 +103,7 @@ export function parseAccountRows(raw: unknown[][]): ParseResult {
     const debit = get(r, "debit_account");
     const credit = get(r, "credit_account");
     const movement = parseMovement(get(r, "movement"));
+    const prorratea = cols.has("prorratea") ? parseProrratea(r[cols.get("prorratea")!]) : null;
     const bad: string[] = [];
     if (!code) bad.push("falta el código del producto");
     if (!debit) bad.push("falta la cuenta débito");
@@ -97,11 +111,13 @@ export function parseAccountRows(raw: unknown[][]): ParseResult {
     if (!credit) bad.push("falta la cuenta crédito");
     else if (!isAccount(credit)) bad.push(`la cuenta crédito «${credit}» no es un código de cuenta`);
     if (!movement) bad.push(`el movimiento «${get(r, "movement")}» no existe (usa ${Object.keys(MOVEMENTS).join(", ")})`);
+    if (prorratea === undefined) bad.push(`prorratea «${get(r, "prorratea")}» debe ser si, no o vacío`);
     if (bad.length) { errors.push(`Fila ${line}: ${bad.join("; ")}.`); continue; }
     const row: ProductAccount = {
       product_code: code, product_name: get(r, "product_name") || null, movement: movement!,
       debit_account: debit, debit_name: get(r, "debit_name") || null,
       credit_account: credit, credit_name: get(r, "credit_name") || null,
+      prorratea: prorratea ?? null,
     };
     byKey.set(`${code}|${row.movement}`, row);
   }

@@ -47,6 +47,8 @@ type Props = {
   initialStock: { items: StockItem[]; at: string } | { error: string } | null;
   limitUsd: number | null;
   lastIssues?: LastIssue[];
+  /** Productos con «Prorratea» en Cuentas contables: pueden ir sin piscina (sin centro de costo). */
+  prorrateaCodes?: string[];
 };
 
 type SaveState = "limpio" | "cambios" | "guardando" | "guardado" | "error";
@@ -111,9 +113,10 @@ export function DescargoForm(p: Props) {
   const cycleFarm = useMemo(() => new Map(p.cycles.map((c) => [c.id, c.farm_id])), [p.cycles]);
   const unsownCycles = useMemo(() => new Set(p.cycles.filter((c) => c.sown === false).map((c) => c.id)), [p.cycles]);
   const farmName = useMemo(() => new Map(p.farms.map((f) => [f.id, f.label])), [p.farms]);
+  const prorratea = useMemo(() => new Set(p.prorrateaCodes ?? []), [p.prorrateaCodes]);
   const check = useMemo(
-    () => checkIssue(header, lines, itemMap, { today: p.today, isAdmin: p.isAdmin, limitUsd: p.limitUsd, closedPeriods: p.closedPeriods, openCycles, unsownCycles, cycleFarm, farmName }),
-    [header, lines, itemMap, p.today, p.isAdmin, p.limitUsd, p.closedPeriods, openCycles, unsownCycles, cycleFarm, farmName],
+    () => checkIssue(header, lines, itemMap, { today: p.today, isAdmin: p.isAdmin, limitUsd: p.limitUsd, closedPeriods: p.closedPeriods, openCycles, unsownCycles, cycleFarm, farmName, prorratea }),
+    [header, lines, itemMap, p.today, p.isAdmin, p.limitUsd, p.closedPeriods, openCycles, unsownCycles, cycleFarm, farmName, prorratea],
   );
   const suggestions = useMemo(() => (items && scan.trim() ? matchItems(items, scan) : []), [items, scan]);
 
@@ -210,7 +213,8 @@ export function DescargoForm(p: Props) {
     }
     const prev = lines[lines.length - 1];
     const lastCycle = prev?.cycle_id || load<{ cycle_id?: string }>(prefKey)?.cycle_id || "";
-    const line = lineFromItem(it, uuid(), farmCycles.some((c) => c.id === lastCycle) ? lastCycle : "");
+    // Un producto que se prorratea empieza sin piscina (sin centro de costo); se puede elegir una si va directo.
+    const line = lineFromItem(it, uuid(), !prorratea.has(it.code) && farmCycles.some((c) => c.id === lastCycle) ? lastCycle : "");
     touch();
     flushSync(() => {
       setLines((ls) => [...ls, line]);
@@ -595,10 +599,10 @@ export function DescargoForm(p: Props) {
                           <select className="issue-pond" data-line={l.key} data-f="cycle" aria-label={`Piscina de la línea ${idx + 1}`}
                             value={l.cycle_id} aria-invalid={!!showErr(l.key, "cycle") || undefined}
                             onChange={(e) => setCycle(l.key, e.target.value)} onKeyDown={(e) => onCellKey(e, l.key, "cycle")}>
-                            <option value="">Elegir…</option>
+                            <option value="">{prorratea.has(l.item_code) ? "Sin centro de costo (prorratea)" : "Elegir…"}</option>
                             {pondOptions(l.cycle_id)}
                           </select>
-                        ) : (cycleById.get(l.cycle_id)?.pond ?? "—")}
+                        ) : (cycleById.get(l.cycle_id)?.pond ?? (l.cycle_id ? "—" : "Sin centro de costo"))}
                         {(cycleById.get(l.cycle_id)?.farm || cycleById.get(l.cycle_id)?.corrida) && (
                           <span className="cell-sub">{[cycleById.get(l.cycle_id)?.farm, cycleById.get(l.cycle_id)?.corrida].filter(Boolean).join(" · ")}</span>
                         )}
@@ -608,8 +612,8 @@ export function DescargoForm(p: Props) {
                           const cy = cycleById.get(l.cycle_id);
                           const stages = cy?.stages ?? [];
                           const labelOf = (code: string) => stages.find((s) => s.code === code)?.label ?? code;
-                          if (!canEdit) return labelOf(l.phase_code);
-                          if (!l.cycle_id) return <span className="muted">Elige la piscina</span>;
+                          if (!canEdit) return l.cycle_id ? labelOf(l.phase_code) : "Prorratea";
+                          if (!l.cycle_id) return <span className="muted">{prorratea.has(l.item_code) ? "Prorratea" : "Elige la piscina"}</span>;
                           // Alimento solo a Engorde; insumo sin sembrar solo a Preparación; sembrada, Preparación o Engorde.
                           const stage = lineStage(l.kind, cy?.sown !== false, l.phase_code, cy?.received);
                           if (l.kind !== "insumo" || cy?.sown === false) return labelOf(stage);

@@ -28,7 +28,7 @@ export default async function DescargoPage({ params, searchParams }: { params: P
   const isNew = id === "nuevo";
   if (!isNew && !/^[0-9a-f-]{36}$/i.test(id)) notFound();
 
-  const [whRes, farmsRes, cyclesRes, membersRes, periodsRes, issueRes, linesRes, histRes, centersRes, phasesRes] = await Promise.all([
+  const [whRes, farmsRes, cyclesRes, membersRes, periodsRes, issueRes, linesRes, histRes, centersRes, phasesRes, prorrRes] = await Promise.all([
     db.from("warehouses").select("id, name, erp_code, farm_id, active").eq("company_id", cid).order("name"),
     db.from("farms").select("id, code, name").eq("company_id", cid).order("code"),
     db.from("cycles").select("*, ponds(name, farm_id, hectares)").eq("company_id", cid),
@@ -40,6 +40,8 @@ export default async function DescargoPage({ params, searchParams }: { params: P
     // Corrida (cycle_id) y su etapa 30 Engorde, que es el centro de costo del alimento.
     db.from("cost_centers").select("id, parent_id, code, path, name, kind, cycle_id").eq("company_id", cid),
     db.from("cost_phases").select("code, name, sort_order").eq("company_id", cid).order("sort_order"),
+    // Productos que se prorratean (migración 0036): pueden ir sin piscina. Sin la columna, ninguno.
+    db.from("product_accounts").select("product_code, movement, prorratea").eq("company_id", cid).in("movement", ["todos", "descargo"]).range(0, 9999),
   ]);
 
   if (whRes.error?.code === "42P01") {
@@ -149,6 +151,7 @@ export default async function DescargoPage({ params, searchParams }: { params: P
         initialStock={initialStock}
         limitUsd={limitUsd}
         lastIssues={lastIssues}
+        prorrateaCodes={prorrateaCodes((prorrRes.error ? [] : prorrRes.data ?? []) as { product_code: string; movement: string; prorratea: boolean }[])}
       />
 
       {issue && (status === "borrador" || (status === "confirmado" && isAdmin)) && (isAdmin || issue.created_by === user.id) && (
@@ -233,4 +236,11 @@ function historyDetail(action: string, d: any): string {
     return `${d.lines.length} línea(s) · USD ${total.toFixed(2)}${d.date ? ` · ${fmtDate(d.date)}` : ""}${d.status ? ` · ${STATUS_LABEL[d.status as IssueStatus] ?? d.status}` : ""}`;
   }
   return "";
+}
+
+/** Productos que se prorratean en el descargo: manda la fila «descargo» si existe, si no la general (como product_account_for). */
+function prorrateaCodes(rows: { product_code: string; movement: string; prorratea: boolean }[]): string[] {
+  const by = new Map<string, boolean>();
+  for (const r of rows) if (r.movement === "descargo" || !by.has(r.product_code)) by.set(r.product_code, r.prorratea);
+  return [...by].filter(([, v]) => v).map(([k]) => k);
 }
