@@ -32,9 +32,10 @@ export default async function PondsPage({ searchParams }: { searchParams: Promis
   const { error, ok, form, ver, cam, nuevo, piscina, editar } = await searchParams;
   const { supabase, membership } = await requireCompany();
   const isAdmin = membership.role === "admin";
-  const { data } = await supabase.from("ponds").select("id, name, number, kind, hectares, status, cycles(*)").order("name");
-  // Camaronera de cada piscina (migración 0009). Sin la migración, las consultas fallan y no se muestra.
-  const [farmsRes, pondFarmRes] = await Promise.all([
+  // Las tres lecturas van juntas (antes la de piscinas iba sola primero: un viaje más a Supabase).
+  // Camaronera de cada piscina (migración 0009). Sin la migración, esas consultas fallan y no se muestra.
+  const [{ data }, farmsRes, pondFarmRes] = await Promise.all([
+    supabase.from("ponds").select("id, name, number, kind, hectares, status, cycles(*)").order("name"),
     supabase.from("farms").select("id, code, name").eq("company_id", membership.company_id).order("code"),
     supabase.from("ponds").select("id, farm_id"),
   ]);
