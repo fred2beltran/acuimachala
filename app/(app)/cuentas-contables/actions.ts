@@ -53,6 +53,18 @@ export async function saveTransferAccounts(f: FormData) {
   done("Cuentas de transferencias guardadas");
 }
 
+/** Contrapartida (debe) del diario de prorrateo de descargos sin centro de costo (migración 0038). */
+export async function saveProrrateoAccount(f: FormData) {
+  const { db, cid } = await admin();
+  const account = str(f, "prorrateo_account");
+  if (!account || !isAccount(account)) fail("La cuenta del prorrateo debe ser un código como 1.2.03.01.001.");
+  const { error } = await db.from("inventory_settings").upsert({ company_id: cid, prorrateo_account: account, prorrateo_account_name: str(f, "prorrateo_account_name") }, { onConflict: "company_id" });
+  if (error) fail(error.code === "42703" || error.code === "PGRST204" ? "Falta ejecutar la migración 0038_prorrateo_contrapartida.sql en Supabase." : error);
+  await db.rpc("accounting_rebuild", { cid, d1: "2000-01-01", d2: "2999-12-31" });
+  revalidatePath("/diarios");
+  done("Cuenta del prorrateo guardada");
+}
+
 /** Crea o cambia las cuentas de un producto. */
 export async function saveAccount(f: FormData) {
   const { db, cid } = await admin();
