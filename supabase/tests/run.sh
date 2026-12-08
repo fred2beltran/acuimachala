@@ -30,12 +30,13 @@ $P -d t -f "$DIR/indirectos_test.sql"
 # 0036 y 0037 se pueden repetir (y deben volver a correrse si se repite 0034, que reescribe los checks de origen).
 $P -d t -f "$DIR/../migrations/0036_prorratea_producto.sql"
 $P -d t -f "$DIR/../migrations/0037_prorrateo_descargos.sql"
+$P -d t -f "$DIR/../migrations/0038_prorrateo_contrapartida.sql"
 $P -d t -f "$DIR/prorratea_test.sql"
 $P -d t -f "$DIR/prorrateo_test.sql"
 # Recodificación (0033) sobre datos con la codificación anterior; dos veces para ver que es repetible.
 $P -c "create database t2" >/dev/null
 $P -d t2 -f "$DIR/auth_stub.sql"
-for f in "$DIR"/../migrations/*.sql; do case "$f" in *0033_*|*0034_*|*0035_*|*0036_*|*0037_*) continue;; esac; $P -d t2 -f "$f"; done
+for f in "$DIR"/../migrations/*.sql; do case "$f" in *0033_*|*0034_*|*0035_*|*0036_*|*0037_*|*0038_*) continue;; esac; $P -d t2 -f "$f"; done
 $P -d t2 -f "$DIR/recodificar_test.sql"
 $P -d t2 -f "$DIR/../migrations/0033_codificacion_centros_costo.sql"
 $P -d t2 -f "$DIR/recodificar_check.sql"
@@ -46,3 +47,4 @@ $P -d t2 -f "$DIR/../migrations/0034_precriaderos_transferencias.sql"
 $P -d t2 -f "$DIR/../migrations/0035_indirectos_camaronera.sql"
 $P -d t2 -f "$DIR/../migrations/0036_prorratea_producto.sql"
 $P -d t2 -f "$DIR/../migrations/0037_prorrateo_descargos.sql"
+$P -d t2 -f "$DIR/../migrations/0038_prorrateo_contrapartida.sql"

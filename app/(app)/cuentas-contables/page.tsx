@@ -8,7 +8,7 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { requireCompany } from "@/lib/data";
 import { CostosTabs } from "../costos/CostosHead";
 import { MOVEMENTS, type Movement } from "@/lib/cuentas-contables";
-import { deleteAccount, importAccounts, saveAccount, saveTransferAccounts } from "./actions";
+import { deleteAccount, importAccounts, saveAccount, saveProrrateoAccount, saveTransferAccounts } from "./actions";
 
 export const metadata: Metadata = { title: "Cuentas contables" };
 export const dynamic = "force-dynamic";
@@ -42,6 +42,8 @@ export default async function CuentasContablesPage({ searchParams }: { searchPar
   // Cuentas de transferencias biológicas (migración 0034): sin la columna, no se muestra el bloque.
   const inv = (invRes.data ?? {}) as Record<string, string | null>;
   const hasTransfer = !invRes.error && (invRes.data == null || "transfer_debit_account" in inv);
+  // Contrapartida del prorrateo de descargos (migración 0038).
+  const hasProrrateoAcc = !invRes.error && (invRes.data == null || "prorrateo_account" in inv);
   const missingTable = accRes.error && ["42P01", "PGRST205"].includes(accRes.error.code ?? "");
   const all = (accRes.data ?? []) as unknown as Row[];
 
@@ -124,6 +126,18 @@ export default async function CuentasContablesPage({ searchParams }: { searchPar
           {!hasProrratea && (
             <section className="notice amarillo" role="status">
               <p><b>Falta la columna Prorratea.</b> Ejecuta la migración <code>0036_prorratea_producto.sql</code> en el editor SQL de Supabase y recarga esta página: aparecerá la casilla en cada producto.</p>
+            </section>
+          )}
+
+          {hasProrrateoAcc && (
+            <section className="panel" aria-labelledby="prorrateo-acc">
+              <header className="panel-head"><h2 id="prorrateo-acc">Prorrateo de descargos</h2></header>
+              <p className="panel-note">En el descargo sin centro de costo (productos con Prorratea) la cuenta débito del producto es transitoria. Al prorratear, esa cuenta pasa al haber sin centro y esta cuenta va al debe con el centro de cada piscina.</p>
+              <form action={saveProrrateoAccount} className="panel-body form-grid">
+                <label>Contrapartida (debe)<input name="prorrateo_account" defaultValue={inv.prorrateo_account ?? "1.2.03.01.001"} required pattern="[0-9]+(\.[0-9]+)*" inputMode="decimal" /></label>
+                <label>Nombre<input name="prorrateo_account_name" defaultValue={inv.prorrateo_account_name ?? "ANIMALES VIVOS EN CRECIMIENTO"} /></label>
+                <div className="form-end"><SubmitButton>Guardar cuenta</SubmitButton></div>
+              </form>
             </section>
           )}
 

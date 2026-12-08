@@ -38,6 +38,9 @@ begin
   if eid is null then raise exception 'FALLO: sin diario de prorrateo'; end if;
   if (select status from accounting_entries where id = eid) <> 'listo' then raise exception 'FALLO: diario (%)', (select missing from accounting_entries where id = eid); end if;
   if exists (select 1 from accounting_entry_lines where entry_id = eid and debit > 0 and cost_center_code is null) then raise exception 'FALLO: debe sin centro'; end if;
+  -- Regla 0038: debe 1.2.03.01.001 con centro; haber la cuenta transitoria del producto sin centro.
+  if exists (select 1 from accounting_entry_lines where entry_id = eid and debit > 0 and account_code <> '1.2.03.01.001') then raise exception 'FALLO: contrapartida del debe'; end if;
+  if (select count(*) from accounting_entry_lines where entry_id = eid and credit > 0) <> 1 then raise exception 'FALLO: una sola línea de haber'; end if;
   if (select sum(credit) from accounting_entry_lines where entry_id = eid and account_code = '5.1.01.01.001' and cost_center_code is null) <> 100.10 then raise exception 'FALLO: haber'; end if;
   if (select description from accounting_entries where id = eid) not like 'Prorrateo PRO-%partes iguales%Diésel bombeo' then raise exception 'FALLO: concepto (%)', (select description from accounting_entries where id = eid); end if;
 end $$;

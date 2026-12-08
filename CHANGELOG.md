@@ -7,6 +7,16 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.24.3 — sin publicar
+
+Regla contable del diario de prorrateo (Freddy).
+
+- En el descargo sin centro de costo, la cuenta débito del producto es transitoria (por ejemplo 5.1.01.04.022 Suministros materiales y repuestos). En el diario de Prorrateo esa misma cuenta va al **haber** sin centro, y la contrapartida en el **debe** es 1.2.03.01.001 Animales vivos en crecimiento con el centro de la etapa de cada piscina.
+- La contrapartida se puede cambiar en Cuentas contables › Prorrateo de descargos.
+- Los diarios de prorrateo que aún no se exportaron se rearman con la regla al correr la migración.
+
+Migración: `0038_prorrateo_contrapartida.sql`.
+
 ## 0.24.2 — sin publicar
 
 Rendimiento medido con Lighthouse (móvil simulado) en Bienvenida e Ingreso.
