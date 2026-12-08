@@ -194,66 +194,6 @@ export async function deleteMovement(f: FormData) {
   done(path, "Registro eliminado");
 }
 
-// Prorrateo ------------------------------------------------------------------------
-export async function createRule(f: FormData) {
-  const { db, cid } = await admin();
-  const path = "/costos/prorrateo";
-  const basis = str(f, "basis");
-  let fixed: Record<string, number> | null = null;
-  if (basis === "fijo") {
-    // Una línea por destino: "1.12.001.2601.30 = 60".
-    const lines = (str(f, "fixed") ?? "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-    const { data: centers } = await db.from("cost_centers").select("id, path").eq("company_id", cid);
-    const byPath = new Map((centers ?? []).map((c) => [c.path.toUpperCase(), c.id]));
-    fixed = {};
-    for (const l of lines) {
-      const m = /^(\S+)\s*[=:;]\s*([\d.,]+)\s*%?$/.exec(l);
-      const id = m && byPath.get(m[1].toUpperCase());
-      if (!m || !id) fail(path + "?nuevo=regla", `No entiendo la línea «${l}». Usa: código del centro = peso`);
-      fixed[id] = Number(m[2].replace(",", "."));
-    }
-    if (Object.keys(fixed).length === 0) fail(path + "?nuevo=regla", "Indica al menos un centro destino con su peso.");
-  }
-  const { error } = await db.from("allocation_rules").insert({
-    company_id: cid,
-    name: str(f, "name"),
-    from_center_id: str(f, "from_center_id"),
-    basis,
-    scope_path: basis === "fijo" ? null : str(f, "scope_path"),
-    fixed_shares: fixed,
-    step_order: num(f, "step_order") ?? 100,
-    valid_from: periodFrom(f) ?? undefined,
-    ...(str(f, "target_stage") ? { target_stage: str(f, "target_stage") } : {}),
-  });
-  if (error) fail(path + "?nuevo=regla", error);
-  done(path, `Regla ${str(f, "name")} creada`);
-}
-
-export async function deleteRule(f: FormData) {
-  const { db } = await admin();
-  const { error } = await db.from("allocation_rules").delete().eq("id", str(f, "id") ?? "");
-  if (error) fail("/costos/prorrateo", error);
-  done("/costos/prorrateo", "Regla eliminada");
-}
-
-export async function runAllocation(f: FormData) {
-  const { db, cid } = await admin();
-  const p = periodFrom(f);
-  const path = back(f, "/costos/prorrateo");
-  if (!p) fail(path, "Elige un período");
-  const { error } = await db.rpc("run_allocation", { cid, p });
-  if (error) fail(path, error);
-  done(path, `Prorrateo de ${periodLabel(p)} aplicado`);
-}
-
-export async function reverseAllocation(f: FormData) {
-  const { db } = await admin();
-  const path = back(f, "/costos/prorrateo");
-  const { error } = await db.rpc("reverse_allocation", { run: str(f, "id") });
-  if (error) fail(path, error);
-  done(path, "Prorrateo reversado");
-}
-
 // Cierre y lotes -----------------------------------------------------------------------
 export async function closePeriod(f: FormData) {
   const { db, cid } = await admin();

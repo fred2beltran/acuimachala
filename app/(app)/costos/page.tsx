@@ -17,7 +17,6 @@ export const metadata: Metadata = { title: "Costos" };
 
 type Search = { periodo?: string; ok?: string; error?: string; nuevo?: string; editar?: string; etapas?: string };
 const NEW_KINDS: CenterKind[] = ["servicio", "administrativo", "comun", "agrupador"];
-const SHARED: CenterKind[] = ["servicio", "comun", "administrativo"];
 
 export default async function CostosPage({ searchParams }: { searchParams: Promise<Search> }) {
   const sp = await searchParams;
@@ -49,7 +48,6 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
   const pondsPerFarm = new Map(farmNodes.map((f) => [f.center.id, allRows.filter((r) => r.center.parent_id === f.center.id && r.center.pond_id).length]));
   const parentChoices = allRows.filter((r) => !r.center.parent_id || r.center.farm_id || (r.center.kind === "agrupador" && !r.center.pond_id));
   const root = rows.find((r) => r.center.parent_id == null);
-  const pending = allRows.filter((r) => SHARED.includes(r.center.kind)).reduce((a, r) => a + r.own.period, 0);
   // Descargos sin centro de costo (Prorratea) que esperan su prorrateo (migración 0037).
   const proPending = (await pendingProrrateo(db, cid)) ?? 0;
   const postable = postableCenters(allRows);
@@ -101,10 +99,9 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
         </div>
         <div className="tile tile-wide">
           <p className="tile-label">Por repartir</p>
-          <p className="tile-value"><span className="unit unit-pre">USD</span>{fmt(pending + proPending, 2)}</p>
+          <p className="tile-value"><span className="unit unit-pre">USD</span>{fmt(proPending, 2)}</p>
           <p className="tile-foot">
-            {Math.abs(pending) < 0.005 && proPending < 0.005 ? "Los centros de servicio quedaron en cero" : <Link href={`/costos/prorrateo?${qp}`}>Correr el prorrateo del mes</Link>}
-            {proPending >= 0.005 && <><br />Incluye USD {fmt(proPending, 2)} de descargos sin centro de costo</>}
+            {proPending < 0.005 ? "No hay descargos sin centro de costo por prorratear" : <Link href={`/costos/prorrateo?${qp}`}>Prorratear los descargos sin centro de costo</Link>}
           </p>
         </div>
       </section>
@@ -326,7 +323,7 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
               <label>Hectáreas<input name="hectares" type="number" inputMode="decimal" step="0.01" min="0.01" /></label>
               <label>Código en el ERP<input name="erp_code" autoComplete="off" /></label>
             </div>
-            <p className="muted small-note">Solo para centros de administración y servicios de una camaronera (901 a 905 en el ERP): reciben costos compartidos que luego se prorratean a las corridas. Las piscinas no se crean aquí: se crean en Piscinas, y sus corridas y etapas se crean solas al sembrar. Los costos llegan solos desde el ERP (bodega, siembra).</p>
+            <p className="muted small-note">Solo para centros de administración y servicios de una camaronera (901 a 905 en el ERP): reciben costos compartidos de la camaronera. Las piscinas no se crean aquí: se crean en Piscinas, y sus corridas y etapas se crean solas al sembrar. Los costos llegan solos desde el ERP (bodega, siembra).</p>
             <SubmitButton>Crear centro</SubmitButton>
           </form>
         </Drawer>

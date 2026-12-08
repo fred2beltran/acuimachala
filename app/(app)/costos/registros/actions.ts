@@ -1,6 +1,6 @@
 "use server";
 // Registro de costos (antes "gastos"): de un ciclo o de todos los ciclos activos de una camaronera.
-// Los de todos los ciclos van al centro de servicio de la camaronera y se prorratean (migración 0013).
+// Los de todos los ciclos van al centro de servicio de la camaronera (el prorrateo por reglas se quitó en 0039).
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireCompany } from "@/lib/data";
@@ -57,15 +57,6 @@ async function names(db: Db, companyId: string, f: FormData) {
   };
 }
 
-/** Vuelve a correr el prorrateo del mes (reemplaza el anterior). Devuelve una frase para el mensaje. */
-async function prorate(db: Db, companyId: string, date: string): Promise<string> {
-  const { data: run, error } = await db.rpc("run_allocation", { cid: companyId, p: periodOf(date) });
-  if (error) return ` No se pudo prorratear (${error.message}); córrelo en Costos › Prorrateo.`;
-  const { data } = await db.from("allocation_runs").select("warnings").eq("id", run as string).maybeSingle();
-  const warns = (data?.warnings as string[] | undefined) ?? [];
-  return warns.length > 0 ? ` Aviso del prorrateo: ${warns.join("; ")}.` : " y se prorrateó entre los ciclos activos";
-}
-
 function refresh(cycleId?: unknown) {
   revalidatePath("/costos", "layout");
   revalidatePath("/");
@@ -110,7 +101,6 @@ export async function saveCost(f: FormData) {
   if (error) fail(friendly(error));
   const num = docLabel("expenses", data!.doc_number as number | null);
   let msg = `Costo ${num} guardado`.replace("  ", " ");
-  if (toAll) msg += await prorate(db, companyId, data!.date as string);
   refresh(cycleId);
   redirect(withParam(back, "ok", msg));
 }
@@ -139,10 +129,6 @@ export async function updateCost(f: FormData) {
   if (error) fail(friendly(error));
   if (!data) fail("Solo la administración corrige costos.");
   let msg = `Costo ${docLabel("expenses", data!.doc_number as number | null)} corregido`;
-  if (!old!.cycle_id) {
-    msg += await prorate(db, companyId, data!.date as string);
-    if (periodOf(old!.date as string) !== periodOf(data!.date as string)) await prorate(db, companyId, old!.date as string);
-  }
   refresh(old!.cycle_id);
   redirect(withParam(back, "ok", msg));
 }
@@ -162,7 +148,6 @@ async function setVoided(f: FormData, voided: boolean) {
   if (error) fail(friendly(error));
   if (!data) fail("Solo la administración anula o reactiva costos.");
   let msg = `Costo ${docLabel("expenses", data!.doc_number as number | null)} ${voided ? "anulado" : "reactivado"}`;
-  if (!data!.cycle_id) msg += await prorate(db, data!.company_id as string, data!.date as string);
   refresh(data!.cycle_id);
   redirect(withParam(back, "ok", msg));
 }
@@ -201,7 +186,6 @@ export async function copyRecurring(f: FormData) {
   const { error } = await db.from("expenses").insert(rows);
   if (error) redirect(withParam(back, "error", friendly(error)));
   let msg = `${rows.length} ${rows.length === 1 ? "costo recurrente copiado" : "costos recurrentes copiados"}`;
-  if (rows.some((r) => r.cycle_id == null)) msg += await prorate(db, cid, period);
   refresh();
   redirect(withParam(back, "ok", msg));
 }

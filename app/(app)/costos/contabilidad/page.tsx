@@ -75,7 +75,7 @@ export default async function ContabilidadPage({ searchParams }: { searchParams:
           <span className={`status ${STATUS_LABEL[status].cls}`}>{STATUS_LABEL[status].text}</span>
         </header>
         <ol className="panel-body steps">
-          <li>Registra los costos compartidos del mes y <Link href={`/costos/prorrateo?periodo=${period.slice(0, 7)}`}>corre el prorrateo</Link>.</li>
+          <li><Link href={`/costos/prorrateo?periodo=${period.slice(0, 7)}`}>Prorratea</Link> los descargos sin centro de costo del mes.</li>
           <li>Cierra el mes: desde ese momento no se puede registrar ni editar nada con fecha de ese mes.</li>
           <li>Genera los asientos, revísalos y apruébalos. El ERP los toma por la API, o descargas el archivo y lo importas.</li>
           <li>Cuando el ERP confirma el asiento, el mes queda contabilizado y ya no se puede reabrir.</li>

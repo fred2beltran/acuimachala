@@ -35,21 +35,12 @@ export const KIND_LABEL: Record<CenterKind, string> = {
   etapa: "Etapa de la corrida",
 };
 
-export const BASIS_LABEL: Record<string, string> = {
-  hectareas: "Hectáreas",
-  hectareas_dia: "Hectáreas-día",
-  dias: "Días de corrida",
-  kg_alimento: "Kg de alimento",
-  muestreos: "Número de muestreos",
-  fijo: "Porcentajes fijos",
-};
-
 export const SOURCE_LABEL: Record<string, string> = {
   feeding: "Alimentación",
   stocking: "Siembra",
   expense: "Costo registrado",
   manual: "Registro manual",
-  allocation: "Prorrateo",
+  prorrateo: "Prorrateo de descargos",
   traspaso: "Traspaso de preparación",
   insumo: "Insumo de bodega",
   transferencia: "Transferencia de juveniles",
@@ -173,7 +164,7 @@ export function centerCode(c: Pick<Center, "erp_code" | "path" | "cycle_id">, ph
 }
 
 /** Movimientos de cada lote: los internos (prorrateo y traspasos) van aparte de los consumos. */
-export const INTERNAL_SOURCES = new Set(["allocation", "traspaso", "transferencia"]);
+export const INTERNAL_SOURCES = new Set(["traspaso", "transferencia"]);
 export const movementsFor = <T extends Pick<Movement, "source_type">>(kind: JournalKind, all: T[]) =>
   all.filter((m) => (kind === "prorrateo") === INTERNAL_SOURCES.has(m.source_type));
 

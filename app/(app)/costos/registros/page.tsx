@@ -70,7 +70,7 @@ export default async function CostRecordsPage({ searchParams }: { searchParams: 
         <div className="tile tile-wide">
           <p className="tile-label">De todos los ciclos activos</p>
           <p className="tile-value"><span className="unit unit-pre">USD</span>{fmt(shared, 2)}</p>
-          <p className="tile-foot">Indirectos: se prorratean por hectáreas y días</p>
+          <p className="tile-foot">Indirectos: quedan en el centro de servicio</p>
         </div>
       </section>
 
@@ -107,7 +107,7 @@ export default async function CostRecordsPage({ searchParams }: { searchParams: 
                     <td>{fmtDate(r.date)}</td>
                     <td className="cell-wrap">
                       {assignText(r)}
-                      <span className="cell-sub">{r.cycle_id ? (STAGE[r.phase_code] ?? "Etapa automática") : "Prorrateado"}{r.recurring ? " · recurrente" : ""}</span>
+                      <span className="cell-sub">{r.cycle_id ? (STAGE[r.phase_code] ?? "Etapa automática") : "Centro de servicio"}{r.recurring ? " · recurrente" : ""}</span>
                     </td>
                     <td className="cell-wrap">
                       {categoryLabel(r.category)}
@@ -158,7 +158,7 @@ export default async function CostRecordsPage({ searchParams }: { searchParams: 
                 <label>Motivo de la anulación
                   <input name="void_reason" required placeholder="Ej. factura registrada dos veces" />
                 </label>
-                <p className="muted small-note">El costo no se borra: conserva su número y deja de contar en Costos.{!editing.cycle_id && " El prorrateo del mes se vuelve a calcular."}</p>
+                <p className="muted small-note">El costo no se borra: conserva su número y deja de contar en Costos.</p>
                 <SubmitButton className="danger-ghost" pending="Anulando…" confirm="¿Anular este costo?">Anular costo</SubmitButton>
               </form>
             </>

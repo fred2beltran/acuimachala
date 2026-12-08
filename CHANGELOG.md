@@ -7,6 +7,17 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.25.0 — sin publicar
+
+Se quita el prorrateo mensual por reglas (Freddy). El único prorrateo es el de los descargos sin centro de costo, que no cambia.
+
+- Costos › Prorrateo muestra solo «Descargos por prorratear» y «Prorrateos de descargos». Ya no están «Prorrateo del mes», «Correr prorrateo», las reglas (901 a 905) ni su historial.
+- La migración borra las reglas, las corridas del prorrateo y sus movimientos de costo, sin dejar histórico, y las funciones que los usaban. Los centros indirectos 901 a 905 siguen, pero ya no crean reglas.
+- El costo indirecto de cada corrida (ficha e indicadores) ahora es lo que recibió del prorrateo de descargos.
+- «Por repartir» (Costos) muestra solo los descargos sin centro de costo por prorratear.
+
+Migración: `0039_quitar_prorrateo_por_reglas.sql`.
+
 ## 0.24.3 — sin publicar
 
 Regla contable del diario de prorrateo (Freddy).
