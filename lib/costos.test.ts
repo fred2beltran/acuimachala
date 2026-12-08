@@ -61,9 +61,9 @@ describe("asientos para el ERP", () => {
     { id: "m1", cost_center_id: "p10c", cost_element_id: "alim", date: "2026-09-02", amount: "150.00", source_type: "feeding" },
     { id: "m2", cost_center_id: "p10c", cost_element_id: "alim", date: "2026-09-03", amount: 160, source_type: "feeding" },
     { id: "m3", cost_center_id: "bomb", cost_element_id: "comb", date: "2026-09-15", amount: 1000, source_type: "manual" },
-    { id: "a0", cost_center_id: "bomb", cost_element_id: "comb", date: "2026-09-30", amount: -1000, source_type: "allocation" },
-    { id: "a1", cost_center_id: "p10c", cost_element_id: "comb", date: "2026-09-30", amount: 772.73, source_type: "allocation" },
-    { id: "a2", cost_center_id: "p2c", cost_element_id: "comb", date: "2026-09-30", amount: 227.27, source_type: "allocation" },
+    { id: "a0", cost_center_id: "bomb", cost_element_id: "comb", date: "2026-09-30", amount: -1000, source_type: "traspaso" },
+    { id: "a1", cost_center_id: "p10c", cost_element_id: "comb", date: "2026-09-30", amount: 772.73, source_type: "traspaso" },
+    { id: "a2", cost_center_id: "p2c", cost_element_id: "comb", date: "2026-09-30", amount: 227.27, source_type: "traspaso" },
   ];
 
   it("elige el mapeo del tipo de centro antes que el general", () => {

@@ -310,7 +310,7 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
                 <Metric ej={ej} info="margen" label="Margen" value={`USD ${fmt(k.margin)}`} bad={k.revenue > 0 && k.margin < 0} />
               </dl>
             </div>
-            {(data.indirectCost ?? 0) !== 0 && <p className="panel-foot">Incluye USD {fmt(data.indirectCost, 2)} de costos de todos los ciclos activos (prorrateo).</p>}
+            {(data.indirectCost ?? 0) !== 0 && <p className="panel-foot">Incluye USD {fmt(data.indirectCost, 2)} prorrateados de descargos sin centro de costo.</p>}
             {corridaCode && <p className="panel-foot">Código de la corrida <b>{corridaCode}</b>: sus costos van a las etapas {corridaCode}.10 a .90.</p>}
             <p className="panel-foot">Ver todos los registros en <Link href={href("historial")} replace scroll={false}>Historial</Link> o descargar el <a href={`/ciclos/${id}/excel`}>Excel del ciclo</a>.</p>
           </section>
