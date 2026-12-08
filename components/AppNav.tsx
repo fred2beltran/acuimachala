@@ -19,6 +19,8 @@ type Props = {
   isOwner: boolean;
   /** Formulario de "Salir" (acción del servidor). */
   signOut: React.ReactNode;
+  /** Quién tiene la sesión: usuario del ERP y nombre (o correo). */
+  person?: { erpUser: string | null; name: string };
   /** Piscinas sin registro de hoy (alimento, agua) o de la semana (muestreos). */
   pendingByAction?: Partial<Record<Accion, number>> | null;
 };
@@ -30,7 +32,7 @@ type Group = { label: string; items: Item[] };
  * Menú en tres bloques. En computadora: barra lateral con Hoy, Piscinas y Administración.
  * En el celular: barra fija abajo con Inicio, Registrar (abre lo del día), Piscinas y Más.
  */
-export function AppNav({ company, isAdmin, isOwner, signOut, pendingByAction }: Props) {
+export function AppNav({ company, isAdmin, isOwner, signOut, pendingByAction, person }: Props) {
   const path = usePathname();
   const search = useSearchParams();
   const [sheet, setSheet] = useState<"registrar" | "mas" | null>(null);
@@ -121,6 +123,12 @@ export function AppNav({ company, isAdmin, isOwner, signOut, pendingByAction }: 
       <aside className="sidebar" aria-label="Menú">
         <Link href="/" className="brand" title="Ir al inicio"><BrandLogo size="md" /></Link>
         <div className="side-company">{company}</div>
+        {person && (
+          <p className="side-user" title="Usuario con la sesión abierta">
+            {person.erpUser && <span className="erp-user">{person.erpUser}</span>}
+            <span className="side-user-name">{person.name}</span>
+          </p>
+        )}
         <nav className="side-nav" aria-label="Menú principal">
           {groups.map((g) => (
             <div key={g.label} className="side-group">
@@ -136,6 +144,7 @@ export function AppNav({ company, isAdmin, isOwner, signOut, pendingByAction }: 
       <header className="top">
         <Link href="/" className="brand" title="Ir al inicio"><BrandLogo size="sm" slogan={false} /></Link>
         <div className="company">{company}</div>
+        {person && <span className="top-user erp-user" title={`${person.name}${person.erpUser ? ` · usuario ERP ${person.erpUser}` : ""}`}>{person.erpUser ?? person.name}</span>}
         <ThemeToggle />
       </header>
 

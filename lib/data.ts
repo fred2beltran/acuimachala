@@ -11,7 +11,7 @@ export const COMPANY_COOKIE = "zora_empresa";
 
 /**
  * Usuario y empresa activa. Si pertenece a varias empresas (por ejemplo la suya y la demo),
- * la activa es la elegida en el menú (cookie); si no eligió, la primera. Sin empresa, lo manda a crearla.
+ * la activa es la elegida en el menú (cookie); si no eligió, la primera. Sin empresa, lo manda a «Sin acceso».
  */
 export const requireCompany = cache(loadCompany);
 
@@ -43,7 +43,7 @@ async function loadCompany() {
   // Un error de permisos no debe confundirse con "no tiene empresa":
   // eso mandaba al usuario de vuelta al alta y creaba empresas repetidas.
   if (error) throw new Error(`No se pudo leer tu empresa: ${error.message}`);
-  if (!data || data.length === 0) redirect("/empresa/nueva");
+  if (!data || data.length === 0) redirect("/sin-acceso");
   const all = data as unknown as Membership[];
   const chosen = (await cookies()).get(COMPANY_COOKIE)?.value;
   const membership = all.find((m) => m.company_id === chosen) ?? all[0];
