@@ -7,6 +7,15 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.27.0 — sin publicar
+
+Confirmar el correo lleva al ingreso (Freddy).
+
+- El enlace de confirmación del correo acepta la invitación (perfil Campo) y lleva a Ingresar con el correo ya escrito: la persona solo pone su contraseña. Si el enlace ya se usó o venció, lo dice.
+- Se elimina el formulario «Registra tu camaronera» (/empresa/nueva). Una cuenta sin camaronera ve «Tu cuenta aún no tiene acceso» y puede salir.
+
+Sin migración nueva.
+
 ## 0.26.2 — sin publicar
 
 - Crear cuenta: la tabla de usuarios del ERP está en el esquema `comercial` (Freddy). La consulta ahora lee `comercial.usuario`. Agente 1.4.1: actualízalo con `agente/actualizar.ps1`.

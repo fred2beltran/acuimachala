@@ -18,8 +18,10 @@ export const metadata: Metadata = {
   openGraph: { title: `${APP_NAME} · Gestión de camaroneras`, description: DESC, url: SITE_URL, siteName: APP_NAME, locale: "es_EC", type: "website" },
 };
 
-export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string; ok?: string; modo?: string }> }) {
-  const { error, ok, modo } = await searchParams;
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string; ok?: string; modo?: string; email?: string }> }) {
+  const { error, ok, modo, email } = await searchParams;
+  // Después de confirmar el correo llega con ?email=: queda escrito y solo falta la contraseña.
+  const knownEmail = !modo && email && email.includes("@") ? email.slice(0, 254) : undefined;
   const signup = modo === "registro";
   return (
     <div className="auth">
@@ -50,10 +52,10 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
                 <span id="ced-help" className="help">10 dígitos, sin guion. Debe estar registrada en el ERP Jireh.</span>
               </label>
             )}
-            <label>Correo<input name="email" type="email" required autoComplete="email" inputMode="email" /></label>
+            <label>Correo<input name="email" type="email" required autoComplete="email" inputMode="email" defaultValue={knownEmail} /></label>
             <label>
               Contraseña
-              <input name="password" type="password" required minLength={8} autoComplete={signup ? "new-password" : "current-password"} aria-describedby={signup ? "pw-help" : undefined} />
+              <input name="password" type="password" required minLength={8} autoFocus={!!knownEmail} autoComplete={signup ? "new-password" : "current-password"} aria-describedby={signup ? "pw-help" : undefined} />
               {signup && <span id="pw-help" className="help">Mínimo 8 caracteres.</span>}
             </label>
             <SubmitButton pending={signup ? "Creando…" : "Ingresando…"}>{signup ? "Crear cuenta" : "Ingresar"}</SubmitButton>
