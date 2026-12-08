@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { COMPANY_COOKIE, requireCompany } from "@/lib/data";
 import { dayIn } from "@/lib/acciones";
+import { pushCostCentersAfterChange } from "@/lib/centros-erp";
 import { buildRecord, docLabel, isMissingColumn, needsSamplingMigration, RECORD_LABEL, SAMPLING_MIGRATION_MSG, withoutDetail, type RecordKind } from "@/lib/registro";
 
 const str = (f: FormData, k: string) => {
@@ -52,6 +53,8 @@ export async function createPond(f: FormData) {
     ...(str(f, "farm_id") ? { farm_id: str(f, "farm_id") } : {}),
   });
   if (error) fail("/piscinas", error.code === "23505" && !error.message.includes("number") ? "Ya existe una piscina con ese nombre en esa camaronera" : friendly(error), "&form=piscina");
+  // Piscina o pre-criadero al ERP si el envío está activo (migración 0041).
+  await pushCostCentersAfterChange(supabase, membership.company_id);
   revalidatePath("/piscinas");
   redirect(`/piscinas?ok=${encodeURIComponent(`Piscina ${str(f, "name")} creada`)}`);
 }
@@ -74,6 +77,7 @@ export async function updatePond(f: FormData) {
     ...(str(f, "kind") ? { kind: str(f, "kind") === "precriadero" ? "precriadero" : "piscina" } : {}),
   }).eq("id", id).eq("company_id", membership.company_id);
   if (error) fail(back, error.code === "23505" && !error.message.includes("number") ? "Ya existe una piscina con ese nombre en esa camaronera" : friendly(error), extra);
+  await pushCostCentersAfterChange(supabase, membership.company_id);
   revalidatePath("/piscinas");
   revalidatePath("/costos", "layout");
   redirect(`/piscinas?ok=${encodeURIComponent(`Piscina ${str(f, "name")} actualizada`)}`);
@@ -101,6 +105,8 @@ export async function startCycle(f: FormData) {
     if (isMissingColumn(error) || error.code === "PGRST204") fail(back, "Falta ejecutar la migración 0033_codificacion_centros_costo.sql en Supabase.", extra);
     fail(back, error.code === "23505" ? "Alguna de esas piscinas ya tiene una corrida abierta." : friendly(error), extra);
   }
+  // Corrida y etapas .10 a .90 al ERP si el envío está activo (migración 0041).
+  await pushCostCentersAfterChange(supabase, membership.company_id);
   await supabase.from("ponds").update({ status: "preparacion" }).in("id", pondIds).eq("company_id", membership.company_id).neq("status", "preparacion");
   revalidatePath("/piscinas");
   revalidatePath("/corridas");

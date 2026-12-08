@@ -5,6 +5,7 @@ import { requireCompany } from "@/lib/data";
 import { dayIn } from "@/lib/acciones";
 import type { StockItem } from "@/lib/bodega";
 import { loadWarehouseStock } from "@/lib/inventario-erp";
+import { pushCostCentersAfterChange } from "@/lib/centros-erp";
 import { checkSowing, larvaItems, type SowingForm } from "@/lib/siembra";
 
 export type LarvaStockResult = { ok: true; items: StockItem[]; at: string } | { ok: false; message: string };
@@ -73,6 +74,8 @@ export async function sowAction(f: SowingForm): Promise<SowResult> {
     if (error.code === "PGRST116") return { ok: false, message: "Esa corrida ya se sembró" };
     return { ok: false, message: error.message };
   }
+  // Si la corrida nació con la siembra, sus centros van al ERP antes del diario (migración 0041).
+  if (!started) await pushCostCentersAfterChange(supabase, cid);
   // Con corrida abierta, la piscina queda Activa (0021).
   await supabase.from("ponds").update({ status: "activa" }).eq("id", f.pond_id).eq("company_id", cid);
   revalidatePath("/piscinas");

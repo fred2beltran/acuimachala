@@ -1,4 +1,4 @@
-# Actualiza el agente instalado en C:\acuimachala-agente con agente.mjs y package.json de esta carpeta.
+# Actualiza el agente instalado en C:\acuimachala-agente con agente.mjs, centros-costo.mjs y package.json de esta carpeta.
 # Ejecutar como administrador. No toca el .env ni node_modules. Se puede volver a ejecutar.
 $ErrorActionPreference = "Stop"
 $dir  = "C:\acuimachala-agente"
@@ -8,12 +8,13 @@ $src  = $PSScriptRoot
 $bak = Join-Path $dir ("respaldo-" + (Get-Date -Format "yyyyMMdd-HHmmss"))
 New-Item -ItemType Directory $bak | Out-Null
 Copy-Item "$dir\agente.mjs", "$dir\package.json" $bak
+if (Test-Path "$dir\centros-costo.mjs") { Copy-Item "$dir\centros-costo.mjs" $bak }
 
 # Detener y esperar a que la tarea quede detenida: si sigue "En ejecución", Start no arranca otra.
 Stop-ScheduledTask -TaskName $name
 for ($i = 0; $i -lt 20 -and (Get-ScheduledTask -TaskName $name).State -eq "Running"; $i++) { Start-Sleep -Milliseconds 500 }
 
-Copy-Item "$src\agente.mjs", "$src\package.json", "$src\README.md" $dir -Force
+Copy-Item "$src\agente.mjs", "$src\centros-costo.mjs", "$src\package.json", "$src\README.md" $dir -Force
 Start-ScheduledTask -TaskName $name
 
 # Esperar hasta 20 s a que responda.

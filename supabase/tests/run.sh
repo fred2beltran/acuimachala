@@ -12,7 +12,7 @@ P="psql -h $TMP -p $PORT -U postgres -v ON_ERROR_STOP=1 -q"
 $P -c "create database t" >/dev/null
 $P -d t -f "$DIR/auth_stub.sql"
 # 0039 (quita el prorrateo por reglas) va después de las pruebas que lo usan.
-for f in "$DIR"/../migrations/*.sql; do case "$f" in *0039_*|*0040_*) continue;; esac; $P -d t -f "$f"; done
+for f in "$DIR"/../migrations/*.sql; do case "$f" in *0039_*|*0040_*|*0041_*) continue;; esac; $P -d t -f "$f"; done
 # Las pruebas anteriores a 0028 crean alimento, costos y movimientos a mano: se corren sin esos bloqueos.
 $P -d t -c "alter table public.feedings disable trigger feedings_only_from_issue; alter table public.expenses disable trigger expenses_no_manual; alter table public.cost_movements disable trigger cost_movements_no_manual;"
 $P -d t -f "$DIR/rls_test.sql"
@@ -41,10 +41,14 @@ $P -d t -f "$DIR/../migrations/0039_quitar_prorrateo_por_reglas.sql"
 $P -d t -f "$DIR/../migrations/0040_registro_cedula_erp.sql"
 $P -d t -f "$DIR/../migrations/0040_registro_cedula_erp.sql"
 $P -d t -f "$DIR/registro_erp_test.sql"
+# 0041 (centros de costo para el ERP); dos veces para ver que es repetible.
+$P -d t -f "$DIR/../migrations/0041_centros_costo_erp.sql"
+$P -d t -f "$DIR/../migrations/0041_centros_costo_erp.sql"
+$P -d t -f "$DIR/centros_erp_test.sql"
 # Recodificación (0033) sobre datos con la codificación anterior; dos veces para ver que es repetible.
 $P -c "create database t2" >/dev/null
 $P -d t2 -f "$DIR/auth_stub.sql"
-for f in "$DIR"/../migrations/*.sql; do case "$f" in *0033_*|*0034_*|*0035_*|*0036_*|*0037_*|*0038_*|*0039_*|*0040_*) continue;; esac; $P -d t2 -f "$f"; done
+for f in "$DIR"/../migrations/*.sql; do case "$f" in *0033_*|*0034_*|*0035_*|*0036_*|*0037_*|*0038_*|*0039_*|*0040_*|*0041_*) continue;; esac; $P -d t2 -f "$f"; done
 $P -d t2 -f "$DIR/recodificar_test.sql"
 $P -d t2 -f "$DIR/../migrations/0033_codificacion_centros_costo.sql"
 $P -d t2 -f "$DIR/recodificar_check.sql"
@@ -57,3 +61,5 @@ $P -d t2 -f "$DIR/../migrations/0036_prorratea_producto.sql"
 $P -d t2 -f "$DIR/../migrations/0037_prorrateo_descargos.sql"
 $P -d t2 -f "$DIR/../migrations/0038_prorrateo_contrapartida.sql"
 $P -d t2 -f "$DIR/../migrations/0039_quitar_prorrateo_por_reglas.sql"
+$P -d t2 -f "$DIR/../migrations/0040_registro_cedula_erp.sql"
+$P -d t2 -f "$DIR/../migrations/0041_centros_costo_erp.sql"
