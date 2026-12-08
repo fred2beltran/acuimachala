@@ -6,6 +6,7 @@ import { USUARIO_SQL as APP_USUARIO_SQL } from "../lib/registro-erp";
 import { testViaAgent, describeAgentResponse } from "../lib/conexiones-agente";
 import { INVENTARIO_SQL as APP_SQL, readInventory } from "../lib/inventario-erp";
 import { encryptSecret } from "../lib/conexiones-cifrado";
+import { sendCentros } from "../lib/centros-erp";
 
 const CLAVE = "clave-del-agente-de-prueba-0123456789abcdef";
 const seen = [];
@@ -28,10 +29,15 @@ const fakeUser = async (t, cedula) => {
   userSeen.push({ t, cedula });
   return { ok: true, items: cedula === "0705534477" ? usuarioRows([{ usuario_user: "pperez ", usuario_nombre: "Pedro", usuario_apellido: "Pérez" }]) : [] };
 };
+const ccSeen = [];
+const fakeCenters = async (t, p) => {
+  ccSeen.push({ t, p });
+  return { ok: true, resultados: p.filas.map((f, i) => ({ codigo: f.codigo, estado: p.modo === "activo" ? "enviado" : "se_crearia", mensaje: "ok", orden: 45 + i })) };
+};
 let server, url;
 
 beforeAll(async () => {
-  server = createAgent({ clave: CLAVE, permitir: parseAllowList("10.100.46.32:54320"), test: fakeTest, inventory: fakeInventory, user: fakeUser });
+  server = createAgent({ clave: CLAVE, permitir: parseAllowList("10.100.46.32:54320"), test: fakeTest, inventory: fakeInventory, user: fakeUser, costCenters: fakeCenters });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   url = `http://127.0.0.1:${server.address().port}`;
 });
@@ -143,5 +149,53 @@ describe("usuario por cédula", () => {
     expect(userSeen.at(-1).cedula).toBe("0705534477");
     expect((await post({ cedula: "1; drop" })).status).toBe(400);
     expect(await (await post({ cedula: "1710034065" })).json()).toEqual({ ok: true, items: [] });
+  });
+});
+
+describe("centros de costo al ERP", () => {
+  const filas = [
+    { codigo: "1.12.001.", padre: "1.12.", nombre: "CAM 12. PISCINA 01", nivel: 3, movimiento: 0, inicio: null, usuario: "1712514080" },
+    { codigo: "1.12.", padre: "1.", nombre: "CAMARONERA 12", nivel: 2, movimiento: 0, inicio: null, usuario: "1712514080" },
+  ];
+  const post = (body) => fetch(`${url}/v1/centros-costo`, {
+    method: "POST", headers: { authorization: `Bearer ${CLAVE}`, "content-type": "application/json" },
+    body: JSON.stringify({ host: "10.100.46.32", port: 54320, database: "minesadco", user: "sisconti", password: "buena", empresa: "1", sucursal: "1", ...body }),
+  });
+
+  it("valida el pedido antes de tocar el ERP", async () => {
+    const n = ccSeen.length;
+    expect((await post({ modo: "activo", filas: [{ ...filas[0], codigo: "1.12.001'; --" }] })).status).toBe(400);
+    expect((await post({ modo: "borrar", filas })).status).toBe(400);
+    expect(ccSeen.length).toBe(n);
+  });
+
+  it("la app envía por el agente solo datos (sin SQL), ordenados de padre a hijo", async () => {
+    const secret = "x".repeat(40);
+    process.env.CONEXIONES_CLAVE = secret;
+    const conn = {
+      erp_company: "1", erp_branch: "1", confirm_limit_usd: null, mode: "agente", host: "10.100.46.32", port: 54320, database_name: "minesadco",
+      username: "sisconti", password_enc: encryptSecret("buena", secret), ssl_mode: "disable", agent_url: url, agent_key_enc: encryptSecret(CLAVE, secret),
+      cf_access_client_id: null, cf_access_secret_enc: null,
+    };
+    const r = await sendCentros(conn, { empresa: 1, sucursal: 1, modo: "vista_previa", filas });
+    expect(r).toEqual({ ok: true, resultados: [
+      { codigo: "1.12.", estado: "se_crearia", mensaje: "ok", orden: 45 },
+      { codigo: "1.12.001.", estado: "se_crearia", mensaje: "ok", orden: 46 },
+    ] });
+    expect(ccSeen.at(-1).p).toMatchObject({ empresa: 1, sucursal: 1, modo: "vista_previa" });
+    expect(ccSeen.at(-1).t).toMatchObject({ host: "10.100.46.32", password: "buena" });
+  });
+
+  it("un agente anterior a 1.5 pide actualizar", async () => {
+    // Simula la respuesta de un agente sin la ruta.
+    const fakeFetch = async () => new Response(JSON.stringify({ ok: false, error: "ruta", message: "Ruta desconocida" }), { status: 404 });
+    const secret = "x".repeat(40);
+    process.env.CONEXIONES_CLAVE = secret;
+    const conn = {
+      erp_company: "1", erp_branch: "1", confirm_limit_usd: null, mode: "agente", host: "10.100.46.32", port: 54320, database_name: "m",
+      username: "u", password_enc: encryptSecret("p", secret), ssl_mode: "disable", agent_url: "https://agente.example", agent_key_enc: encryptSecret(CLAVE, secret),
+      cf_access_client_id: null, cf_access_secret_enc: null,
+    };
+    expect(await sendCentros(conn, { empresa: 1, sucursal: 1, modo: "activo", filas }, fakeFetch)).toEqual({ ok: false, message: expect.stringMatching(/1\.5/) });
   });
 });

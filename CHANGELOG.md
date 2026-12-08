@@ -7,6 +7,18 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.28.0 — sin publicar
+
+Centros de costo de la app en el ERP (Freddy).
+
+- La estructura nueva (camaronera 1.NN., piscina o pre-criadero 1.NN.PPP., corrida 1.NN.PPP.AAMM. y etapas .10 a .90, más los indirectos 901–905) se crea sola en la tabla `saeccosn` del ERP al crear una camaronera, una piscina o un pre-criadero y al iniciar una corrida. Los centros que el ERP ya tenía (1.01., 1.02.…) quedan como histórico.
+- Como las filas del ERP: agrupadores con punto final y sin movimiento; etapa (nivel 5) sin punto y con movimiento; padre, nivel, orden correlativo, estado N, sucursal de Bodega › Ajustes, fecha de inicio en corrida y etapas, y la cédula de quien lo creó como usuario.
+- Solo INSERT de lo que falta, en una transacción y con consultas fijas: nunca modifica ni borra nada del ERP. Si un código ya existe con otro nombre, avisa y no lo toca.
+- Nueva pestaña Costos › Centros en el ERP: modo (vista previa, activo o apagado), «Ver vista previa» (lee el ERP sin escribir y muestra cada fila tal como se crearía), «Enviar pendientes» y bitácora con estado, motivo, intentos y orden en el ERP. Empieza en vista previa: no escribe en el ERP hasta pasarlo a Activo.
+- Agente 1.5.0: ruta `/v1/centros-costo` y archivo nuevo `centros-costo.mjs`. Actualízalo con `agente/actualizar.ps1`.
+
+Migración: `0041_centros_costo_erp.sql` (después de 0040).
+
 ## 0.27.0 — sin publicar
 
 Confirmar el correo lleva al ingreso (Freddy).

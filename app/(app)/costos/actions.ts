@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { requireCompany } from "@/lib/data";
+import { pushCostCentersAfterChange } from "@/lib/centros-erp";
 import ExcelJS from "exceljs";
 import { buildJournalLines, movementsFor, parseErpStructure, periodLabel, pondNameFor, pondNumber, type JournalKind } from "@/lib/costos";
 import { loadCenters, loadElements, loadMappings, loadPeriodMovements } from "@/lib/costos-data";
@@ -131,6 +132,8 @@ export async function createFarm(f: FormData) {
   if (!/^[0-9]{2}$/.test(code) || code === "00") fail(retry, "El número de la camaronera lleva 2 dígitos (por ejemplo 80).");
   const { error } = await db.from("farms").insert({ company_id: cid, code, name: str(f, "name") ?? `Camaronera ${code}` });
   if (error) fail(retry, error.code === "23505" ? `Ya existe la camaronera ${code}.` : error);
+  // La camaronera y sus indirectos 901–905 van al ERP si el envío está activo (migración 0041).
+  await pushCostCentersAfterChange(db, cid);
   done(path.replace(/[?&]nuevo=camaronera/, ""), `Camaronera ${code} creada`);
 }
 
@@ -145,6 +148,7 @@ export async function updateFarm(f: FormData) {
   const name = str(f, "name") ?? `Camaronera ${code}`;
   const { error } = await db.from("farms").update({ code, name }).eq("id", id).eq("company_id", cid);
   if (error) fail(retry, error.code === "23505" ? `Ya existe la camaronera ${code}.` : error);
+  await pushCostCentersAfterChange(db, cid);
   done(path, `Camaronera ${code} actualizada`);
 }
 
@@ -398,6 +402,7 @@ export async function importErpStructure(f: FormData) {
     await db.from("cost_phases").upsert(structure.phases.map((p, i) => ({ company_id: cid, code: p.code, name: p.name, sort_order: (i + 1) * 10 })));
   }
   const ponds = farms.reduce((a, x) => a + x.ponds.length, 0);
+  await pushCostCentersAfterChange(db, cid);
   done(path, `Estructura del ERP importada: ${created} camaroneras y centros nuevos` +
     (makePonds ? `, ${pondsCreated} piscinas creadas (de ${ponds} en el archivo). Revisa sus hectáreas en Piscinas.` : `. El archivo trae ${ponds} piscinas; marca «Crear las piscinas» para crearlas.`));
 }
