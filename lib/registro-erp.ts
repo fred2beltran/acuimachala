@@ -9,7 +9,7 @@ import { decryptSecret } from "./conexiones-cifrado";
 /** Igual a USUARIO_SQL de agente/agente.mjs (una prueba lo revisa). La cédula viaja como parámetro. */
 export const USUARIO_SQL = `
 SELECT usuario_user, usuario_nombre, usuario_apellido
-FROM usuario
+FROM comercial.usuario
 WHERE empl_cod_empl = $1`;
 
 export const NO_ENCONTRADO = "Usuario no encontrado. Regístralo en el ERP Jireh y vuelve a intentar.";
@@ -64,7 +64,7 @@ export function toErpUser(rows: Record<string, unknown>[]): ErpUser | null {
 }
 
 const sslOption = (mode: SslMode | null) => (!mode || mode === "disable" ? false : mode === "require" ? { rejectUnauthorized: true } : { rejectUnauthorized: false });
-const OLD_AGENT = "El agente del ERP es de una versión anterior: actualízalo a la 1.4 (agente/actualizar.ps1)";
+const OLD_AGENT = "El agente del ERP es de una versión anterior: actualízalo a la 1.4.1 (agente/actualizar.ps1)";
 
 /** Busca la cédula en la tabla usuario del ERP, por el agente o directo. */
 export async function findErpUser(conn: SignupConn, cedula: string, fetchImpl: typeof fetch = fetch): Promise<ErpUserResult> {
@@ -95,7 +95,7 @@ export async function findErpUser(conn: SignupConn, cedula: string, fetchImpl: t
     const body = await res.json().catch(() => null);
     if (res.status === 200 && body?.ok && Array.isArray(body.items)) return { ok: true, user: toErpUser(body.items) };
     if (res.status === 404 && body?.error === "ruta") return { ok: false, message: OLD_AGENT };
-    if (res.status === 200 && body?.ok === false && body.code === "42P01") return { ok: false, message: "El ERP no tiene la tabla usuario esperada" };
+    if (res.status === 200 && body?.ok === false && body.code === "42P01") return { ok: false, message: "No se encontró la tabla comercial.usuario en el ERP. Si el agente es anterior a la 1.4.1, actualízalo (agente/actualizar.ps1)" };
     return { ok: false, message: describeAgentResponse(res.status, body, conn.host).message };
   }
 
@@ -112,7 +112,7 @@ export async function findErpUser(conn: SignupConn, cedula: string, fetchImpl: t
     return { ok: true, user: toErpUser(r.rows) };
   } catch (e) {
     const code = (e as { code?: string })?.code;
-    if (code === "42P01") return { ok: false, message: "El ERP no tiene la tabla usuario esperada" };
+    if (code === "42P01") return { ok: false, message: "No se encontró la tabla comercial.usuario en el ERP" };
     return { ok: false, message: describePgError(e, conn.host) };
   } finally {
     await client.end().catch(() => {});

@@ -18,7 +18,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 
-export const VERSION = "1.4.0";
+export const VERSION = "1.4.1";
 
 // Lee .env sin dependencias (las variables ya definidas tienen prioridad).
 const envFile = join(dirname(fileURLToPath(import.meta.url)), ".env");
@@ -168,11 +168,11 @@ async function inventario(t, values, codigos = null) {
 }
 
 // Usuario del ERP por cédula, para crear la cuenta en la app (versión 1.4): consulta FIJA y de
-// solo lectura. La app manda solo la cédula (10 dígitos); nunca SQL.
+// solo lectura sobre comercial.usuario (1.4.1). La app manda solo la cédula (10 dígitos); nunca SQL.
 // La misma consulta está en lib/registro-erp.ts (modo directo); una prueba revisa que sean iguales.
 export const USUARIO_SQL = `
 SELECT usuario_user, usuario_nombre, usuario_apellido
-FROM usuario
+FROM comercial.usuario
 WHERE empl_cod_empl = $1`;
 
 /** Valida la cédula del pedido. Devuelve un texto de error o la cédula. */
