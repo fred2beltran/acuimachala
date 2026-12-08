@@ -1,3 +1,4 @@
+import { IconCheck } from "./icons";
 import Link from "next/link";
 
 /**
@@ -28,7 +29,7 @@ export function CycleSteps({ current, next, label = "Pasos del ciclo" }: {
           const state = s.n < current ? "is-done" : s.n === current ? "is-current" : undefined;
           return (
             <li key={s.n} className={state} aria-current={s.n === current ? "step" : undefined}>
-              <span className="cycle-step-n" aria-hidden="true">{s.n < current ? "✓" : s.n}</span>
+              <span className="cycle-step-n" aria-hidden="true">{s.n < current ? <IconCheck size={14} /> : s.n}</span>
               <span className="cycle-step-text">
                 <b>{s.title}</b>
                 <span>{s.what}</span>

@@ -117,7 +117,7 @@ export default async function TransferenciasPage({ searchParams }: { searchParam
         <section className="panel" aria-labelledby="lista">
           <header className="panel-head"><h2 id="lista">Transferencias</h2></header>
           <div className="table-wrap">
-            <table>
+            <table className="data">
               <thead>
                 <tr><th scope="col">Documento</th><th scope="col">Fecha</th><th scope="col" className="hide-sm">Tipo</th><th scope="col">Pre-criadero</th><th scope="col">Piscinas</th><th scope="col" className="num">Juveniles</th><th scope="col" className="num hide-sm">Costo USD</th><th scope="col">Estado</th></tr>
               </thead>
@@ -153,7 +153,7 @@ export default async function TransferenciasPage({ searchParams }: { searchParam
           <p className="small-note">{fmtDate(detail.date)}{detail.farm_id && <> · {farmName.get(detail.farm_id)}</>} · {detail.is_final === false ? "Parcial" : "Vaciado final"} · costo repartido por {detail.basis === "libras" ? "libras" : "juveniles"}
             {detail.status === "anulada" && <> · <b>Anulada</b>{detail.void_reason && <> ({detail.void_reason})</>}</>}</p>
           <div className="table-wrap">
-            <table>
+            <table className="data">
               <thead><tr><th scope="col">Pre-criadero</th><th scope="col">Piscina</th><th scope="col" className="num">Juveniles</th><th scope="col" className="num">Libras</th><th scope="col" className="num">% de lo que sale</th><th scope="col" className="num">USD</th></tr></thead>
               <tbody>
                 {[...detail.bio_transfer_lines].sort((a, b) => a.line_no - b.line_no).map((l) => {

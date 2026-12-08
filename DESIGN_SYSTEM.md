@@ -161,6 +161,8 @@ La densidad es de dashboard: separación de 12 px entre tiles y celdas de 10 a 1
 | Registros de hoy | `.today-list`, `.today-icon`, `.meter` | Por acción: "x de N" en texto, barra en océano, "Faltan n" o "Completo" y botón Registrar solo si falta algo. Solo cuenta piscinas sembradas |
 | Curva de crecimiento | `components/GrowthChart.tsx`, `figure.chart.growth-chart`, `.chart-legend`, `.series-ref` | Peso (g) frente a días de cultivo. La corrida actual en océano con puntos; la referencia punteada en gris, con su nombre en la leyenda. "Ver datos" con la tabla |
 | Conexiones a bases de datos | `app/(app)/ajustes/ConnectionForm.tsx`, `.conn-form`, `.conn-host`, `.conn-actions`, `.conn-mode`, `.conn-agent` | Tipo «Directa» o «Por agente (túnel)» en dos opciones; los datos del agente van en un recuadro aparte. Lista en `table.data` con la última prueba como estado con texto (Sin probar, Correcta, Falló). Nueva o editar en el `Drawer`; «Probar conexión» y «Guardar» en el mismo formulario. La contraseña nunca se muestra: al editar va vacía y se mantiene la guardada |
+| Carga | `app/(app)/loading.tsx`, `.skeleton-page`, `.sk`, `.sk-title`, `.sk-tiles`, `.sk-tile`, `.sk-table` | Esqueleto con la forma de la pantalla; el brillo se apaga con `prefers-reduced-motion`. `.spinner` queda para botones |
+| Íconos de estado | `IconCheck`, `IconClose`, `IconAlert` en `components/icons.tsx` | Reemplazan ✓ y ✕ en avisos (`Flash`), pasos del ciclo y botones de quitar |
 | Botones, `.btn-ghost`, `.btn-sm`, `.icon-btn`, `button.secondary` | Primario teal; uno por zona |
 
 ## 4. Patrones

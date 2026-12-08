@@ -1137,3 +1137,26 @@ h1 > .todo-btn { margin-left: var(--space-2); vertical-align: middle; }
 .transfer-form .table-wrap > .btn { margin-top: var(--space-2); }
 .corrida-preview ul { margin: var(--space-1) 0 0; padding-left: var(--space-4); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 .corrida-preview li.error { color: var(--error); }
+
+/* ---------- Pulido UX (v0.24.1, guía ui-ux-pro-max) ---------- */
+/* Íconos SVG en avisos (en vez de ✓): ícono + texto alineados */
+.flash { display: flex; align-items: flex-start; gap: var(--space-2); }
+.flash > svg { flex: 0 0 auto; margin-top: 3px; }
+.yes-mark { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--ok); font-weight: 600; }
+.cycle-step-n svg { display: block; }
+/* Respuesta al tocar: el botón "se hunde" un poco (en el campo se nota que tomó el toque) */
+button:active:not(:disabled), .btn:active, .icon-btn:active:not(:disabled) { transform: translateY(1px); }
+button, .btn { transition: background-color .15s ease, box-shadow .15s ease, transform .08s ease; }
+/* Cabecera de tablas fija al desplazar listas largas */
+.table-wrap table.data thead th { position: sticky; top: 0; z-index: 1; }
+/* Esqueleto de carga: la forma de la pantalla aparece al instante */
+.skeleton-page { display: grid; gap: var(--space-4); padding: var(--space-2) 0; }
+.sk { background: var(--surface-2); border-radius: var(--radius); position: relative; overflow: hidden; }
+.sk::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .55), transparent); animation: sk-shine 1.2s ease-in-out infinite; }
+:root[data-theme="dark"] .sk::after { background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .06), transparent); }
+@keyframes sk-shine { to { transform: translateX(100%); } }
+.sk-title { height: 28px; width: min(260px, 60%); }
+.sk-tiles { display: grid; gap: var(--space-3); grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.sk-tile { height: 84px; }
+.sk-table { height: 260px; }
+@media (prefers-reduced-motion: reduce) { .sk::after { animation: none; display: none; } button:active, .btn:active { transform: none; } }

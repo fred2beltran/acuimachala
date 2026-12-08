@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Drawer } from "@/components/Drawer";
 import { Flash } from "@/components/Flash";
+import { IconCheck } from "@/components/icons";
 import { SubmitButton } from "@/components/SubmitButton";
 import { requireCompany } from "@/lib/data";
 import { CostosTabs } from "../costos/CostosHead";
@@ -165,7 +166,7 @@ export default async function CuentasContablesPage({ searchParams }: { searchPar
                         <td>{r.movement === "todos" ? "General" : MOVEMENTS[r.movement]}</td>
                         <td><span className="cell-main">{r.debit_account}</span>{r.debit_name && <span className="cell-sub">{r.debit_name}</span>}</td>
                         <td><span className="cell-main">{r.credit_account}</span>{r.credit_name && <span className="cell-sub">{r.credit_name}</span>}</td>
-                        {hasProrratea && <td>{r.prorratea ? <span title="En el descargo de bodega puede ir sin centro de costo">✓ Sí</span> : <span className="muted">No</span>}</td>}
+                        {hasProrratea && <td>{r.prorratea ? <span title="En el descargo de bodega puede ir sin centro de costo" className="yes-mark"><IconCheck size={14} /> Sí</span> : <span className="muted">No</span>}</td>}
                         <td className="row-actions">
                           <Link className="btn btn-ghost btn-sm" href={editHref(r.id)} scroll={false}>Editar</Link>
                           <form action={deleteAccount.bind(null, r.id)}>
