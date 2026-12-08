@@ -1,7 +1,8 @@
 // Pruebas del agente y de la llamada que hace la app (lib/conexiones-agente.ts), de punta a punta
 // por HTTP en este equipo. La conexión a PostgreSQL se simula.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createAgent, INVENTARIO_SQL, inventoryParams, inventoryRows, keyMatches, parseAllowList } from "./agente.mjs";
+import { cedulaParam, createAgent, INVENTARIO_SQL, inventoryParams, inventoryRows, keyMatches, parseAllowList, USUARIO_SQL, usuarioRows } from "./agente.mjs";
+import { USUARIO_SQL as APP_USUARIO_SQL } from "../lib/registro-erp";
 import { testViaAgent, describeAgentResponse } from "../lib/conexiones-agente";
 import { INVENTARIO_SQL as APP_SQL, readInventory } from "../lib/inventario-erp";
 import { encryptSecret } from "../lib/conexiones-cifrado";
@@ -22,10 +23,15 @@ const fakeInventory = async (t, values, codigos) => {
   ];
   return { ok: true, items: inventoryRows(rows, codigos) };
 };
+const userSeen = [];
+const fakeUser = async (t, cedula) => {
+  userSeen.push({ t, cedula });
+  return { ok: true, items: cedula === "0705534477" ? usuarioRows([{ usuario_user: "pperez ", usuario_nombre: "Pedro", usuario_apellido: "Pérez" }]) : [] };
+};
 let server, url;
 
 beforeAll(async () => {
-  server = createAgent({ clave: CLAVE, permitir: parseAllowList("10.100.46.32:54320"), test: fakeTest, inventory: fakeInventory });
+  server = createAgent({ clave: CLAVE, permitir: parseAllowList("10.100.46.32:54320"), test: fakeTest, inventory: fakeInventory, user: fakeUser });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   url = `http://127.0.0.1:${server.address().port}`;
 });
@@ -117,5 +123,25 @@ describe("inventario", () => {
       body: JSON.stringify({ host: "10.0.0.9", port: 5432, database: "x", user: "y", empresa: "1", sucursal: "1", bodega: "1" }),
     });
     expect(r.status).toBe(403);
+  });
+});
+
+describe("usuario por cédula", () => {
+  it("la consulta del agente y la de la app son la misma", () => {
+    expect(USUARIO_SQL).toBe(APP_USUARIO_SQL);
+  });
+
+  it("solo acepta 10 dígitos y devuelve las filas", async () => {
+    expect(cedulaParam({ cedula: "0705534477" })).toBe("0705534477");
+    expect(cedulaParam({ cedula: "0705534477' or 1=1 --" })).toMatch(/10 dígitos/);
+    const post = (body) => fetch(`${url}/v1/usuario`, {
+      method: "POST", headers: { authorization: `Bearer ${CLAVE}`, "content-type": "application/json" },
+      body: JSON.stringify({ host: "10.100.46.32", port: 54320, database: "minesadco", user: "sisconti", password: "buena", ...body }),
+    });
+    const r = await post({ cedula: "0705534477" });
+    expect(await r.json()).toEqual({ ok: true, items: [{ usuario_user: "pperez", usuario_nombre: "Pedro", usuario_apellido: "Pérez" }] });
+    expect(userSeen.at(-1).cedula).toBe("0705534477");
+    expect((await post({ cedula: "1; drop" })).status).toBe(400);
+    expect(await (await post({ cedula: "1710034065" })).json()).toEqual({ ok: true, items: [] });
   });
 });
