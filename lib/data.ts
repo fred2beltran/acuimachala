@@ -19,8 +19,13 @@ export const requireCompany = cache(loadCompany);
 // por petición (antes eran dos llamadas a Auth y dos lecturas de memberships por cada pantalla).
 async function loadCompany() {
   const supabase = await supabaseServer();
-  const { data: auth } = await supabase.auth.getUser();
-  if (!auth.user) redirect("/login");
+  // getClaims valida la firma del token con las claves públicas del proyecto (ES256, en caché):
+  // sin viaje a Supabase Auth en cada pantalla, como hacía getUser. El middleware ya renovó la
+  // sesión. Con la clave antigua (simétrica) consulta a Auth igual que getUser.
+  const { data: auth } = await supabase.auth.getClaims();
+  const sub = auth?.claims?.sub;
+  if (!sub) redirect("/login");
+  const user = { id: sub, email: typeof auth!.claims.email === "string" ? auth!.claims.email : undefined };
   // Si la migración 0005 (rangos de agua) aún no se ejecutó, esas columnas no existen:
   // se lee sin ellas y se usan los rangos por defecto en vez de bloquear la app.
   let cols = "name, plan, pond_limit, plan_expires_at, oxygen_min, ph_min, ph_max, temp_min, temp_max";
@@ -28,7 +33,7 @@ async function loadCompany() {
     supabase
       .from("memberships")
       .select(`company_id, role, companies(${cols})`)
-      .eq("user_id", auth.user!.id)
+      .eq("user_id", user.id)
       .order("created_at");
   let { data, error } = await readMemberships();
   if (error?.code === "42703") {
@@ -47,7 +52,7 @@ async function loadCompany() {
   const all = data as unknown as Membership[];
   const chosen = (await cookies()).get(COMPANY_COOKIE)?.value;
   const membership = all.find((m) => m.company_id === chosen) ?? all[0];
-  return { supabase, user: auth.user, membership, memberships: all };
+  return { supabase, user, membership, memberships: all };
 }
 
 type Db = Awaited<ReturnType<typeof supabaseServer>>;

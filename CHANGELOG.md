@@ -7,6 +7,16 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.28.1 — sin publicar
+
+Cambio más rápido entre opciones del menú (Freddy).
+
+- Cada pantalla ya no consulta a Supabase Auth para saber quién tiene la sesión: valida el token con la clave pública del proyecto (getClaims), igual que el middleware. Un viaje menos a Supabase por pantalla.
+- Piscinas lee piscinas, camaroneras y su relación a la vez (antes en dos tandas).
+- Volver a una opción del menú visitada hace menos de 30 s es instantáneo (memoria del navegador de Next). Grabar algo la vacía.
+
+Sin migración nueva.
+
 ## 0.28.0 — sin publicar
 
 Centros de costo de la app en el ERP (Freddy).
