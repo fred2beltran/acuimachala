@@ -41,7 +41,8 @@ export async function middleware(request: NextRequest) {
     }
   }
   // Con sesión, el ingreso no tiene sentido: va a Inicio (recuperar clave sigue disponible).
-  if (path === "/login") {
+  // Sin sesión, /login se queda donde está con sus parámetros (?modo=registro, ?error=, ?ok=).
+  if (path === "/login" && data?.claims?.sub) {
     const url = request.nextUrl.clone();
     url.pathname = "/";
     url.search = "";
