@@ -5,6 +5,7 @@
 // Teclado: Enter agrega (en el escáner) o pasa al siguiente campo; Tab navega; Supr en un campo vacío
 // borra la línea; Ctrl+S guarda el borrador; Ctrl+Enter graba. Autoguardado cada 30 s.
 import Link from "next/link";
+import { IconClose } from "@/components/icons";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -652,7 +653,7 @@ export function DescargoForm(p: Props) {
                       </td>
                       {canEdit && (
                         <td className="row-actions">
-                          <button type="button" className="icon-btn" aria-label={`Quitar la línea ${idx + 1}`} title="Quitar (Supr en un campo vacío)" onClick={() => removeLine(l.key)}>✕</button>
+                          <button type="button" className="icon-btn" aria-label={`Quitar la línea ${idx + 1}`} title="Quitar (Supr en un campo vacío)" onClick={() => removeLine(l.key)}><IconClose size={18} /></button>
                         </td>
                       )}
                     </tr>

@@ -7,6 +7,17 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.24.1 — sin publicar
+
+Pulido visual y de uso (guía UI/UX Pro Max, la misma con la que se armó el sistema de diseño).
+
+- Al cambiar de pantalla aparece un esqueleto con la forma de la página (título, tiles y tabla) en vez del texto «Cargando…».
+- Avisos de guardado y error con ícono (visto o alerta) en vez del carácter ✓; el paso terminado del ciclo, la columna Prorratea y el botón de quitar línea del descargo usan íconos SVG.
+- Los botones responden al toque (se hunden un poco); se desactiva con «reducir movimiento».
+- En las tablas de datos la cabecera queda fija al desplazar; las tablas de Transferir usan el mismo estilo que el resto.
+
+Sin migración nueva.
+
 ## 0.24.0 — sin publicar
 
 Prorrateo de los descargos sin centro de costo.

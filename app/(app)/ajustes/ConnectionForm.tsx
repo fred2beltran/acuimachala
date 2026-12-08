@@ -4,6 +4,7 @@
 import { useActionState, useState } from "react";
 import { connectionFormAction, type ConnFormState } from "./conexiones-actions";
 import { CONN_MODES, SSL_MODES, type ConnMode, type SslMode } from "@/lib/conexiones";
+import { IconAlert, IconCheck } from "@/components/icons";
 
 export type ConnectionView = {
   id: string; name: string; host: string; port: number; database_name: string; username: string; ssl_mode: SslMode;
@@ -95,7 +96,7 @@ export function ConnectionForm({ initial, agentCols }: { initial?: ConnectionVie
 
       {state && !pending && (
         <p className={`flash ${state.ok ? "flash-ok" : "flash-error"}`} role={state.ok ? "status" : "alert"}>
-          {state.ok ? "✓ " : ""}{state.message}
+          {state.ok ? <IconCheck /> : <IconAlert />} <span>{state.message}</span>
         </p>
       )}
 
