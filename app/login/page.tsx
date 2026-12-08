@@ -2,13 +2,21 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { BrandLogo } from "@/components/BrandLogo";
 import { APP_NAME } from "@/lib/brand";
+import { SITE_URL } from "@/lib/site";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { IconField, IconPonds, IconHome } from "@/components/icons";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { signIn, signUp } from "./actions";
 
-export const metadata: Metadata = { title: "Ingresar" };
+// Pantalla principal: se ve en la raíz del sitio (/) para quien no ha iniciado sesión.
+const DESC = "Sistema de gestión para camaroneras: registro de campo sin señal, alertas de calidad de agua, FCR, supervivencia y costo por libra de cada piscina.";
+export const metadata: Metadata = {
+  title: { absolute: `${APP_NAME} · Ingresar` },
+  description: DESC,
+  alternates: { canonical: "/" },
+  openGraph: { title: `${APP_NAME} · Gestión de camaroneras`, description: DESC, url: SITE_URL, siteName: APP_NAME, locale: "es_EC", type: "website" },
+};
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string; ok?: string; modo?: string }> }) {
   const { error, ok, modo } = await searchParams;

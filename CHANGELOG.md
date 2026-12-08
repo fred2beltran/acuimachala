@@ -7,6 +7,16 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.25.1 — sin publicar
+
+El ingreso es la pantalla principal (Freddy).
+
+- Quien abre la dirección del sitio sin sesión ve directamente la pantalla de Ingresar / Crear cuenta (antes veía la presentación).
+- Quien ya tiene sesión entra a Inicio; si abre /login también va a Inicio.
+- La presentación pública sigue disponible en /bienvenida (mapa del sitio actualizado).
+
+Sin migración nueva.
+
 ## 0.25.0 — sin publicar
 
 Se quita el prorrateo mensual por reglas (Freddy). El único prorrateo es el de los descargos sin centro de costo, que no cambia.
