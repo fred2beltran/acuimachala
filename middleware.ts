@@ -27,10 +27,11 @@ export async function middleware(request: NextRequest) {
   const { data } = await supabase.auth.getClaims();
   const path = request.nextUrl.pathname;
   if (!data?.claims?.sub) {
-    // Visitante sin sesión en la raíz: ve la página pública de presentación (misma dirección).
+    // Visitante sin sesión en la raíz: ve directamente la pantalla de ingreso (misma dirección).
+    // La presentación pública sigue en /bienvenida.
     if (path === "/") {
       const url = request.nextUrl.clone();
-      url.pathname = "/bienvenida";
+      url.pathname = "/login";
       return NextResponse.rewrite(url);
     }
     if (!PUBLIC_PATHS.some((p) => path === p || path.startsWith(p + "/"))) {
@@ -38,6 +39,15 @@ export async function middleware(request: NextRequest) {
       url.pathname = "/login";
       return NextResponse.redirect(url);
     }
+  }
+  // Con sesión, el ingreso no tiene sentido: va a Inicio (recuperar clave sigue disponible).
+  if (path === "/login") {
+    const url = request.nextUrl.clone();
+    url.pathname = "/";
+    url.search = "";
+    const redirect = NextResponse.redirect(url);
+    response.cookies.getAll().forEach((c) => redirect.cookies.set(c));
+    return redirect;
   }
   return response;
 }

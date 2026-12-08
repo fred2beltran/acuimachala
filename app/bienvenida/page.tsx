@@ -7,13 +7,13 @@ import { CONTACT_EMAIL, CONTACT_WHATSAPP, SITE_URL } from "@/lib/site";
 import { supabaseServer } from "@/lib/supabase/server";
 import { IconAdmin, IconField, IconHome, IconPlan, IconPonds, IconSettings, IconTeam } from "@/components/icons";
 
-// Página pública. Se ve en la raíz del sitio (/) para quien no ha iniciado sesión.
+// Página pública de presentación (/bienvenida). La raíz (/) muestra el ingreso.
 const DESC = "Sistema de gestión para camaroneras: registro de campo sin señal, alertas de calidad de agua, FCR, supervivencia y costo por libra de cada piscina. Integrable con tu ERP.";
 export const metadata: Metadata = {
   title: { absolute: `${APP_NAME} · Gestión de camaroneras desde el celular` },
   description: DESC,
-  alternates: { canonical: "/" },
-  openGraph: { title: `${APP_NAME} · Gestión de camaroneras`, description: DESC, url: SITE_URL, siteName: APP_NAME, locale: "es_EC", type: "website" },
+  alternates: { canonical: "/bienvenida" },
+  openGraph: { title: `${APP_NAME} · Gestión de camaroneras`, description: DESC, url: `${SITE_URL}/bienvenida`, siteName: APP_NAME, locale: "es_EC", type: "website" },
 };
 
 const FEATURES = [
