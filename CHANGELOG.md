@@ -7,6 +7,18 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.24.2 — sin publicar
+
+Rendimiento medido con Lighthouse (móvil simulado) en Bienvenida e Ingreso.
+
+- Logo del camarón: de 92 KB a 11 KB (tamaño 2x del mayor uso y paleta optimizada, sin cambio visible). Se carga en todas las pantallas, incluido el menú; las páginas pesan cerca de 25 % menos (310 → 236 KiB).
+- Título y descripción de la página siempre en la cabecera del HTML (antes Next los mandaba al final): SEO de Bienvenida 92 → 100.
+- «machala» del logo sobre azul marino con coral un poco más claro: contraste 4,6:1 (AA). Accesibilidad de Bienvenida 96 → 100.
+
+Resultado: Rendimiento 97–100, Accesibilidad 100, Buenas prácticas 100 y SEO 100 en ambas páginas.
+
+Sin migración nueva.
+
 ## 0.24.1 — sin publicar
 
 Pulido visual y de uso (guía UI/UX Pro Max, la misma con la que se armó el sistema de diseño).

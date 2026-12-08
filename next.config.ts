@@ -7,6 +7,9 @@ import pkg from "./package.json";
 const migrations = readdirSync("supabase/migrations").filter((f) => /^\d{4}_.+\.sql$/.test(f)).sort();
 
 const nextConfig: NextConfig = {
+  // Metadatos (título, descripción) siempre en <head> y no al final de la página: Lighthouse y los
+  // buscadores los leen ahí. Son fijos, así que no retrasan la respuesta.
+  htmlLimitedBots: /.*/,
   env: {
     NEXT_PUBLIC_APP_VERSION: pkg.version,
     NEXT_PUBLIC_APP_COMMIT: (process.env.VERCEL_GIT_COMMIT_SHA ?? "").slice(0, 7),
