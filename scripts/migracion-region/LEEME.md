@@ -15,7 +15,7 @@ El proyecto de Oregon **solo se lee**: ningún paso escribe ni borra en él.
 1. Supabase › New project: región **East US (North Virginia)**, misma organización. Guarda la clave de la base.
 2. En el proyecto nuevo, Authentication › URL Configuration: Site URL y Redirect URLs iguales a las del actual.
    Copia también Email Templates, SMTP y «Confirm email» si los cambiaste.
-3. Crea `scripts/migracion-region/conexiones.env` (no se sube a git) con dos líneas, tomadas de
+3. Crea `scripts/migracion-region/.env.migracion` (no se sube a git) con dos líneas, tomadas de
    Supabase › Connect › **Session pooler** de cada proyecto, con su clave:
    ```
    VIEJA="postgresql://postgres.<ref-oregon>:<clave>@aws-0-us-west-2.pooler.supabase.com:5432/postgres"

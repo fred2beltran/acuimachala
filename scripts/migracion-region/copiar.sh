@@ -6,7 +6,7 @@
 #   bash copiar.sh restaurar respaldo-AAAAMMDD-HHMM   # escribe ese respaldo en NUEVA (una sola transacción)
 #   bash copiar.sh conteos     # cuenta filas por tabla en VIEJA y NUEVA y muestra las diferencias
 #
-# Las cadenas de conexión van en conexiones.env (no se sube a git):
+# Las cadenas de conexión van en .env.migracion (no se sube a git):
 #   VIEJA="postgresql://postgres.<ref-oregon>:<clave>@aws-0-us-west-2.pooler.supabase.com:5432/postgres"
 #   NUEVA="postgresql://postgres.<ref-virginia>:<clave>@aws-0-us-east-1.pooler.supabase.com:5432/postgres"
 # Usa la «Session pooler» de Supabase › Connect (sirve con internet IPv4; la directa es solo IPv6).
@@ -15,9 +15,9 @@
 # sin necesitar Docker. Nunca escribe en VIEJA: solo la lee.
 set -euo pipefail
 cd "$(dirname "$0")"
-[ -f conexiones.env ] || { echo "Falta conexiones.env (ver LEEME.md)"; exit 1; }
+[ -f .env.migracion ] || { echo "Falta .env.migracion (ver LEEME.md)"; exit 1; }
 # shellcheck disable=SC1091
-source conexiones.env
+source .env.migracion
 
 need17() {
   for t in pg_dump pg_dumpall psql; do
