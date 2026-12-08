@@ -24,9 +24,9 @@ El proyecto de Oregon **solo se lee**: ningún paso escribe ni borra en él.
 4. En Git Bash, dentro de `scripts/migracion-region`:
    ```
    bash copiar.sh respaldo
-   bash copiar.sh restaurar respaldo-AAAAMMDD-HHMM
+   bash copiar.sh restaurar ~/acuimachala-respaldos/respaldo-AAAAMMDD-HHMM
    ```
-   Al final dice «OK: mismas filas en todas las tablas» o lista las diferencias.
+   El respaldo queda fuera del repositorio, en tu carpeta de usuario. Al final dice «OK: mismas filas en todas las tablas» o lista las diferencias.
 5. Vercel › Settings › Environment Variables: agrega `NEXT_PUBLIC_SUPABASE_URL` y `NEXT_PUBLIC_SUPABASE_ANON_KEY`
    del proyecto nuevo **solo para Preview, rama `claude/ensayo-virginia`**. Redespliega esa vista previa.
    Esta rama trae `vercel.json` con la región iad1, así que la vista previa corre en Washington junto a Virginia.

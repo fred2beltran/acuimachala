@@ -2,8 +2,8 @@
 # Copia la base de Supabase de un proyecto a otro (cambio de región, Oregon → Virginia).
 # Ver LEEME.md. Corre en Git Bash (Windows), Linux o macOS con pg_dump/psql 17 o más nuevos.
 #
-#   bash copiar.sh respaldo    # lee VIEJA y deja roles.sql, schema.sql y data.sql en ./respaldo-AAAAMMDD-HHMM
-#   bash copiar.sh restaurar respaldo-AAAAMMDD-HHMM   # escribe ese respaldo en NUEVA (una sola transacción)
+#   bash copiar.sh respaldo    # lee VIEJA y deja roles.sql, schema.sql y data.sql en ~/acuimachala-respaldos/respaldo-AAAAMMDD-HHMM
+#   bash copiar.sh restaurar ~/acuimachala-respaldos/respaldo-AAAAMMDD-HHMM   # escribe ese respaldo en NUEVA (una sola transacción)
 #   bash copiar.sh conteos     # cuenta filas por tabla en VIEJA y NUEVA y muestra las diferencias
 #
 # Las cadenas de conexión van en .env.migracion (no se sube a git):
@@ -106,7 +106,8 @@ conteos() { psql "$1" -X -q -A -t -F ' ' -f conteos.sql; }
 case "${1:-}" in
   respaldo)
     need17
-    dir="respaldo-$(date +%Y%m%d-%H%M)"; mkdir -p "$dir"
+    # Fuera del repositorio: el respaldo lleva datos y usuarios y nunca debe ir a git.
+    dir="${RESPALDOS:-$HOME/acuimachala-respaldos}/respaldo-$(date +%Y%m%d-%H%M)"; mkdir -p "$dir"
     echo "Leyendo VIEJA (solo lectura) → $dir"
     dump_roles  > "$dir/roles.sql"
     dump_schema > "$dir/schema.sql"
