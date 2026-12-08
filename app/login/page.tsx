@@ -43,6 +43,13 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <h1>{signup ? "Crea tu cuenta" : "Bienvenido de nuevo"}</h1>
           <Flash ok={ok} error={error} />
           <form action={signup ? signUp : signIn} className="stack">
+            {signup && (
+              <label>
+                Cédula
+                <input name="cedula" type="text" required inputMode="numeric" pattern="\d{10}" minLength={10} maxLength={10} autoComplete="off" aria-describedby="ced-help" />
+                <span id="ced-help" className="help">10 dígitos, sin guion. Debe estar registrada en el ERP Jireh.</span>
+              </label>
+            )}
             <label>Correo<input name="email" type="email" required autoComplete="email" inputMode="email" /></label>
             <label>
               Contraseña
@@ -52,7 +59,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             <SubmitButton pending={signup ? "Creando…" : "Ingresando…"}>{signup ? "Crear cuenta" : "Ingresar"}</SubmitButton>
           </form>
           {signup ? (
-            <p className="muted small">Si te invitaron a una camaronera, usa el mismo correo de la invitación.</p>
+            <p className="muted small">Con tu cédula traemos tu nombre del ERP. Confirma el correo que te enviaremos y podrás ingresar con perfil Campo.</p>
           ) : (
             <p className="small"><Link href="/login/recuperar">¿Olvidaste tu contraseña?</Link></p>
           )}

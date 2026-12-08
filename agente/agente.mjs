@@ -18,7 +18,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 
-export const VERSION = "1.3.0";
+export const VERSION = "1.4.0";
 
 // Lee .env sin dependencias (las variables ya definidas tienen prioridad).
 const envFile = join(dirname(fileURLToPath(import.meta.url)), ".env");
@@ -167,6 +167,45 @@ async function inventario(t, values, codigos = null) {
   }
 }
 
+// Usuario del ERP por cédula, para crear la cuenta en la app (versión 1.4): consulta FIJA y de
+// solo lectura. La app manda solo la cédula (10 dígitos); nunca SQL.
+// La misma consulta está en lib/registro-erp.ts (modo directo); una prueba revisa que sean iguales.
+export const USUARIO_SQL = `
+SELECT usuario_user, usuario_nombre, usuario_apellido
+FROM usuario
+WHERE empl_cod_empl = $1`;
+
+/** Valida la cédula del pedido. Devuelve un texto de error o la cédula. */
+export function cedulaParam(b) {
+  const c = String(b?.cedula ?? "").trim();
+  return /^\d{10}$/.test(c) ? c : "La cédula debe tener 10 dígitos";
+}
+
+/** Filas del ERP como JSON de texto recortado. */
+export function usuarioRows(rows) {
+  const txt = (v) => (v == null ? null : String(v).trim() || null);
+  return rows.map((x) => ({ usuario_user: txt(x.usuario_user), usuario_nombre: txt(x.usuario_nombre), usuario_apellido: txt(x.usuario_apellido) }));
+}
+
+async function usuario(t, cedula) {
+  const client = new pg.Client({
+    host: t.host, port: t.port, database: t.database, user: t.user, password: t.password, ssl: sslOption(t.ssl_mode),
+    connectionTimeoutMillis: 8000, query_timeout: 10000, statement_timeout: 10000, application_name: "acuimachala-agente",
+  });
+  client.on("error", () => {});
+  try {
+    await client.connect();
+    await client.query("BEGIN READ ONLY");
+    const r = await client.query(USUARIO_SQL, [cedula]);
+    await client.query("COMMIT");
+    return { ok: true, items: usuarioRows(r.rows) };
+  } catch (e) {
+    return { ok: false, code: e?.code ?? "", message: String(e?.message ?? e).slice(0, 300) };
+  } finally {
+    await client.end().catch(() => {});
+  }
+}
+
 function send(res, status, body) {
   const text = JSON.stringify(body);
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
@@ -188,7 +227,7 @@ async function readBody(req, limit = 64 * 1024) {
   }
 }
 
-/** Datos de conexión comunes a /v1/probar y /v1/inventario. Devuelve [error, destino]. */
+/** Datos de conexión comunes a /v1/probar, /v1/inventario y /v1/usuario. Devuelve [error, destino]. */
 function target(b, permitir) {
   const host = String(b.host ?? "").trim().toLowerCase();
   const port = Number(b.port);
@@ -199,7 +238,7 @@ function target(b, permitir) {
   return [null, { host, port, database: String(b.database), user: String(b.user), password: String(b.password ?? ""), ssl_mode: String(b.ssl_mode ?? "disable") }];
 }
 
-export function createAgent({ clave = CLAVE, permitir = PERMITIR, test = probar, inventory = inventario } = {}) {
+export function createAgent({ clave = CLAVE, permitir = PERMITIR, test = probar, inventory = inventario, user = usuario } = {}) {
   return createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://agente");
     try {
@@ -218,6 +257,14 @@ export function createAgent({ clave = CLAVE, permitir = PERMITIR, test = probar,
         const p = inventoryParams(b);
         if (typeof p === "string") return send(res, 400, { ok: false, error: "datos", message: p });
         return send(res, 200, await inventory(t, p.values, p.codigos));
+      }
+      if (req.method === "POST" && url.pathname === "/v1/usuario") {
+        const b = await readBody(req);
+        const [err, t] = target(b, permitir);
+        if (err) return send(res, ...err);
+        const c = cedulaParam(b);
+        if (!/^\d{10}$/.test(c)) return send(res, 400, { ok: false, error: "datos", message: c });
+        return send(res, 200, await user(t, c));
       }
       return send(res, 404, { ok: false, error: "ruta", message: "Ruta desconocida" });
     } catch (e) {

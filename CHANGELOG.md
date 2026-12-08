@@ -7,6 +7,18 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.26.0 — sin publicar
+
+Crear cuenta con la cédula validada en el ERP Jireh (Freddy).
+
+- «Crear cuenta» pide cédula (10 dígitos, cédula ecuatoriana con dígito verificador), correo y contraseña.
+- La app busca la cédula en la tabla `usuario` del ERP (`usuario_user`, `usuario_nombre`, `usuario_apellido` donde `empl_cod_empl` = cédula), con la conexión ERP de Bodega › Ajustes. La cédula viaja como parámetro, nunca dentro del SQL. Si no aparece: «Usuario no encontrado. Regístralo en el ERP Jireh».
+- Los datos quedan como invitación con perfil Campo; al confirmar el correo e ingresar, la persona aparece en Equipo › Personas con acceso con nombre, cédula y usuario del ERP. Una cédula no puede tener dos cuentas.
+- Equipo › «Crear cuenta con cédula»: el administrador lo activa para su empresa (una sola empresa recibe las cuentas nuevas).
+- Agente 1.4.0: nueva ruta `/v1/usuario` con la consulta fija. Si la conexión ERP va por agente, actualízalo con `agente/actualizar.ps1`.
+
+Migración: `0040_registro_cedula_erp.sql`.
+
 ## 0.25.1 — sin publicar
 
 El ingreso es la pantalla principal (Freddy).

@@ -2,6 +2,7 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { supabaseServer } from "@/lib/supabase/server";
+import { cedulaError, findErpUser, NO_ENCONTRADO, signupToken, type SignupConn } from "@/lib/registro-erp";
 
 export async function signIn(formData: FormData) {
   const supabase = await supabaseServer();
@@ -13,18 +14,49 @@ export async function signIn(formData: FormData) {
   redirect("/");
 }
 
+/**
+ * Crear cuenta: cédula ecuatoriana + correo + contraseña. La cédula se busca en la tabla usuario del ERP
+ * (conexión de la empresa que recibe los registros). Si existe, sus datos quedan en una invitación con
+ * perfil Campo, que se acepta al confirmar el correo e ingresar (Equipo › Personas con acceso).
+ */
 export async function signUp(formData: FormData) {
+  const fail = (msg: string): never => redirect("/login?modo=registro&error=" + encodeURIComponent(msg));
+  const cedula = String(formData.get("cedula") ?? "").replace(/[\s-]/g, "");
+  const email = String(formData.get("email") ?? "").trim().toLowerCase();
+  const password = String(formData.get("password") ?? "");
+  const bad = cedulaError(cedula);
+  if (bad) fail(bad);
+  if (!email.includes("@")) fail("Revisa el correo: no parece válido.");
+  if (password.length < 8) fail("La contraseña es muy corta. Usa al menos 8 caracteres.");
+
+  let token = "";
+  try { token = signupToken(); } catch { fail("El registro no está disponible: falta configurar el servidor. Avisa al administrador."); }
   const supabase = await supabaseServer();
+  const { data: rows, error: connError } = await supabase.rpc("registro_erp_conexion", { p_token: token });
+  if (connError) fail(connError.code === "PGRST202" || connError.code === "42883" ? "Falta ejecutar la migración 0040_registro_cedula_erp.sql en Supabase." : connError.message);
+  const conn = (rows as SignupConn[] | null)?.[0];
+  if (!conn) fail("El registro de cuentas aún no está activo. Pide al administrador que lo active en Equipo.");
+
+  const found = await findErpUser(conn!, cedula);
+  if (!found.ok) fail(found.message);
+  const erp = found.ok ? found.user : null;
+  if (!erp) fail(NO_ENCONTRADO);
+
+  const { error: saveError } = await supabase.rpc("registro_erp_guardar", {
+    p_token: token, p_email: email, p_cedula: cedula, p_usuario: erp!.usuario, p_nombres: erp!.nombres, p_apellidos: erp!.apellidos,
+  });
+  if (saveError) fail(saveError.message);
+
   const origin = (await headers()).get("origin") ?? "";
   const { data, error } = await supabase.auth.signUp({
-    email: String(formData.get("email")),
-    password: String(formData.get("password")),
-    options: { emailRedirectTo: `${origin}/auth/callback` },
+    email, password,
+    options: { emailRedirectTo: `${origin}/auth/callback`, data: { cedula, nombres: erp!.nombres, apellidos: erp!.apellidos } },
   });
-  if (error) redirect("/login?modo=registro&error=" + encodeURIComponent(friendlyAuthError(error.message)));
+  if (error) fail(friendlyAuthError(error.message));
   // Sin confirmación de correo activada, Supabase ya devuelve la sesión: entra directo.
   if (data.session) redirect("/");
-  redirect("/login?ok=" + encodeURIComponent("Revisa tu correo para confirmar la cuenta"));
+  const name = [erp!.nombres, erp!.apellidos].filter(Boolean).join(" ");
+  redirect("/login?ok=" + encodeURIComponent(`${name ? name + ": t" : "T"}e enviamos un correo a ${email}. Confírmalo y luego ingresa con tu contraseña.`));
 }
 
 /** Traduce los mensajes de Supabase Auth más comunes. */
