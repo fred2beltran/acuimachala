@@ -13,6 +13,7 @@ Confirmar el correo lleva al ingreso (Freddy).
 
 - El enlace de confirmación del correo acepta la invitación (perfil Campo) y lleva a Ingresar con el correo ya escrito: la persona solo pone su contraseña. Si el enlace ya se usó o venció, lo dice.
 - Se elimina el formulario «Registra tu camaronera» (/empresa/nueva). Una cuenta sin camaronera ve «Tu cuenta aún no tiene acceso» y puede salir.
+- El usuario del ERP de quien tiene la sesión se ve siempre: en el menú lateral (con su nombre) y en la cabecera del celular.
 
 Sin migración nueva.
 
