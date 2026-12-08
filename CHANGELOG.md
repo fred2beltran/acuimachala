@@ -7,6 +7,12 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.26.2 — sin publicar
+
+- Crear cuenta: la tabla de usuarios del ERP está en el esquema `comercial` (Freddy). La consulta ahora lee `comercial.usuario`. Agente 1.4.1: actualízalo con `agente/actualizar.ps1`.
+
+Sin migración nueva.
+
 ## 0.26.1 — sin publicar
 
 - Corrige la pantalla de ingreso: sin sesión, /login mandaba siempre a la raíz y perdía sus parámetros, así que la pestaña «Crear cuenta» no cambiaba y no se veían los mensajes de error o de éxito del registro. Viene de 0.25.1.

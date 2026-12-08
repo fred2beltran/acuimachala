@@ -29,7 +29,7 @@ describe("llave de registro", () => {
 
 describe("usuario del ERP", () => {
   it("la consulta es la de Freddy, con la cédula como parámetro", () => {
-    expect(USUARIO_SQL).toMatch(/SELECT usuario_user, usuario_nombre, usuario_apellido\s+FROM usuario\s+WHERE empl_cod_empl = \$1$/);
+    expect(USUARIO_SQL).toMatch(/SELECT usuario_user, usuario_nombre, usuario_apellido\s+FROM comercial\.usuario\s+WHERE empl_cod_empl = \$1$/);
   });
   it("toma la primera fila y recorta textos; vacía = no encontrado", () => {
     expect(toErpUser([])).toBeNull();
@@ -52,7 +52,7 @@ describe("usuario del ERP", () => {
     expect(sent.body).toMatchObject({ cedula: "0705534477", host: "10.0.0.5" });
     expect(JSON.stringify(sent.body)).not.toMatch(/SELECT/i);
     const old = (async () => new Response(JSON.stringify({ ok: false, error: "ruta" }), { status: 404 })) as unknown as typeof fetch;
-    expect(await findErpUser(conn, "0705534477", old)).toMatchObject({ ok: false, message: expect.stringMatching(/1\.4/) });
+    expect(await findErpUser(conn, "0705534477", old)).toMatchObject({ ok: false, message: expect.stringMatching(/1\.4\.1/) });
     expect(await findErpUser(conn, "123", ok)).toMatchObject({ ok: false });
   });
 });
