@@ -7,8 +7,8 @@
 //  - Un descargo = una cabecera saeminv (una bodega) y una línea saedmov por cada línea del descargo.
 //  - Transacción configurable (C001), módulo 10, tipo de cambio 16, forma 16, moneda 1, estado '1'
 //    (pendiente de contabilizar en el ERP). Lo demás, con los valores por defecto que dio Freddy.
-//  - Secuencial = saedefi.defi_trs_defi de la transacción (con bloqueo); luego se deja el siguiente en saedefi.
-//    Es la única escritura que no es INSERT.
+//  - Secuencial = saedefi.defi_trs_defi de la transacción + 1 (con bloqueo); después de usarlo se guarda ese
+//    valor en saedefi (Freddy, 2026-12-09). Es la única escritura que no es INSERT.
 //  - minv_num_comp y dmov_cod_dmov los genera el ERP (identity); se devuelve el número que tomó.
 //  - Usuario: comercial.usuario por la cédula; ejercicio: saeejer del año de la fecha; periodo = mes.
 //  - Stock, costo promedio y unidad: saeprbo del producto en la bodega, leídos al enviar.
@@ -173,9 +173,9 @@ export async function movimientoInventario(client, p) {
 
     const sec = (await client.query(MI_SECUENCIAL_SQL + (activo ? " FOR UPDATE" : ""), [p.empresa, p.transaccion])).rows;
     if (sec.length !== 1) return await salir(falla(`El ERP no tiene secuencial para la transacción ${p.transaccion} (saedefi)`));
-    const numSec = limpio(sec[0].secuencial);
-    const siguiente = siguienteSecuencial(numSec);
-    if (!numSec || !siguiente) return await salir(falla(`El secuencial de ${p.transaccion} en saedefi no es un número: «${numSec}»`));
+    const actual = limpio(sec[0].secuencial);
+    const numSec = siguienteSecuencial(actual);
+    if (!numSec) return await salir(falla(`El secuencial de ${p.transaccion} en saedefi no es un número: «${actual}»`));
 
     const productos = [...new Set(p.lineas.map((l) => l.producto))];
     const stockRows = (await client.query(MI_STOCK_SQL + (activo ? " FOR UPDATE" : ""), [p.empresa, p.sucursal, p.bodega, productos])).rows;
@@ -208,7 +208,6 @@ export async function movimientoInventario(client, p) {
         num_comp: null, num_sec: numSec, total, lineas });
     }
 
-    await client.query(MI_SECUENCIAL_UPDATE_SQL, [p.empresa, p.transaccion, siguiente]);
     const cab = await client.query(MI_CABECERA_SQL, [
       numSec, p.empresa, p.sucursal, p.transaccion, p.cedula, p.fecha, Number(usu.codigo_usuario),
       mes, Number(eje.ejercicio), total, p.observacion || null, p.referencia,
@@ -222,6 +221,7 @@ export async function movimientoInventario(client, p) {
         p.transaccion, l.saldo_anterior, l.saldo_nuevo, p.fecha,
       ]);
     }
+    await client.query(MI_SECUENCIAL_UPDATE_SQL, [p.empresa, p.transaccion, numSec]);
     await client.query("COMMIT");
     return { ok: true, estado: "enviado", mensaje: `Grabado en el ERP: ${p.transaccion} comprobante ${numComp}, secuencial ${numSec}`,
       num_comp: numComp, num_sec: numSec, total, lineas };

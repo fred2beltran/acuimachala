@@ -68,10 +68,10 @@ describe("movimientoParams", () => {
 describe("movimientoInventario", () => {
   const p = movimientoParams(PEDIDO);
 
-  it("graba cabecera y líneas, toma el secuencial y deja el siguiente", async () => {
+  it("graba cabecera y líneas con el secuencial + 1 y lo guarda en saedefi", async () => {
     const c = fakeClient();
     const r = await movimientoInventario(c, p);
-    expect(r).toMatchObject({ ok: true, estado: "enviado", num_comp: 98765, num_sec: "000123" });
+    expect(r).toMatchObject({ ok: true, estado: "enviado", num_comp: 98765, num_sec: "000124" });
     expect(r.total).toBe(19.77); // 12.35 + 6.17 + 1.25
     const sqls = c.log.map((x) => x.sql);
     expect(sqls[0]).toBe("BEGIN");
@@ -79,8 +79,10 @@ describe("movimientoInventario", () => {
     expect(sqls.filter((s) => s.endsWith("FOR UPDATE"))).toHaveLength(2);
     const upd = c.log.find((x) => x.sql === MI_SECUENCIAL_UPDATE_SQL);
     expect(upd.values).toEqual([1, "C001", "000124"]);
+    // El secuencial se guarda después de usarlo.
+    expect(c.log.findIndex((x) => x.sql === MI_SECUENCIAL_UPDATE_SQL)).toBeGreaterThan(c.log.findLastIndex((x) => x.sql === MI_LINEA_SQL));
     const cab = c.log.find((x) => x.sql === MI_CABECERA_SQL).values;
-    expect(cab.slice(0, 7)).toEqual(["000123", 1, 1, "C001", "0924973191", "2026-12-09", 45]);
+    expect(cab.slice(0, 7)).toEqual(["000124", 1, 1, "C001", "0924973191", "2026-12-09", 45]);
     expect(cab.slice(7, 15)).toEqual([12, 9, 19.77, "Alimento piscina 01", "ACUIMACHALA DA-000012", "2026", "12", 7]);
     const lineas = c.log.filter((x) => x.sql === MI_LINEA_SQL).map((x) => x.values);
     expect(lineas).toHaveLength(3);
@@ -94,7 +96,7 @@ describe("movimientoInventario", () => {
   it("en vista previa no escribe nada", async () => {
     const c = fakeClient();
     const r = await movimientoInventario(c, { ...p, modo: "vista_previa" });
-    expect(r).toMatchObject({ ok: true, estado: "se_enviaria", num_comp: null, num_sec: "000123" });
+    expect(r).toMatchObject({ ok: true, estado: "se_enviaria", num_comp: null, num_sec: "000124" });
     expect(r.lineas.map((l) => l.saldo_nuevo)).toEqual([30, 25, 0.5]);
     const sqls = c.log.map((x) => x.sql);
     expect(sqls[0]).toBe("BEGIN READ ONLY");
