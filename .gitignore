@@ -6,3 +6,6 @@ next-env.d.ts
 .vercel
 .env*
 !.env.example
+
+# Migración de región: respaldos con datos de usuarios. Nunca a git (las cadenas van en .env.migracion).
+scripts/migracion-region/respaldo-*/
