@@ -7,6 +7,7 @@ import { testViaAgent, describeAgentResponse } from "../lib/conexiones-agente";
 import { INVENTARIO_SQL as APP_SQL, readInventory } from "../lib/inventario-erp";
 import { encryptSecret } from "../lib/conexiones-cifrado";
 import { sendCentros } from "../lib/centros-erp";
+import { sendEgreso, toPedido } from "../lib/descargos-erp";
 
 const CLAVE = "clave-del-agente-de-prueba-0123456789abcdef";
 const seen = [];
@@ -29,6 +30,11 @@ const fakeUser = async (t, cedula) => {
   userSeen.push({ t, cedula });
   return { ok: true, items: cedula === "0705534477" ? usuarioRows([{ usuario_user: "pperez ", usuario_nombre: "Pedro", usuario_apellido: "Pérez" }]) : [] };
 };
+const miSeen = [];
+const fakeEgreso = async (t, p) => {
+  miSeen.push({ t, p });
+  return { ok: true, estado: "se_enviaria", mensaje: "Se grabaría", num_comp: null, num_sec: "000123", total: 12.35, lineas: [] };
+};
 const ccSeen = [];
 const fakeCenters = async (t, p) => {
   ccSeen.push({ t, p });
@@ -37,7 +43,7 @@ const fakeCenters = async (t, p) => {
 let server, url;
 
 beforeAll(async () => {
-  server = createAgent({ clave: CLAVE, permitir: parseAllowList("10.100.46.32:54320"), test: fakeTest, inventory: fakeInventory, user: fakeUser, costCenters: fakeCenters });
+  server = createAgent({ clave: CLAVE, permitir: parseAllowList("10.100.46.32:54320"), test: fakeTest, inventory: fakeInventory, user: fakeUser, costCenters: fakeCenters, inventoryMove: fakeEgreso });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   url = `http://127.0.0.1:${server.address().port}`;
 });
@@ -197,5 +203,54 @@ describe("centros de costo al ERP", () => {
       cf_access_client_id: null, cf_access_secret_enc: null,
     };
     expect(await sendCentros(conn, { empresa: 1, sucursal: 1, modo: "activo", filas }, fakeFetch)).toEqual({ ok: false, message: expect.stringMatching(/1\.5/) });
+  });
+});
+
+describe("descargos al ERP (egreso)", () => {
+  const payload = {
+    issue_id: "i1", documento: "DA-000012", referencia: "ACUIMACHALA DA-000012", fecha: "2026-12-09", bodega: "3", bodega_nombre: "Bodega 1",
+    cedula: "0924973191", observacion: "Alimento",
+    lineas: [{ producto: "BAL35", nombre: "Balanceado", cantidad: "10", costo_app: "1.2", centro: "1.12.001.2612.30", cuenta: "1.1.03.01.001" }],
+  };
+  const conn = (agent_url) => {
+    const secret = "x".repeat(40);
+    process.env.CONEXIONES_CLAVE = secret;
+    return {
+      erp_company: "1", erp_branch: "1", confirm_limit_usd: null, mode: "agente", host: "10.100.46.32", port: 54320, database_name: "minesadco",
+      username: "sisconti", password_enc: encryptSecret("buena", secret), ssl_mode: "disable", agent_url, agent_key_enc: encryptSecret(CLAVE, secret),
+      cf_access_client_id: null, cf_access_secret_enc: null,
+    };
+  };
+
+  it("arma el pedido con la transacción configurada y avisa lo que falta", () => {
+    const s = { mode: "activo", tran: "C002" };
+    expect(toPedido({ erp_company: "1", erp_branch: "1" }, s, payload, false)).toMatchObject({ transaccion: "C002", modo: "activo", bodega: 3, lineas: [{ cantidad: 10 }] });
+    expect(toPedido({ erp_company: "1", erp_branch: "1" }, s, { ...payload, lineas: [{ ...payload.lineas[0], cuenta: null }] }, false)).toMatch(/cuenta contable.*BAL35/);
+    expect(toPedido({ erp_company: "1", erp_branch: "1" }, s, { ...payload, bodega: "B1" }, false)).toMatch(/código numérico/);
+    expect(toPedido({ erp_company: "1", erp_branch: "1" }, s, { ...payload, cedula: null }, false, "1712514080")).toMatchObject({ cedula: "1712514080" });
+  });
+
+  it("la app envía por el agente solo datos y recibe el resultado", async () => {
+    const pedido = toPedido({ erp_company: "1", erp_branch: "1" }, { mode: "activo", tran: "C001" }, payload, true);
+    const r = await sendEgreso(conn(url), pedido);
+    expect(r).toMatchObject({ ok: true, r: { estado: "se_enviaria", num_sec: "000123" } });
+    expect(miSeen.at(-1).p).toMatchObject({ empresa: 1, transaccion: "C001", modo: "vista_previa", referencia: "ACUIMACHALA DA-000012" });
+    expect(miSeen.at(-1).t).toMatchObject({ host: "10.100.46.32", password: "buena" });
+  });
+
+  it("el agente rechaza un pedido mal formado sin tocar el ERP", async () => {
+    const n = miSeen.length;
+    const res = await fetch(`${url}/v1/movimiento-inventario`, {
+      method: "POST", headers: { authorization: `Bearer ${CLAVE}`, "content-type": "application/json" },
+      body: JSON.stringify({ host: "10.100.46.32", port: 54320, database: "m", user: "u", password: "p", empresa: 1, sucursal: 1, bodega: 3, modo: "activo", transaccion: "C001; --", referencia: "x", fecha: "2026-12-09", cedula: "0924973191", lineas: [] }),
+    });
+    expect(res.status).toBe(400);
+    expect(miSeen.length).toBe(n);
+  });
+
+  it("un agente anterior a 1.6 pide actualizar", async () => {
+    const fakeFetch = async () => new Response(JSON.stringify({ ok: false, error: "ruta", message: "Ruta desconocida" }), { status: 404 });
+    const pedido = toPedido({ erp_company: "1", erp_branch: "1" }, { mode: "activo", tran: "C001" }, payload, false);
+    expect(await sendEgreso(conn("https://agente.example"), pedido, fakeFetch)).toEqual({ ok: false, message: expect.stringMatching(/1\.6/) });
   });
 });

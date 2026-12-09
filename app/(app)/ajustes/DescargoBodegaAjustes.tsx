@@ -1,6 +1,7 @@
 import { SubmitButton } from "@/components/SubmitButton";
 import type { requireCompany } from "@/lib/data";
-import { saveSettings, saveWarehouse } from "./bodega-actions";
+import { INV_MODE_LABEL, type InvMode } from "@/lib/descargos-erp";
+import { saveInvErp, saveSettings, saveWarehouse } from "./bodega-actions";
 
 type Db = Awaited<ReturnType<typeof requireCompany>>["supabase"];
 
@@ -66,6 +67,32 @@ export async function DescargoBodegaAjustes({ db, cid }: { db: Db; cid: string }
           </label>
           <div><SubmitButton>Guardar</SubmitButton></div>
         </form>
+      </section>
+
+      <section className="panel" id="egresos-erp" aria-labelledby="egresos-erp-t">
+        <header className="panel-head"><h2 id="egresos-erp-t">Descargos en el ERP</h2></header>
+        <p className="panel-note">
+          Cada descargo grabado se graba en el ERP como egreso de bodega (cabecera en saeminv y una línea por producto en saedmov), pendiente de contabilizar allá.
+          Usa la misma conexión; por agente hace falta la versión 1.6. En vista previa no se escribe nada: el detalle de cada descargo muestra lo que se grabaría.
+        </p>
+        {st && !("erp_inv_mode" in st) ? (
+          <p className="panel-body muted">Falta ejecutar la migración <code>0042_descargos_erp.sql</code> en Supabase.</p>
+        ) : (
+          <form action={saveInvErp} className="form-stack panel-body">
+            <div className="form-row">
+              <label>Envío
+                <select name="erp_inv_mode" defaultValue={st?.erp_inv_mode ?? "vista_previa"}>
+                  {(Object.keys(INV_MODE_LABEL) as InvMode[]).map((m) => <option key={m} value={m}>{INV_MODE_LABEL[m]}</option>)}
+                </select>
+              </label>
+              <label>Transacción del ERP
+                <input name="erp_inv_tran" defaultValue={st?.erp_inv_tran ?? "C001"} required maxLength={5} pattern="[A-Za-z0-9]{1,5}" />
+                <span className="field-hint">Código en saetran (minv_cod_tran) y su secuencial en saedefi.</span>
+              </label>
+            </div>
+            <div><SubmitButton>Guardar</SubmitButton></div>
+          </form>
+        )}
       </section>
 
       <section className="panel" id="bodegas">

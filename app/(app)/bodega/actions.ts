@@ -3,9 +3,11 @@
 // contabilizar y consultar stock. Las reglas finales las aplica la base (migración 0018).
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { requireCompany } from "@/lib/data";
 import { toPayload, type IssueHeader, type IssueLine, type StockItem } from "@/lib/bodega";
 import { loadWarehouseStock } from "@/lib/inventario-erp";
+import { pushIssueAfterConfirm, syncIssues } from "@/lib/descargos-erp";
 
 export type SaveResult = { ok: true; id: string; doc_number: number; saved_at: string } | { ok: false; message: string };
 export type ConfirmResult = { ok: true; id: string; doc_number: number; lines: number } | { ok: false; message: string; id?: string; doc_number?: number; items?: StockItem[] };
@@ -39,8 +41,8 @@ export async function stockAction(warehouseId: string): Promise<StockResult> {
  * Confirmar (Ctrl+Enter): lee stock y costo del ERP de esos productos, guarda las líneas con el costo
  * promedio del ERP y confirma en una transacción.
  * TODO(aprobado): sin aprobación de varios niveles; lo que pasa el tope de campo lo confirma la administración.
- * TODO(erp): el egreso se registra en el ERP aparte y se anota al contabilizar; generarlo desde aquí cuando
- * se defina la interfaz de escritura del ERP.
+ * Grabado, se envía al ERP como egreso (saeminv/saedmov) después de responder, si el envío está activo
+ * (migración 0042); el resultado queda en la bitácora de Bodega › Egresos en el ERP.
  */
 export async function confirmIssueAction(id: string | null, header: IssueHeader, lines: IssueLine[], clientId?: string | null): Promise<ConfirmResult> {
   // Un error inesperado vuelve con su motivo: el teléfono no debe confundirlo con falta de señal.
@@ -74,6 +76,8 @@ async function confirmIssue(id: string | null, header: IssueHeader, lines: Issue
   if (error) return { ok: false, message: dbMessage(error), id: saved.id, doc_number: saved.doc_number, items: stock.items };
   const d = data as { id: string; doc_number: number; lines: number };
   revalidatePath("/registrar");
+  const cid = membership.company_id;
+  after(() => pushIssueAfterConfirm(supabase, cid, d.id));
   return { ok: true, ...d };
 }
 
@@ -95,4 +99,15 @@ export async function postIssueAction(f: FormData) {
   if (error) back(id, "error", dbMessage(error));
   revalidatePath("/bodega");
   back(id, "ok", "Descargo contabilizado");
+}
+
+/** Administración: envía (o reintenta) este descargo al ERP. Solo escribe si el envío está activo. */
+export async function sendIssueToErpAction(f: FormData) {
+  const { supabase, membership, user } = await requireCompany();
+  const id = String(f.get("id") ?? "");
+  if (membership.role !== "admin") back(id, "error", "Solo la administración puede enviar al ERP");
+  const { data: me } = await supabase.from("memberships").select("cedula").eq("company_id", membership.company_id).eq("user_id", user.id).maybeSingle();
+  const r = await syncIssues(supabase, membership.company_id, { issueId: id, cedula: (me as { cedula?: string | null } | null)?.cedula ?? null });
+  revalidatePath("/bodega");
+  back(id, r.ok ? "ok" : "error", r.resultados[0]?.mensaje ?? r.message);
 }

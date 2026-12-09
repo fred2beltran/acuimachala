@@ -10,6 +10,8 @@ import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { DescargoForm, type CycleOption, type LastIssue } from "../../DescargoForm";
 import { postIssueAction, voidIssueAction } from "../../actions";
+import { invSettings, syncIssues } from "@/lib/descargos-erp";
+import { ErpEgreso, type SyncInfo } from "./ErpEgreso";
 
 export const metadata: Metadata = { title: "Descargo de bodega" };
 export const dynamic = "force-dynamic";
@@ -19,7 +21,7 @@ const ACTION_LABEL: Record<string, string> = {
   crear: "Creó el borrador", editar: "Editó el borrador", confirmar: "Grabó", anular: "Anuló", contabilizar: "Contabilizó en el ERP",
 };
 
-export default async function DescargoPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; error?: string; n?: string }> }) {
+export default async function DescargoPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; error?: string; n?: string; erp?: string }> }) {
   const { id } = await params;
   const sp = await searchParams;
   const { supabase: db, membership, user } = await requireCompany();
@@ -128,6 +130,23 @@ export default async function DescargoPage({ params, searchParams }: { params: P
     limitUsd = s.data?.confirm_limit_usd == null ? null : Number(s.data.confirm_limit_usd);
   }
 
+  // Egreso en el ERP (migración 0042), solo para administración y descargos ya grabados.
+  let erp: { settings: NonNullable<Awaited<ReturnType<typeof invSettings>>>; sync: SyncInfo | null; preview: Parameters<typeof ErpEgreso>[0]["preview"] } | null = null;
+  if (isAdmin && issue && status !== "borrador") {
+    const settings = await invSettings(db, cid);
+    if (settings && settings.mode !== "apagado") {
+      const syncRes = await db.from("erp_inventory_sync")
+        .select("status, message, attempts, last_try_at, sent_at, erp_tran, erp_num_comp, erp_num_sec, erp_total").eq("issue_id", issue.id).maybeSingle();
+      const sync = (syncRes.data ?? null) as SyncInfo | null;
+      let preview: Parameters<typeof ErpEgreso>[0]["preview"] = null;
+      if (sp.erp === "vista" && sync && (sync.status === "pendiente" || sync.status === "error")) {
+        const r = await syncIssues(db, cid, { issueId: issue.id, preview: true });
+        preview = r.resultados[0] ?? { error: r.message };
+      }
+      erp = { settings, sync, preview };
+    }
+  }
+
   const hist = (histRes.data ?? []) as { id: number; action: string; changed_by: string | null; changed_at: string; new_data: any }[];
 
   return (
@@ -174,7 +193,7 @@ export default async function DescargoPage({ params, searchParams }: { params: P
       {isAdmin && issue && (status !== "borrador" || hist.length > 0) && (
         <section className="panel">
           <div className="panel-body">
-            <details>
+            <details open={sp.erp === "vista" || undefined}>
               <summary>Detalles para administración</summary>
 
               {status !== "borrador" && (
@@ -186,7 +205,9 @@ export default async function DescargoPage({ params, searchParams }: { params: P
                 </dl>
               )}
 
-              {status === "confirmado" && (
+              {erp && <ErpEgreso issueId={issue.id} settings={erp.settings} sync={erp.sync} preview={erp.preview} />}
+
+              {status === "confirmado" && !erp && (
                 <>
                   <h3>Contabilizar en el ERP</h3>
                   <p className="small muted">Con el N° de egreso del ERP, el descargo deja de restarse del stock.</p>

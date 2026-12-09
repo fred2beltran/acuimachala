@@ -1,0 +1,133 @@
+// Egreso de bodega hacia el ERP (saeminv/saedmov): validación del pedido y lógica con un cliente simulado.
+import { describe, expect, it } from "vitest";
+import {
+  MI_CABECERA_SQL, MI_CENTROS_SQL, MI_EJERCICIO_SQL, MI_LINEA_SQL, MI_SECUENCIAL_SQL, MI_SECUENCIAL_UPDATE_SQL, MI_STOCK_SQL,
+  MI_USUARIO_SQL, MI_YA_SQL, movimientoInventario, movimientoParams, siguienteSecuencial,
+} from "./movimientos-inventario.mjs";
+
+const PEDIDO = {
+  empresa: "1", sucursal: "1", bodega: "3", modo: "activo", transaccion: "c001", referencia: "ACUIMACHALA DA-000012",
+  fecha: "2026-12-09", cedula: "0924973191", observacion: "Alimento piscina 01",
+  lineas: [
+    { producto: "BAL-35", cantidad: 10, centro: "1.12.001.2612.30", cuenta: "1.1.03.01.001" },
+    { producto: "BAL-35", cantidad: 5, centro: "1.12.002.2612.30", cuenta: "1.1.03.01.001" },
+    { producto: "CAL-01", cantidad: 2.5, centro: null, cuenta: "1.1.03.01.002" },
+  ],
+};
+
+/** pg.Client simulado con el ERP de ejemplo. */
+function fakeClient({ ya = null, stock = { "BAL-35": 40, "CAL-01": 3 }, centros = ["1.12.001.2612.30", "1.12.002.2612.30"], secuencial = "000123", usuario = true } = {}) {
+  const log = [];
+  const base = (sql) => sql.replace(/ FOR UPDATE$/, "");
+  return {
+    log,
+    async query(sql, values) {
+      log.push({ sql, values });
+      const s = base(sql);
+      if (s === MI_YA_SQL) return { rows: ya ? [ya] : [] };
+      if (s === MI_USUARIO_SQL) return { rows: usuario ? [{ codigo_usuario: 45, usuario_web: 7 }] : [] };
+      if (s === MI_EJERCICIO_SQL) return { rows: [{ ejercicio: 9 }] };
+      if (s === MI_SECUENCIAL_SQL) return { rows: secuencial == null ? [] : [{ secuencial }] };
+      if (s === MI_STOCK_SQL) return { rows: Object.entries(stock).filter(([p]) => values[3].includes(p)).map(([producto, st]) => ({ producto, stock: String(st), costo: producto === "BAL-35" ? "1.234567" : "0.5", unidad: 4 })) };
+      if (s === MI_CENTROS_SQL) return { rows: centros.filter((c) => values[1].includes(c)).map((codigo) => ({ codigo })) };
+      if (s === MI_CABECERA_SQL) return { rows: [{ num_comp: 98765 }] };
+      return { rows: [] };
+    },
+  };
+}
+
+describe("siguienteSecuencial", () => {
+  it("suma uno y conserva los ceros", () => {
+    expect(siguienteSecuencial("000123")).toBe("000124");
+    expect(siguienteSecuencial(" 99 ")).toBe("100");
+    expect(siguienteSecuencial("A12")).toBeNull();
+  });
+});
+
+describe("movimientoParams", () => {
+  it("acepta el pedido y normaliza la transacción", () => {
+    const p = movimientoParams(PEDIDO);
+    expect(typeof p).toBe("object");
+    expect(p.transaccion).toBe("C001");
+    expect(p.bodega).toBe(3);
+    expect(p.lineas).toHaveLength(3);
+  });
+  it("rechaza datos que no respetan las reglas", () => {
+    expect(movimientoParams({ ...PEDIDO, modo: "borrar" })).toMatch(/modo/);
+    expect(movimientoParams({ ...PEDIDO, transaccion: "C001'; --" })).toMatch(/transacción/);
+    expect(movimientoParams({ ...PEDIDO, cedula: "" })).toMatch(/cédula/);
+    expect(movimientoParams({ ...PEDIDO, fecha: "09/12/2026" })).toMatch(/Fecha/);
+    expect(movimientoParams({ ...PEDIDO, bodega: "B1" })).toMatch(/bodega/);
+    expect(movimientoParams({ ...PEDIDO, lineas: [] })).toMatch(/líneas/);
+    expect(movimientoParams({ ...PEDIDO, lineas: [{ ...PEDIDO.lineas[0], cantidad: 0 }] })).toMatch(/cantidad/);
+    expect(movimientoParams({ ...PEDIDO, lineas: [{ ...PEDIDO.lineas[0], cuenta: "" }] })).toMatch(/cuenta/);
+    expect(movimientoParams({ ...PEDIDO, lineas: [{ ...PEDIDO.lineas[0], centro: "1.12.'--" }] })).toMatch(/centro/);
+  });
+});
+
+describe("movimientoInventario", () => {
+  const p = movimientoParams(PEDIDO);
+
+  it("graba cabecera y líneas, toma el secuencial y deja el siguiente", async () => {
+    const c = fakeClient();
+    const r = await movimientoInventario(c, p);
+    expect(r).toMatchObject({ ok: true, estado: "enviado", num_comp: 98765, num_sec: "000123" });
+    expect(r.total).toBe(19.77); // 12.35 + 6.17 + 1.25
+    const sqls = c.log.map((x) => x.sql);
+    expect(sqls[0]).toBe("BEGIN");
+    expect(sqls.at(-1)).toBe("COMMIT");
+    expect(sqls.filter((s) => s.endsWith("FOR UPDATE"))).toHaveLength(2);
+    const upd = c.log.find((x) => x.sql === MI_SECUENCIAL_UPDATE_SQL);
+    expect(upd.values).toEqual([1, "C001", "000124"]);
+    const cab = c.log.find((x) => x.sql === MI_CABECERA_SQL).values;
+    expect(cab.slice(0, 7)).toEqual(["000123", 1, 1, "C001", "0924973191", "2026-12-09", 45]);
+    expect(cab.slice(7, 15)).toEqual([12, 9, 19.77, "Alimento piscina 01", "ACUIMACHALA DA-000012", "2026", "12", 7]);
+    const lineas = c.log.filter((x) => x.sql === MI_LINEA_SQL).map((x) => x.values);
+    expect(lineas).toHaveLength(3);
+    // El saldo corre entre líneas del mismo producto.
+    expect(lineas[0].slice(14, 16)).toEqual([40, 30]);
+    expect(lineas[1].slice(14, 16)).toEqual([30, 25]);
+    expect(lineas[2][4]).toBeNull();
+    expect(lineas[0][8]).toBe(98765);
+  });
+
+  it("en vista previa no escribe nada", async () => {
+    const c = fakeClient();
+    const r = await movimientoInventario(c, { ...p, modo: "vista_previa" });
+    expect(r).toMatchObject({ ok: true, estado: "se_enviaria", num_comp: null, num_sec: "000123" });
+    expect(r.lineas.map((l) => l.saldo_nuevo)).toEqual([30, 25, 0.5]);
+    const sqls = c.log.map((x) => x.sql);
+    expect(sqls[0]).toBe("BEGIN READ ONLY");
+    expect(sqls.at(-1)).toBe("ROLLBACK");
+    expect(sqls.some((s) => /INSERT|UPDATE public|FOR UPDATE|advisory/.test(s))).toBe(false);
+  });
+
+  it("no graba dos veces el mismo descargo", async () => {
+    const c = fakeClient({ ya: { num_comp: 555, num_sec: "000100" } });
+    const r = await movimientoInventario(c, p);
+    expect(r).toMatchObject({ estado: "existia", num_comp: 555, num_sec: "000100" });
+    expect(c.log.some((x) => x.sql === MI_CABECERA_SQL)).toBe(false);
+  });
+
+  it("si falta stock, centro o usuario, no escribe y explica", async () => {
+    const sinStock = await movimientoInventario(fakeClient({ stock: { "BAL-35": 12, "CAL-01": 3 } }), p);
+    expect(sinStock.estado).toBe("error");
+    expect(sinStock.mensaje).toMatch(/Línea 2: no alcanza el stock de BAL-35/);
+    const sinCentro = await movimientoInventario(fakeClient({ centros: ["1.12.001.2612.30"] }), p);
+    expect(sinCentro.mensaje).toMatch(/1\.12\.002\.2612\.30 aún no está creado/);
+    const sinUsuario = await movimientoInventario(fakeClient({ usuario: false }), p);
+    expect(sinUsuario.mensaje).toMatch(/no tiene usuario/);
+    const sinSec = await movimientoInventario(fakeClient({ secuencial: null }), p);
+    expect(sinSec.mensaje).toMatch(/saedefi/);
+    for (const r of [sinStock, sinCentro, sinUsuario, sinSec]) expect(r.num_comp).toBeNull();
+  });
+
+  it("si el ERP falla, deshace y devuelve el código", async () => {
+    const c = fakeClient();
+    const q = c.query;
+    c.query = async (sql, v) => { if (sql === MI_LINEA_SQL) throw Object.assign(new Error("permission denied for table saedmov"), { code: "42501" }); return q(sql, v); };
+    const r = await movimientoInventario(c, p);
+    expect(r).toMatchObject({ ok: false, code: "42501" });
+    expect(c.log.at(-1).sql).toBe("ROLLBACK");
+  });
+});

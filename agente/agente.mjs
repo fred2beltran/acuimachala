@@ -18,8 +18,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { centrosCosto, centrosParams } from "./centros-costo.mjs";
+import { movimientoInventario, movimientoParams } from "./movimientos-inventario.mjs";
 
-export const VERSION = "1.5.0";
+export const VERSION = "1.6.0";
 
 // Lee .env sin dependencias (las variables ya definidas tienen prioridad).
 const envFile = join(dirname(fileURLToPath(import.meta.url)), ".env");
@@ -224,6 +225,23 @@ async function centros(t, p) {
   }
 }
 
+// Egreso de bodega (1.6.0): cabecera saeminv + líneas saedmov, o su vista previa. Ver movimientos-inventario.mjs.
+async function egreso(t, p) {
+  const client = new pg.Client({
+    host: t.host, port: t.port, database: t.database, user: t.user, password: t.password, ssl: sslOption(t.ssl_mode),
+    connectionTimeoutMillis: 8000, query_timeout: 20000, statement_timeout: 20000, application_name: "acuimachala-agente",
+  });
+  client.on("error", () => {});
+  try {
+    await client.connect();
+    return await movimientoInventario(client, p);
+  } catch (e) {
+    return { ok: false, code: e?.code ?? "", message: String(e?.message ?? e).slice(0, 300) };
+  } finally {
+    await client.end().catch(() => {});
+  }
+}
+
 function send(res, status, body) {
   const text = JSON.stringify(body);
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
@@ -245,7 +263,7 @@ async function readBody(req, limit = 64 * 1024) {
   }
 }
 
-/** Datos de conexión comunes a /v1/probar, /v1/inventario, /v1/usuario y /v1/centros-costo. Devuelve [error, destino]. */
+/** Datos de conexión comunes a /v1/probar, /v1/inventario, /v1/usuario, /v1/centros-costo y /v1/movimiento-inventario. Devuelve [error, destino]. */
 function target(b, permitir) {
   const host = String(b.host ?? "").trim().toLowerCase();
   const port = Number(b.port);
@@ -256,7 +274,7 @@ function target(b, permitir) {
   return [null, { host, port, database: String(b.database), user: String(b.user), password: String(b.password ?? ""), ssl_mode: String(b.ssl_mode ?? "disable") }];
 }
 
-export function createAgent({ clave = CLAVE, permitir = PERMITIR, test = probar, inventory = inventario, user = usuario, costCenters = centros } = {}) {
+export function createAgent({ clave = CLAVE, permitir = PERMITIR, test = probar, inventory = inventario, user = usuario, costCenters = centros, inventoryMove = egreso } = {}) {
   return createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://agente");
     try {
@@ -291,6 +309,14 @@ export function createAgent({ clave = CLAVE, permitir = PERMITIR, test = probar,
         const p = centrosParams(b);
         if (typeof p === "string") return send(res, 400, { ok: false, error: "datos", message: p });
         return send(res, 200, await costCenters(t, p));
+      }
+      if (req.method === "POST" && url.pathname === "/v1/movimiento-inventario") {
+        const b = await readBody(req, 256 * 1024);
+        const [err, t] = target(b, permitir);
+        if (err) return send(res, ...err);
+        const p = movimientoParams(b);
+        if (typeof p === "string") return send(res, 400, { ok: false, error: "datos", message: p });
+        return send(res, 200, await inventoryMove(t, p));
       }
       return send(res, 404, { ok: false, error: "ruta", message: "Ruta desconocida" });
     } catch (e) {
