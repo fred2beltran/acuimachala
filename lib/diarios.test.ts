@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { consolidateMonth, entryStatus, entryTotals, monthDoc, monthRange, monthStatus } from "./diarios";
+import { consolidateMonth, entryStatus, entryTotals, isSource, journalsBySource, monthDoc, monthRange, monthStatus, sourceDoc } from "./diarios";
 
 describe("monthRange", () => {
   it("primer y último día del mes", () => {
@@ -28,7 +28,7 @@ describe("entryStatus", () => {
 });
 
 describe("consolidateMonth", () => {
-  it("suma el mes: debe por cuenta y centro, haber por cuenta sin centro", () => {
+  it("suma el mes: debe por cuenta y centro, haber sin centro por cuenta", () => {
     const L = (a: string, cc: string | null, d: number, c: number) => ({ account_code: a, account_name: a === "1.1.03.01.001" ? "INV" : "AVC", cost_center_code: cc, debit: d, credit: c });
     const out = consolidateMonth([
       L("1.2.03.01.001", "1.12.002.2601.20", 1000, 0), L("1.1.03.01.001", null, 0, 1000),
@@ -57,4 +57,34 @@ describe("monthStatus", () => {
     expect(monthStatus([]).text).toBe("Sin movimientos");
   });
   it("monthDoc", () => expect(monthDoc("2026-12")).toBe("Diario 12/2026"));
+});
+
+describe("diarios por tipo de movimiento", () => {
+  const L = (source: string, a: string, cc: string | null, d: number, c: number) => ({ source, account_code: a, account_name: null, cost_center_code: cc, debit: d, credit: c });
+  it("un diario por tipo, en el orden descargo, siembra, …, prorrateo, cada uno cuadrado", () => {
+    const out = journalsBySource([
+      L("prorrateo", "1.2.03.01.001", "1.12.001.2611.30", 294.39, 0), L("prorrateo", "5.1.01.04.022", null, 0, 294.39),
+      L("descargo", "1.2.03.01.001", "1.12.001.2611.30", 239.4, 0), L("descargo", "1.1.03.01.001", null, 0, 239.4),
+      L("siembra", "1.2.03.01.001", "1.12.001.2611.20", 1632.8, 0), L("siembra", "1.1.03.01.001", null, 0, 1632.8),
+      L("descargo", "1.2.03.01.001", "1.12.001.2611.30", 255.36, 0), L("descargo", "1.1.03.01.001", null, 0, 255.36),
+    ]);
+    expect(out.map((d) => d.source)).toEqual(["descargo", "siembra", "prorrateo"]);
+    expect(out[0].lines).toEqual([
+      { line_no: 1, account_code: "1.2.03.01.001", account_name: null, cost_center_code: "1.12.001.2611.30", debit: 494.76, credit: 0 },
+      { line_no: 2, account_code: "1.1.03.01.001", account_name: null, cost_center_code: null, debit: 0, credit: 494.76 },
+    ]);
+    for (const d of out) expect(entryTotals(d.lines).balanced).toBe(true);
+  });
+  it("el haber conserva su centro de costo (transferencias)", () => {
+    const [d] = journalsBySource([
+      L("transferencia", "1.2.03.01.002", "1.12.010.2611.20", 100, 0), L("transferencia", "1.2.03.01.003", "1.12.501.2610.40", 0, 60),
+      L("transferencia", "1.2.03.01.003", "1.12.502.2610.40", 0, 40),
+    ]);
+    expect(d.lines.filter((l) => l.credit).map((l) => [l.cost_center_code, l.credit])).toEqual([["1.12.501.2610.40", 60], ["1.12.502.2610.40", 40]]);
+  });
+  it("sourceDoc e isSource", () => {
+    expect(sourceDoc("2026-12", "descargo")).toBe("Diario Descargo de bodega 12/2026");
+    expect(isSource("prorrateo")).toBe(true);
+    expect(isSource("otro")).toBe(false);
+  });
 });
