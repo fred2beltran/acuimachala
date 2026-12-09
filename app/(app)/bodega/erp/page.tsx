@@ -5,9 +5,9 @@ import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { requireCompany } from "@/lib/data";
 import { fmtDate } from "@/lib/format";
-import { costoDistinto, INV_MODE_LABEL, INV_STATUS_LABEL, invSettings, SOURCE_LABEL, syncIssues, type InvSource, type InvStatus } from "@/lib/descargos-erp";
+import { checkErpCosts, costoDistinto, INV_MODE_LABEL, INV_STATUS_LABEL, invSettings, SOURCE_LABEL, syncIssues, type InvSource, type InvStatus } from "@/lib/descargos-erp";
 import { BodegaTabs } from "../BodegaTabs";
-import { sendPendingMoves } from "./actions";
+import { checkCostsNow, sendPendingMoves } from "./actions";
 
 export const metadata: Metadata = { title: "Egresos en el ERP" };
 export const dynamic = "force-dynamic";
@@ -18,6 +18,11 @@ type Row = {
   id: string; source: InvSource; issue_id: string | null; cycle_id: string | null; reference: string | null; status: InvStatus; message: string | null;
   created_cedula: string | null; created_at: string; attempts: number; last_try_at: string | null; erp_tran: string | null;
   erp_num_comp: number | null; erp_num_sec: string | null; erp_total: number | null;
+  cost_changed_at?: string | null; cost_alert?: string | null;
+};
+type Change = {
+  id: string; sync_id: string; source: InvSource; issue_id: string | null; cycle_id: string | null; item_code: string; item_name: string | null; qty: number | null;
+  old_unit_cost: number | null; new_unit_cost: number; old_amount: number | null; new_amount: number | null; status: "aplicado" | "alerta"; reason: string | null; detected_at: string;
 };
 const FILTERS: { key: string; label: string; match: (s: InvStatus) => boolean }[] = [
   { key: "pendientes", label: "Pendientes", match: (s) => s === "pendiente" || s === "error" },
@@ -39,12 +44,27 @@ export default async function EgresosErpPage({ searchParams }: { searchParams: P
   if (membership.role !== "admin") redirect("/bodega");
   const cid = membership.company_id;
 
-  const res = await db.from("erp_inventory_sync")
-    .select("id, source, issue_id, cycle_id, reference, status, message, created_cedula, created_at, attempts, last_try_at, erp_tran, erp_num_comp, erp_num_sec, erp_total")
-    .eq("company_id", cid).order("created_at", { ascending: false }).range(0, 1999);
+  // Costo recalculado por el ERP (0044): se relee solo cada 30 minutos al abrir esta pantalla.
+  const pre = await invSettings(db, cid);
+  const costs = pre && pre.mode !== "apagado" ? await checkErpCosts(db, cid) : null;
+  const cols = "id, source, issue_id, cycle_id, reference, status, message, created_cedula, created_at, attempts, last_try_at, erp_tran, erp_num_comp, erp_num_sec, erp_total";
+  const list = (c: string) => db.from("erp_inventory_sync").select(c).eq("company_id", cid).order("created_at", { ascending: false }).range(0, 1999);
+  let res: { data: unknown[] | null; error: { code?: string } | null } = await list(`${cols}, cost_changed_at, cost_alert`);
+  const has0044 = !res.error;
+  if (res.error) res = await list(cols);
   const missing = res.error && ["42P01", "PGRST205"].includes(res.error.code ?? "");
-  const rows = (res.data ?? []) as Row[];
-  const settings = missing ? null : await invSettings(db, cid);
+  const rows = (res.data ?? []) as unknown as Row[];
+  const settings = missing ? null : pre;
+  const [changesRes, checkedRes] = has0044
+    ? await Promise.all([
+        db.from("erp_cost_changes").select("id, sync_id, source, issue_id, cycle_id, item_code, item_name, qty, old_unit_cost, new_unit_cost, old_amount, new_amount, status, reason, detected_at")
+          .eq("company_id", cid).order("detected_at", { ascending: false }).limit(50),
+        db.from("inventory_settings").select("erp_cost_checked_at").eq("company_id", cid).maybeSingle(),
+      ])
+    : [null, null];
+  const changes = (changesRes?.data ?? []) as Change[];
+  const checkedAt = (checkedRes?.data?.erp_cost_checked_at as string | null | undefined) ?? null;
+  const alerts = rows.filter((r) => r.cost_alert && (r.status === "enviado" || r.status === "existia")).length;
 
   const filter = FILTERS.find((f) => f.key === sp.estado) ?? FILTERS[0];
   const shown = rows.filter((r) => filter.match(r.status));
@@ -124,6 +144,59 @@ export default async function EgresosErpPage({ searchParams }: { searchParams: P
             </section>
           )}
 
+          <section className="panel" aria-labelledby="costo-erp">
+            <header className="panel-head">
+              <h2 id="costo-erp">Costo del ERP</h2>
+              {has0044 && <span className={`status ${alerts ? "rojo" : "verde"}`}>{alerts ? `${alerts} con alerta` : "Al día"}</span>}
+            </header>
+            {!has0044 ? (
+              <p className="panel-body muted">Falta ejecutar la migración <code>0044_costo_erp_recalculado.sql</code> para traer el costo que recalcula el ERP.</p>
+            ) : (
+              <>
+                <p className="panel-body muted">
+                  El costo lo manda el ERP: cuando recalcula el costo promedio, la app actualiza el descargo o la siembra, su costo en la corrida, el prorrateo y el diario del mes.
+                  {" "}{checkedAt ? <>Última revisión: {new Date(checkedAt).toLocaleString("es-EC", { timeZone: "America/Guayaquil", dateStyle: "short", timeStyle: "short" })}.</> : "Aún no se ha revisado."}
+                </p>
+                {costs && !costs.ok && costs.ran === false && costs.message && <p className="panel-body alert">{costs.message}</p>}
+                {settings.mode !== "apagado" && (
+                  <div className="panel-actions">
+                    <form action={checkCostsNow}><SubmitButton className="secondary" pending="Revisando…">Revisar costos del ERP</SubmitButton></form>
+                  </div>
+                )}
+                {changes.length > 0 && (
+                  <div className="table-wrap">
+                    <table className="data">
+                      <thead>
+                        <tr>
+                          <th scope="col">Movimiento</th><th scope="col">Producto</th><th scope="col" className="num">Costo antes</th><th scope="col" className="num">Costo ERP</th>
+                          <th scope="col" className="num">Total antes</th><th scope="col" className="num">Total ahora</th><th scope="col">Estado</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {changes.map((c) => {
+                          const row = rows.find((r) => r.id === c.sync_id);
+                          const h = c.issue_id ? `/bodega/descargo/${c.issue_id}` : c.cycle_id ? `/ciclos/${c.cycle_id}` : null;
+                          const label = row?.reference?.replace(/^ACUIMACHALA (SIEMBRA )?/, "") ?? "ver";
+                          return (
+                            <tr key={c.id}>
+                              <td>{SOURCE_LABEL[c.source]} · {h ? <Link href={h}>{label}</Link> : label}<span className="cell-sub">{fmtDate(c.detected_at.slice(0, 10))}</span></td>
+                              <td>{c.item_name ?? c.item_code}<span className="cell-sub">{c.item_code}{c.qty != null ? ` · ${q(Number(c.qty))}` : ""}</span></td>
+                              <td className="num">{c.old_unit_cost != null ? n2(Number(c.old_unit_cost), 4) : ""}</td>
+                              <td className="num">{n2(Number(c.new_unit_cost), 4)}</td>
+                              <td className="num">{c.old_amount != null ? n2(Number(c.old_amount)) : ""}</td>
+                              <td className="num">{c.status === "aplicado" && c.new_amount != null ? n2(Number(c.new_amount)) : c.old_amount != null ? n2(Number(c.old_amount)) : ""}</td>
+                              <td>{c.status === "aplicado" ? <span className="status verde">Actualizado</span> : <><span className="status rojo">Alerta</span><span className="cell-sub">{c.reason}</span></>}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </>
+            )}
+          </section>
+
           <section className="panel" aria-labelledby="bitacora">
             <header className="panel-head">
               <h2 id="bitacora">Bitácora</h2>
@@ -152,7 +225,11 @@ export default async function EgresosErpPage({ searchParams }: { searchParams: P
                         <tr key={r.id}>
                           <td>{SOURCE_LABEL[r.source]}{h ? <> · <Link href={h}>{r.reference?.replace(/^ACUIMACHALA (SIEMBRA )?/, "") ?? "ver"}</Link></> : <span className="cell-sub">{r.reference}</span>}</td>
                           <td className="hide-sm">{fmtDate(r.created_at.slice(0, 10))}{r.created_cedula && <span className="cell-sub">Cédula {r.created_cedula}</span>}</td>
-                          <td><Status s={r.status} />{r.message && <span className="cell-sub">{r.message}</span>}</td>
+                          <td>
+                            <Status s={r.status} />{r.message && <span className="cell-sub">{r.message}</span>}
+                            {r.cost_alert && <span className="cell-sub error">{r.cost_alert}</span>}
+                            {!r.cost_alert && r.cost_changed_at && <span className="cell-sub">Costo actualizado desde el ERP el {fmtDate(r.cost_changed_at.slice(0, 10))}</span>}
+                          </td>
                           <td>{r.erp_num_comp != null ? <>{r.erp_tran} {r.erp_num_sec}<span className="cell-sub">Comprobante {r.erp_num_comp}{r.erp_total != null ? ` · USD ${n2(Number(r.erp_total))}` : ""}</span></> : ""}</td>
                           <td className="hide-sm">{r.last_try_at ? fmtDate(r.last_try_at.slice(0, 10)) : ""}{r.attempts > 0 && <span className="cell-sub">{r.attempts} {r.attempts === 1 ? "intento" : "intentos"}</span>}</td>
                           <td className="row-actions">

@@ -7,6 +7,17 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.31.0 — sin publicar
+
+El costo de los descargos y siembras lo manda el ERP (Freddy). El proceso de costo promedio del ERP reescribe el costo de las líneas `saedmov` cuando hay una devolución, una modificación o una anulación; ahora la app lo trae.
+
+- Agente 1.7: `/v1/costos-movimientos` lee en solo lectura el costo actual (`dmov_cun_dmov`, `dmov_cto_dmov`) de los egresos que grabó la app, buscados por comprobante y referencia. No necesita permisos nuevos en el ERP.
+- La app relee el costo al abrir Bodega › En el ERP o Diarios contables (como máximo cada 30 minutos) y con el botón «Revisar costos del ERP». Si cambió, recalcula: costo y subtotal de la línea, total del descargo, alimento o insumo cargado a la etapa de la corrida, kardex de la app, prorrateo vigente de la línea (reparto con los mismos pesos, costos por corrida y su diario) y diario del descargo; en la siembra, el costo de la larva (etapa 20) y su diario.
+- Cada cambio queda registrado con el costo anterior y el nuevo, la fecha y el movimiento (Bodega › En el ERP › Costo del ERP, y en el historial del descargo).
+- No se recalcula si el mes está cerrado, si el diario del movimiento o del prorrateo ya se exportó, si la corrida ya se cerró o si el movimiento ya no está «Grabado»: queda como alerta en Bodega › En el ERP y en Diarios contables. También avisa si el egreso está anulado o no aparece en el ERP.
+
+Migración: `0044_costo_erp_recalculado.sql`. Hay que actualizar el agente a la 1.7.
+
 ## 0.30.1 — sin publicar
 
 Corrección (Freddy, primer envío real).

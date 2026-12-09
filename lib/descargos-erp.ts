@@ -2,8 +2,8 @@
 // La bitácora (erp_inventory_sync, migración 0042) se llena sola al grabar un descargo o una siembra. Aquí se envía por la
 // conexión de Bodega › Ajustes (agente o directa), con las consultas fijas de agente/movimientos-inventario.mjs.
 import { Client } from "pg";
-import { anularEgreso, anularParams, movimientoInventario, movimientoParams } from "@/agente/movimientos-inventario.mjs";
-import type { LineaResultado, PedidoAnular, PedidoEgreso, RespuestaAnular, ResultadoEgreso } from "@/agente/movimientos-inventario.mjs";
+import { anularEgreso, anularParams, costosEgresos, costosParams, movimientoInventario, movimientoParams } from "@/agente/movimientos-inventario.mjs";
+import type { EgresoCosto, LineaResultado, PedidoAnular, PedidoEgreso, RespuestaAnular, ResultadoEgreso } from "@/agente/movimientos-inventario.mjs";
 import { describePgError, type SslMode } from "./conexiones";
 import { describeAgentResponse } from "./conexiones-agente";
 import { decryptSecret } from "./conexiones-cifrado";
@@ -85,9 +85,9 @@ export async function sendAnular(conn: Conn, pedido: PedidoAnular, fetchImpl: ty
   return r.ok ? { ok: true, r: r.body as Extract<RespuestaAnular, { ok: true }> } : r;
 }
 
-type Direct = (client: Client) => Promise<{ ok: true; estado: string } | { ok: false; code: string; message: string }>;
+type Direct = (client: Client) => Promise<{ ok: true } | { ok: false; code: string; message: string }>;
 
-async function callErp(conn: Conn, path: string, pedido: object, direct: Direct, fetchImpl: typeof fetch): Promise<{ ok: true; body: unknown } | { ok: false; message: string }> {
+async function callErp(conn: Conn, path: string, pedido: object, direct: Direct, fetchImpl: typeof fetch, oldAgent = OLD_AGENT): Promise<{ ok: true; body: unknown } | { ok: false; message: string }> {
   if (!conn.host || !conn.password_enc) return { ok: false, message: "Elige la conexión del ERP en Bodega › Ajustes" };
   let password: string;
   try { password = decryptSecret(conn.password_enc); } catch (e) { return { ok: false, message: (e as Error).message }; }
@@ -114,8 +114,8 @@ async function callErp(conn: Conn, path: string, pedido: object, direct: Direct,
     }
     if (res.status >= 300 && res.status < 400) return { ok: false, message: "Cloudflare Access pidió iniciar sesión: falta el service token" };
     const body = await res.json().catch(() => null);
-    if (res.status === 200 && body?.ok && typeof body.estado === "string") return { ok: true, body };
-    if (res.status === 404 && body?.error === "ruta") return { ok: false, message: OLD_AGENT };
+    if (res.status === 200 && body?.ok && (typeof body.estado === "string" || Array.isArray(body.egresos))) return { ok: true, body };
+    if (res.status === 404 && body?.error === "ruta") return { ok: false, message: oldAgent };
     if (res.status === 200 && body?.ok === false) return { ok: false, message: erpMessage(body.code, String(body.message ?? ""), conn.host) };
     return { ok: false, message: describeAgentResponse(res.status, body, conn.host).message };
   }
@@ -243,4 +243,68 @@ export async function voidInErp(db: Db, companyId: string, issueId: string, reas
   if (!r.ok) return `No se pudo anular en el ERP: ${r.message}`;
   await db.rpc("erp_inv_voided", { p_company: companyId, p_sync: syncId, p_result: r.r });
   return r.r.estado === "anulado" || r.r.estado === "ya_anulado" ? null : r.r.mensaje;
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Costo recalculado por el ERP (0044, agente 1.7). El ERP reescribe el costo de saedmov al correr su proceso de
+// costo promedio (devoluciones, modificaciones, anulaciones; sin horario fijo). La app relee el costo de los egresos
+// que grabó y, si cambió, recalcula el descargo o la siembra (lo hace erp_inv_cost_apply en la base).
+
+const OLD_AGENT_COSTS = "El agente es de una versión anterior: actualízalo a la 1.7 (agente/actualizar.ps1) para traer el costo recalculado por el ERP";
+/** Cada cuánto se relee sola al abrir Bodega › En el ERP o Diarios contables. */
+export const COST_CHECK_MINUTES = 30;
+
+export type CostCheck = { ok: boolean; ran: boolean; message: string; revisados: number; cambiados: number; lineas: number; alertas: number; avisos: string[] };
+type Target = { sync_id: string; transaccion: string; num_comp: number; referencia: string };
+
+/** Hace falta releer: nunca se hizo o pasaron más de `minutes` minutos. */
+export function costCheckDue(lastIso: string | null | undefined, minutes = COST_CHECK_MINUTES, now = Date.now()): boolean {
+  if (!lastIso) return true;
+  const t = Date.parse(lastIso);
+  return !Number.isFinite(t) || now - t >= minutes * 60_000;
+}
+
+/** Texto corto del resultado de la relectura. */
+export function costCheckMessage(r: Pick<CostCheck, "revisados" | "cambiados" | "lineas" | "alertas">): string {
+  if (r.revisados === 0) return "No hay egresos en el ERP que revisar";
+  const parts = [`${r.revisados} ${r.revisados === 1 ? "egreso revisado" : "egresos revisados"}`];
+  parts.push(r.cambiados ? `${r.cambiados} con costo actualizado (${r.lineas} ${r.lineas === 1 ? "línea" : "líneas"})` : "sin cambios de costo");
+  if (r.alertas) parts.push(`${r.alertas} con alerta`);
+  return parts.join(", ");
+}
+
+/**
+ * Relee en el ERP el costo de los egresos que grabó la app y trae los cambios. Con `force` corre siempre; si no, solo
+ * si pasaron COST_CHECK_MINUTES desde la última vez. Solo administración (la base lo exige). No lanza errores.
+ */
+export async function checkErpCosts(db: Db, companyId: string, opts: { force?: boolean } = {}, fetchImpl: typeof fetch = fetch): Promise<CostCheck> {
+  const base: CostCheck = { ok: true, ran: false, message: "", revisados: 0, cambiados: 0, lineas: 0, alertas: 0, avisos: [] };
+  const st = await db.from("inventory_settings").select("erp_inv_mode, erp_cost_checked_at").eq("company_id", companyId).maybeSingle();
+  if (st.error) return { ...base, ok: false, message: "Falta ejecutar la migración 0044_costo_erp_recalculado.sql en Supabase" };
+  if ((st.data?.erp_inv_mode as InvMode | undefined) === "apagado") return { ...base, message: "El envío de descargos al ERP está apagado" };
+  if (!opts.force && !costCheckDue(st.data?.erp_cost_checked_at as string | null | undefined)) return { ...base, message: "Revisado hace poco" };
+
+  const { data, error } = await db.rpc("erp_inv_cost_targets", { p_company: companyId });
+  if (error) return { ...base, ok: false, message: error.code === "PGRST202" ? "Falta ejecutar la migración 0044_costo_erp_recalculado.sql en Supabase" : error.message };
+  const targets = (data ?? []) as Target[];
+  const { conn, error: connError } = targets.length ? await inventoryConnection(db, companyId) : { conn: null, error: undefined };
+  if (targets.length && (connError || !conn)) return { ...base, ok: false, message: connError ?? "Falta configurar la conexión del ERP en Bodega › Ajustes" };
+
+  const read: EgresoCosto[] = [];
+  const byTran = new Map<string, Target[]>();
+  for (const t of targets) byTran.set(t.transaccion, [...(byTran.get(t.transaccion) ?? []), t]);
+  for (const [transaccion, list] of byTran) {
+    const pedido = costosParams({ empresa: conn!.erp_company, transaccion, egresos: list.map((t) => ({ num_comp: t.num_comp, referencia: t.referencia })) });
+    if (typeof pedido === "string") return { ...base, ok: false, message: pedido };
+    const r = await callErp(conn!, "/v1/costos-movimientos", pedido, (c) => costosEgresos(c, pedido), fetchImpl, OLD_AGENT_COSTS);
+    if (!r.ok) return { ...base, ok: false, message: r.message };
+    read.push(...((r.body as { egresos: EgresoCosto[] }).egresos ?? []));
+  }
+
+  // Aunque no haya egresos, se guarda la hora de la revisión.
+  const applied = await db.rpc("erp_inv_cost_apply", { p_company: companyId, p_egresos: read });
+  if (applied.error) return { ...base, ok: false, message: applied.error.message };
+  const a = applied.data as { revisados: number; cambiados: number; lineas: number; alertas: number; avisos: string[] };
+  const out = { ...base, ran: true, revisados: a.revisados, cambiados: a.cambiados, lineas: a.lineas, alertas: a.alertas, avisos: a.avisos ?? [] };
+  return { ...out, ok: a.alertas === 0, message: costCheckMessage(out) };
 }

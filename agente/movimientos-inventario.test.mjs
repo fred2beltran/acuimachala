@@ -1,7 +1,7 @@
 // Egreso de bodega hacia el ERP (saeminv/saedmov): validación del pedido y lógica con un cliente simulado.
 import { describe, expect, it } from "vitest";
 import {
-  MI_ANULAR_BUSCAR_SQL, MI_ANULAR_CABECERA_SQL, MI_ANULAR_LINEAS_SQL, anularEgreso, anularParams,
+  MI_ANULAR_BUSCAR_SQL, MI_ANULAR_CABECERA_SQL, MI_ANULAR_LINEAS_SQL, anularEgreso, anularParams, MI_COSTOS_CABECERA_SQL, MI_COSTOS_LINEAS_SQL, costosEgresos, costosParams,
   MI_CABECERA_SQL, MI_MAX_COMP_SQL, MI_CENTROS_SQL, MI_EJERCICIO_SQL, MI_LINEA_SQL, MI_SECUENCIAL_SQL, MI_SECUENCIAL_UPDATE_SQL, MI_STOCK_SQL,
   MI_ULTIMO_SEC_SQL, MI_USUARIO_SQL, MI_YA_SQL, movimientoInventario, movimientoParams, siguienteSecuencial,
 } from "./movimientos-inventario.mjs";
@@ -209,5 +209,46 @@ describe("anularEgreso", () => {
     expect(await anularEgreso(c, { ...p, modo: "vista_previa" })).toMatchObject({ estado: "se_anularia" });
     expect(c.log[0].sql).toBe("BEGIN READ ONLY");
     expect(c.log.some((x) => /^\s*UPDATE/.test(x.sql))).toBe(false);
+  });
+});
+
+describe("costosEgresos (1.7)", () => {
+  it("valida el pedido", () => {
+    expect(costosParams({ empresa: 1, transaccion: "C001", egresos: [] })).toMatch(/No hay egresos/);
+    expect(costosParams({ empresa: 1, transaccion: "C001", egresos: [{ num_comp: 0, referencia: "x" }] })).toMatch(/comprobante/);
+    expect(costosParams({ empresa: 1, transaccion: "c001", egresos: [{ num_comp: "5", referencia: " ACUIMACHALA DA-000001 " }] }))
+      .toEqual({ empresa: 1, transaccion: "C001", egresos: [{ num_comp: 5, referencia: "ACUIMACHALA DA-000001" }] });
+  });
+
+  it("lee en solo lectura el costo de cada línea y descarta otra referencia", async () => {
+    const log = [];
+    const client = { async query(sql, values) {
+      log.push(sql);
+      if (sql === MI_COSTOS_CABECERA_SQL) {
+        expect(values).toEqual([1, "C001", [10, 11, 12]]);
+        return { rows: [{ num_comp: 10, referencia: "ACUIMACHALA DA-000001", estado: "M", total: "315.00" }, { num_comp: 11, referencia: "OTRO", estado: "1", total: "1" }] };
+      }
+      if (sql === MI_COSTOS_LINEAS_SQL) return { rows: [
+        { num_comp: 10, linea: 1, producto: "BAL-35 ", cantidad: "10.000000", costo: "31.500000", total: "315.00", precio: "31.5", costo_promedio: "31.5", estado: "1" },
+        { num_comp: 11, linea: 1, producto: "X", cantidad: "1", costo: "1", total: "1", precio: "1", costo_promedio: "1", estado: "1" },
+      ] };
+      return { rows: [] };
+    } };
+    const p = costosParams({ empresa: 1, transaccion: "C001", egresos: [
+      { num_comp: 10, referencia: "ACUIMACHALA DA-000001" }, { num_comp: 11, referencia: "ACUIMACHALA DA-000002" }, { num_comp: 12, referencia: "ACUIMACHALA DA-000003" },
+    ] });
+    const r = await costosEgresos(client, p);
+    expect(log[0]).toBe("BEGIN READ ONLY");
+    expect(log.at(-1)).toBe("ROLLBACK");
+    expect(r.ok).toBe(true);
+    expect(r.egresos[0]).toMatchObject({ num_comp: 10, encontrado: true, estado: "M", total: 315, lineas: [{ linea: 1, producto: "BAL-35", cantidad: 10, costo: 31.5, total: 315 }] });
+    expect(r.egresos[1]).toMatchObject({ num_comp: 11, encontrado: false, lineas: [] });
+    expect(r.egresos[2]).toMatchObject({ num_comp: 12, encontrado: false });
+  });
+
+  it("devuelve el error del ERP", async () => {
+    const client = { async query(sql) { if (sql === MI_COSTOS_CABECERA_SQL) throw Object.assign(new Error("permiso denegado"), { code: "42501" }); return { rows: [] }; } };
+    const r = await costosEgresos(client, costosParams({ empresa: 1, transaccion: "C001", egresos: [{ num_comp: 1, referencia: "r" }] }));
+    expect(r).toMatchObject({ ok: false, code: "42501" });
   });
 });

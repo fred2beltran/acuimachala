@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 const ACTION_LABEL: Record<string, string> = {
-  crear: "Creó el borrador", editar: "Editó el borrador", confirmar: "Grabó", anular: "Anuló", contabilizar: "Contabilizó en el ERP",
+  crear: "Creó el borrador", editar: "Editó el borrador", confirmar: "Grabó", anular: "Anuló", contabilizar: "Contabilizó en el ERP", costo_erp: "Costo actualizado desde el ERP",
 };
 
 export default async function DescargoPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; error?: string; n?: string; erp?: string }> }) {

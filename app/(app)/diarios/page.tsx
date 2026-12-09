@@ -9,9 +9,11 @@ import { CostosTabs } from "../costos/CostosHead";
 import { fmtDate } from "@/lib/format";
 import { entryStatus, entryTotals, journalsBySource, monthRange, monthStatus, sourceDoc, SOURCES, type MonthLine, type Source } from "@/lib/diarios";
 import { markExported, rebuildEntries } from "./actions";
+import { checkErpCosts } from "@/lib/descargos-erp";
 
 export const metadata: Metadata = { title: "Diarios contables" };
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 type Search = { periodo?: string; ver?: string; ok?: string; error?: string };
 type Entry = {
@@ -60,6 +62,10 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
   if (membership.role !== "admin") redirect("/");
   const cid = membership.company_id;
   const r = monthRange(sp.periodo ?? "");
+  // Antes de revisar o exportar: el costo de los descargos y siembras sigue al ERP (0044), cada 30 minutos como máximo.
+  const costs = await checkErpCosts(db, cid);
+  const costAlerts = ((await db.from("erp_inventory_sync").select("id", { count: "exact", head: true }).eq("company_id", cid)
+    .in("status", ["enviado", "existia"]).not("cost_alert", "is", null)).count) ?? 0;
 
   const res = await db.from("accounting_entries")
     .select("id, source, date, doc, description, status, missing, total_debit, total_credit, exported_at")
@@ -107,6 +113,16 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
         <div className="panel empty"><p>Falta ejecutar las migraciones <code>0023_cuentas_contables_producto.sql</code> y <code>0024_diarios_por_movimiento.sql</code> en el editor SQL de Supabase.</p></div>
       ) : (
         <>
+          {costs.ran && costs.cambiados > 0 && (
+            <section className="notice stack" role="status">
+              <p><b>El ERP recalculó el costo de {costs.cambiados} {costs.cambiados === 1 ? "movimiento" : "movimientos"}:</b> sus diarios ya están actualizados. Detalle en <Link href="/bodega/erp">Bodega › En el ERP</Link>.</p>
+            </section>
+          )}
+          {costAlerts > 0 && (
+            <section className="notice amarillo stack" role="status">
+              <p><b>{costAlerts} {costAlerts === 1 ? "movimiento tiene" : "movimientos tienen"} un costo distinto en el ERP que no se recalculó</b> (mes cerrado o diario ya exportado). Revísalo en <Link href="/bodega/erp">Bodega › En el ERP</Link>.</p>
+            </section>
+          )}
           {incomplete.length > 0 && (
             <section className="notice amarillo stack" role="status">
               <p><b>{incomplete.length} {incomplete.length === 1 ? "movimiento sin cuentas" : "movimientos sin cuentas"}: hay diarios del mes sin completar.</b> Configúralas en <Link href="/cuentas-contables">Cuentas contables</Link> y luego pulsa «Actualizar diarios del mes».</p>
