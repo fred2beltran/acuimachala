@@ -10,7 +10,9 @@
 //  - Secuencial = saedefi.defi_trs_defi de la transacción + 1 (con bloqueo); después de usarlo se guarda ese
 //    valor en saedefi (Freddy, 2026-12-09). Es la única escritura que no es INSERT. Lleva ceros a la izquierda,
 //    con el largo del último egreso de esa transacción.
-//  - minv_num_comp y dmov_cod_dmov los genera el ERP (identity); se devuelve el número que tomó.
+//  - minv_num_comp = el mayor de saeminv + 1 (bajo el bloqueo), no la secuencia identity: en el ERP de Freddy la
+//    secuencia está atrás del máximo (primer envío real: número repetido). dmov_cod_dmov = número de línea (1, 2, 3…),
+//    como pidió Freddy; la clave de saedmov lleva también el comprobante.
 //  - Usuario: comercial.usuario por la cédula; ejercicio: saeejer del año de la fecha; periodo = mes.
 //  - Stock, costo promedio y unidad: saeprbo del producto en la bodega, leídos al enviar (solo SELECT, sin bloquear filas).
 //    Si no alcanza el stock, no se envía nada.
@@ -66,9 +68,11 @@ SELECT ccosn_cod_ccosn AS codigo
 FROM public.saeccosn
 WHERE ccosn_cod_empr = $1 AND ccosn_cod_ccosn = ANY($2::varchar[])`;
 
+export const MI_MAX_COMP_SQL = `SELECT COALESCE(MAX(minv_num_comp), 0) + 1 AS num_comp FROM public.saeminv`;
+
 export const MI_CABECERA_SQL = `
 INSERT INTO public.saeminv (
-  minv_num_plaz, minv_num_sec, minv_cod_tcam, minv_cod_mone, minv_cod_clpv, minv_cod_empr, minv_cod_sucu,
+  minv_num_comp, minv_num_plaz, minv_num_sec, minv_cod_tcam, minv_cod_mone, minv_cod_clpv, minv_cod_empr, minv_cod_sucu,
   minv_cod_tran, minv_cod_modu, minv_cod_empl, minv_cod_ftrn, minv_fmov, minv_dege_minv, minv_cod_usua,
   minv_num_prdo, minv_cod_ejer, minv_fac_prov, minv_fec_ser, minv_est_minv, minv_tot_minv, minv_fec_valo,
   minv_cm1_minv, minv_cm2_minv, minv_sucu_clpv, minv_hor_minv, minv_sno_esta, minv_ani_minv, minv_mes_minv,
@@ -79,11 +83,11 @@ INSERT INTO public.saeminv (
   $8, $9, NULL, CURRENT_DATE, '1', $10, CURRENT_DATE,
   $11, $12, 1, to_char(now(), 'YYYY-MM-DD HH24:MI:SS'), 0, $13, $14,
   'N', $15, 'S', 'S', 'N', 'N', 'N'
-) RETURNING minv_num_comp AS num_comp`;
+) RETURNING minv_num_comp AS num_comp`.replace("VALUES (\n  0,", "VALUES (\n  $16, 0,");
 
 export const MI_LINEA_SQL = `
 INSERT INTO public.saedmov (
-  dmov_cod_prod, dmov_cod_sucu, dmov_cod_empr, dmov_cod_bode, dmov_cod_ccos, dmov_cod_cuen, dmov_cod_unid,
+  dmov_cod_dmov, dmov_cod_prod, dmov_cod_sucu, dmov_cod_empr, dmov_cod_bode, dmov_cod_ccos, dmov_cod_cuen, dmov_cod_unid,
   dmov_cod_ejer, dmov_num_comp, dmov_num_prdo, dmov_can_dmov, dmov_can_entr, dmov_cun_dmov, dmov_cto_dmov,
   dmov_pun_dmov, dmov_est_dmov, dmov_dis_dmov, dmov_hor_crea, dmov_cod_tran, dmov_det1_dmov, dmov_sald_ant,
   dmov_nuev_sal, dmov_cost_pro, dmov_fmov, dmov_sn_noi, dmov_sn_exe, dmov_tip_prom
@@ -92,7 +96,11 @@ INSERT INTO public.saedmov (
   $8, $9, $10, $11, 0, $12, $13,
   $12, '1', 'N', LOCALTIME, $14, 'S', $15,
   $16, $12, $17, 'N', 'N', 'V'
-)`;
+)`.replace("VALUES (\n  $1,", "VALUES (\n  $18, $1,");
+
+/** Mensaje del ERP con la restricción y el detalle, para saber qué falló (p. ej. qué número se repitió). */
+export const errorTexto = (e) => [e?.message ?? String(e), e?.constraint && `restricción ${e.constraint}`, e?.detail]
+  .filter(Boolean).join(" · ").slice(0, 400);
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const TRAN = /^[A-Z0-9]{1,5}$/;
@@ -223,17 +231,29 @@ export async function movimientoInventario(client, p) {
         num_comp: null, num_sec: numSec, total, lineas });
     }
 
-    const cab = await client.query(MI_CABECERA_SQL, [
-      numSec, p.empresa, p.sucursal, p.transaccion, p.cedula, p.fecha, Number(usu.codigo_usuario),
-      mes, Number(eje.ejercicio), total, p.observacion || null, p.referencia,
-      String(anio), String(mes).padStart(2, "0"), usu.usuario_web == null ? null : Number(usu.usuario_web),
-    ]);
-    const numComp = Number(cab.rows[0].num_comp);
-    for (const l of lineas) {
+    // Comprobante = máximo + 1. Si el ERP grabó otro egreso en ese instante (número repetido), se toma el siguiente.
+    let numComp = 0;
+    for (let intento = 1; ; intento++) {
+      numComp = Number((await client.query(MI_MAX_COMP_SQL)).rows[0].num_comp);
+      await client.query("SAVEPOINT cabecera");
+      try {
+        await client.query(MI_CABECERA_SQL, [
+          numSec, p.empresa, p.sucursal, p.transaccion, p.cedula, p.fecha, Number(usu.codigo_usuario),
+          mes, Number(eje.ejercicio), total, p.observacion || null, p.referencia,
+          String(anio), String(mes).padStart(2, "0"), usu.usuario_web == null ? null : Number(usu.usuario_web), numComp,
+        ]);
+        await client.query("RELEASE SAVEPOINT cabecera");
+        break;
+      } catch (e) {
+        if (e?.code !== "23505" || intento >= 3) throw e;
+        await client.query("ROLLBACK TO SAVEPOINT cabecera");
+      }
+    }
+    for (const [i, l] of lineas.entries()) {
       await client.query(MI_LINEA_SQL, [
         l.producto, p.sucursal, p.empresa, p.bodega, l.centro, l.cuenta, l.unidad,
         Number(eje.ejercicio), numComp, mes, l.cantidad, l.costo, l.total,
-        p.transaccion, l.saldo_anterior, l.saldo_nuevo, p.fecha,
+        p.transaccion, l.saldo_anterior, l.saldo_nuevo, p.fecha, i + 1,
       ]);
     }
     await client.query(MI_SECUENCIAL_UPDATE_SQL, [p.empresa, p.transaccion, numSec]);
@@ -242,7 +262,7 @@ export async function movimientoInventario(client, p) {
       num_comp: numComp, num_sec: numSec, total, lineas };
   } catch (e) {
     await client.query("ROLLBACK").catch(() => {});
-    return { ok: false, code: e?.code ?? "", message: String(e?.message ?? e).slice(0, 300) };
+    return { ok: false, code: e?.code ?? "", message: errorTexto(e) };
   }
 }
 
@@ -302,6 +322,6 @@ export async function anularEgreso(client, p) {
     return await fin("anulado", `Anulado en el ERP: comprobante ${p.num_comp}, secuencial ${limpio(row.num_sec)}`);
   } catch (e) {
     await client.query("ROLLBACK").catch(() => {});
-    return { ok: false, code: e?.code ?? "", message: String(e?.message ?? e).slice(0, 300) };
+    return { ok: false, code: e?.code ?? "", message: errorTexto(e) };
   }
 }

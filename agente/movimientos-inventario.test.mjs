@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   MI_ANULAR_BUSCAR_SQL, MI_ANULAR_CABECERA_SQL, MI_ANULAR_LINEAS_SQL, anularEgreso, anularParams,
-  MI_CABECERA_SQL, MI_CENTROS_SQL, MI_EJERCICIO_SQL, MI_LINEA_SQL, MI_SECUENCIAL_SQL, MI_SECUENCIAL_UPDATE_SQL, MI_STOCK_SQL,
+  MI_CABECERA_SQL, MI_MAX_COMP_SQL, MI_CENTROS_SQL, MI_EJERCICIO_SQL, MI_LINEA_SQL, MI_SECUENCIAL_SQL, MI_SECUENCIAL_UPDATE_SQL, MI_STOCK_SQL,
   MI_ULTIMO_SEC_SQL, MI_USUARIO_SQL, MI_YA_SQL, movimientoInventario, movimientoParams, siguienteSecuencial,
 } from "./movimientos-inventario.mjs";
 
@@ -17,7 +17,7 @@ const PEDIDO = {
 };
 
 /** pg.Client simulado con el ERP de ejemplo. */
-function fakeClient({ ya = null, stock = { "BAL-35": 40, "CAL-01": 3 }, centros = ["1.12.001.2612.30", "1.12.002.2612.30"], secuencial = "000123", ultimo = "000123", usuario = true } = {}) {
+function fakeClient({ ya = null, stock = { "BAL-35": 40, "CAL-01": 3 }, centros = ["1.12.001.2612.30", "1.12.002.2612.30"], secuencial = "000123", ultimo = "000123", usuario = true, maxComp = [], repetidos = 0 } = {}) {
   const log = [];
   const base = (sql) => sql.replace(/ FOR UPDATE$/, "");
   return {
@@ -32,7 +32,9 @@ function fakeClient({ ya = null, stock = { "BAL-35": 40, "CAL-01": 3 }, centros 
       if (s === MI_SECUENCIAL_SQL) return { rows: secuencial == null ? [] : [{ secuencial }] };
       if (s === MI_STOCK_SQL) return { rows: Object.entries(stock).filter(([p]) => values[3].includes(p)).map(([producto, st]) => ({ producto, stock: String(st), costo: producto === "BAL-35" ? "1.234567" : "0.5", unidad: 4 })) };
       if (s === MI_CENTROS_SQL) return { rows: centros.filter((c) => values[1].includes(c)).map((codigo) => ({ codigo })) };
-      if (s === MI_CABECERA_SQL) return { rows: [{ num_comp: 98765 }] };
+      if (s === MI_MAX_COMP_SQL) return { rows: [{ num_comp: maxComp.shift() ?? 98765 }] };
+      if (s === MI_CABECERA_SQL && repetidos-- > 0) throw Object.assign(new Error("llave duplicada viola restricción de unicidad «ix446_2»"), { code: "23505", constraint: "ix446_2" });
+      if (s === MI_CABECERA_SQL) return { rows: [], rowCount: 1 };
       return { rows: [] };
     },
   };
@@ -97,6 +99,9 @@ describe("movimientoInventario", () => {
     expect(lineas[1].slice(14, 16)).toEqual([30, 25]);
     expect(lineas[2][4]).toBeNull();
     expect(lineas[0][8]).toBe(98765);
+    // Comprobante explícito (máximo + 1) y número de línea en dmov_cod_dmov.
+    expect(cab[15]).toBe(98765);
+    expect(lineas.map((v) => v[17])).toEqual([1, 2, 3]);
   });
 
   it("en vista previa no escribe nada", async () => {
@@ -108,6 +113,19 @@ describe("movimientoInventario", () => {
     expect(sqls[0]).toBe("BEGIN READ ONLY");
     expect(sqls.at(-1)).toBe("ROLLBACK");
     expect(sqls.some((s) => /INSERT|UPDATE public|FOR UPDATE|advisory/.test(s))).toBe(false);
+  });
+
+  it("si el comprobante se repite (otro egreso del ERP en ese instante), toma el siguiente", async () => {
+    const c = fakeClient({ maxComp: [500, 501], repetidos: 1 });
+    const r = await movimientoInventario(c, p);
+    expect(r).toMatchObject({ estado: "enviado", num_comp: 501 });
+    expect(c.log.map((x) => x.sql)).toContain("ROLLBACK TO SAVEPOINT cabecera");
+    expect(c.log.filter((x) => x.sql === MI_LINEA_SQL).every((x) => x.values[8] === 501)).toBe(true);
+  });
+
+  it("tras tres números repetidos se rinde y explica cuál", async () => {
+    const r = await movimientoInventario(fakeClient({ repetidos: 3 }), p);
+    expect(r).toMatchObject({ ok: false, code: "23505", message: expect.stringMatching(/ix446_2/) });
   });
 
   it("pone los ceros del último egreso aunque saedefi guarde el número sin ceros", async () => {
