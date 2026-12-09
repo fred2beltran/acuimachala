@@ -30,7 +30,8 @@ need17() {
 
 RESERVED='anon|authenticated|authenticator|cli_login_.*|dashboard_user|pgbouncer|postgres|service_role|supabase_.*|pgsodium_keyholder|pgsodium_keyiduser|pgsodium_keymaker|pgtle_admin'
 INTERNAL='information_schema|pg_*|_analytics|_realtime|_supavisor|auth|etl|extensions|pgbouncer|realtime|storage|supabase_functions|supabase_migrations|cron|dbdev|graphql|graphql_public|net|pgmq|pgsodium|pgsodium_masks|pgtle|repack|tiger|tiger_data|timescaledb_*|_timescaledb_*|topology|vault'
-DATA_EXCL='information_schema|pg_*|graphql|graphql_public|pgsodium|pgsodium_masks|pgtle|repack|tiger|tiger_data|timescaledb_*|_timescaledb_*|topology|vault|etl|extensions|pgbouncer|realtime|supabase_migrations|_analytics|_realtime|_supavisor'
+# storage: la app no guarda archivos, y el proyecto nuevo no deja escribir tablas internas como storage.buckets_vectors.
+DATA_EXCL='storage|information_schema|pg_*|graphql|graphql_public|pgsodium|pgsodium_masks|pgtle|repack|tiger|tiger_data|timescaledb_*|_timescaledb_*|topology|vault|etl|extensions|pgbouncer|realtime|supabase_migrations|_analytics|_realtime|_supavisor'
 
 dump_roles() {
   pg_dumpall --dbname "$VIEJA" --roles-only --role postgres --quote-all-identifiers --no-role-passwords --no-comments \
@@ -96,7 +97,7 @@ dump_schema() {
 dump_data() {
   printf 'SET session_replication_role = replica;\n\n'
   pg_dump --dbname "$VIEJA" --data-only --quote-all-identifiers --role postgres --exclude-schema "$DATA_EXCL" \
-    --exclude-table auth.schema_migrations --exclude-table storage.migrations --exclude-table supabase_functions.migrations \
+    --exclude-table auth.schema_migrations --exclude-table supabase_functions.migrations \
     --schema '*' \
   | sed -E 's/^\\(un)?restrict .*$/-- &/'
   echo "RESET ALL;"
