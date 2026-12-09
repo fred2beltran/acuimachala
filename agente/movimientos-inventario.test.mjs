@@ -229,7 +229,7 @@ describe("costosEgresos (1.7)", () => {
         return { rows: [{ num_comp: 10, referencia: "ACUIMACHALA DA-000001", estado: "M", total: "315.00" }, { num_comp: 11, referencia: "OTRO", estado: "1", total: "1" }] };
       }
       if (sql === MI_COSTOS_LINEAS_SQL) return { rows: [
-        { num_comp: 10, linea: 1, producto: "BAL-35 ", cantidad: "10.000000", costo: "31.500000", total: "315.00", precio: "31.5", costo_promedio: "31.5", estado: "1" },
+        { num_comp: 10, linea: 1, producto: "BAL-35 ", cantidad: "10.000000", costo: "31.500000", total: "300.00", precio: "31.5", costo_promedio: "31.5", estado: "1" },
         { num_comp: 11, linea: 1, producto: "X", cantidad: "1", costo: "1", total: "1", precio: "1", costo_promedio: "1", estado: "1" },
       ] };
       return { rows: [] };

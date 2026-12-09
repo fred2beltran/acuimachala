@@ -75,8 +75,13 @@ do $$ begin
   if (select total from feed_issues where id = current_setting('t.d1')::uuid) <> 425 then raise exception 'FALLO: recalculó con el diario exportado'; end if;
   if (select count(*) from erp_cost_changes where sync_id = current_setting('t.s1')::uuid and status = 'alerta') <> 1 then raise exception 'FALLO: alerta repetida o ausente'; end if;
   if (select cost_alert from erp_inventory_sync where id = current_setting('t.s1')::uuid) not like '%diario del descargo ya se exportó%' then raise exception 'FALLO: motivo'; end if;
+  -- Contabilizado en el ERP ('M'): ya no se vuelve a releer.
+  if (select cost_final_at from erp_inventory_sync where id = current_setting('t.s1')::uuid) is null then raise exception 'FALLO: contabilizado sigue en relectura'; end if;
+  if exists (select 1 from jsonb_array_elements(erp_inv_cost_targets((select company_id from erp_inventory_sync where id = current_setting('t.s1')::uuid))) x
+              where x->>'sync_id' = current_setting('t.s1')) then raise exception 'FALLO: objetivo contabilizado'; end if;
 end $$;
 update accounting_entries set exported_at = null where source = 'descargo' and source_id = :'d1';
+update erp_inventory_sync set cost_final_at = null where id = :'s1';
 
 -- Líneas que no cuadran o anulado en el ERP: alerta, sin cambios.
 set role authenticated;

@@ -331,7 +331,10 @@ export async function anularEgreso(client, p) {
 // de las líneas saedmov cuando hay una devolución, una modificación o una anulación. La app relee esas líneas de los
 // egresos que grabó y, si el costo cambió, ajusta el descargo o la siembra. Solo lectura (transacción READ ONLY).
 //  - Se busca cada egreso por empresa, transacción, comprobante y la referencia de la app (minv_cm2_minv).
-//  - Costo unitario = dmov_cun_dmov; total = dmov_cto_dmov (lo que la app grabó en esas columnas).
+//  - El recálculo del ERP reescribe dmov_cun_dmov y dmov_cost_pro (y minv_tot_minv), no dmov_cto_dmov (Freddy):
+//    costo unitario = dmov_cun_dmov; total = cantidad × costo, a 2 decimales.
+//  - El ERP solo recalcula los egresos en estado '1' (pendientes de contabilizar); el estado va en la respuesta para
+//    que la app deje de releer los que ya están contabilizados.
 export const MI_COSTOS_CABECERA_SQL = `
 SELECT minv_num_comp AS num_comp, minv_cm2_minv AS referencia, minv_est_minv AS estado, minv_tot_minv AS total
 FROM public.saeminv
@@ -378,7 +381,8 @@ export async function costosEgresos(client, p) {
       const k = Number(r.num_comp);
       if (!lineas.has(k)) lineas.set(k, []);
       lineas.get(k).push({
-        linea: Number(r.linea), producto: limpio(r.producto), cantidad: r6(num(r.cantidad) || 0), costo: num(r.costo), total: num(r.total),
+        linea: Number(r.linea), producto: limpio(r.producto), cantidad: r6(num(r.cantidad) || 0), costo: num(r.costo),
+        total: Number.isFinite(num(r.costo)) ? r2((num(r.cantidad) || 0) * num(r.costo)) : NaN,
         precio: num(r.precio), costo_promedio: num(r.costo_promedio), estado: limpio(r.estado),
       });
     }

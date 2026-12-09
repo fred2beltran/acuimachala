@@ -2,8 +2,10 @@
 --
 -- Se ejecuta una vez en el editor SQL de Supabase, después de 0043. No borra datos y se puede repetir.
 --
--- El proceso de costo promedio del ERP REESCRIBE el costo de las líneas saedmov cuando hay una devolución, una
--- modificación de movimientos o una anulación (no tiene horario fijo). La app relee el costo de los egresos que grabó
+-- El proceso de costo promedio del ERP REESCRIBE el costo de las líneas saedmov (dmov_cun_dmov, dmov_cost_pro) y el
+-- total del egreso (minv_tot_minv) cuando hay una devolución, una modificación de movimientos o una anulación (no tiene
+-- horario fijo). Solo recalcula los egresos en estado '1' (pendientes de contabilizar): uno contabilizado en el ERP ya
+-- no cambia, así que la app lo revisa una última vez y deja de releerlo (cost_final_at). La app relee el costo de los egresos que grabó
 -- (agente 1.7, /v1/costos-movimientos) y, si cambió:
 --   - descargo: costo unitario y subtotal de la línea, total del descargo, registro de alimento o insumo (costo de la
 --     etapa de la corrida), kardex de la app, prorrateo vigente de la línea (reparto, costos por corrida y su diario)
@@ -21,7 +23,8 @@ alter table public.record_history add constraint record_history_action_check
 alter table public.inventory_settings add column if not exists erp_cost_checked_at timestamptz;   -- última relectura
 alter table public.erp_inventory_sync add column if not exists cost_checked_at timestamptz;
 alter table public.erp_inventory_sync add column if not exists cost_changed_at timestamptz;
-alter table public.erp_inventory_sync add column if not exists cost_alert text;                     -- por qué no se recalculó
+alter table public.erp_inventory_sync add column if not exists cost_alert text;
+alter table public.erp_inventory_sync add column if not exists cost_final_at timestamptz;              -- contabilizado en el ERP: ya no se relee                     -- por qué no se recalculó
 
 create table if not exists public.erp_cost_changes (
   id             uuid primary key default gen_random_uuid(),
@@ -63,7 +66,7 @@ language sql stable security definer set search_path = public as $$
     from (select * from public.erp_inventory_sync x
            where x.company_id = p_company and public.is_admin(p_company)
              and x.status in ('enviado', 'existia') and x.erp_voided_at is null
-             and x.erp_num_comp is not null and x.reference is not null
+             and x.erp_num_comp is not null and x.reference is not null and x.cost_final_at is null
            order by x.created_at desc limit 500) s
 $$;
 
@@ -147,6 +150,10 @@ begin
      for update;
     if not found then continue; end if;
     revisados := revisados + 1;
+    -- Contabilizado en el ERP (estado distinto de '1' y de '0'): esta es la última revisión.
+    if coalesce((e->>'encontrado')::boolean, false) and trim(coalesce(e->>'estado', '')) not in ('', '0', '1') then
+      update public.erp_inventory_sync set cost_final_at = now() where id = s.id;
+    end if;
 
     if not coalesce((e->>'encontrado')::boolean, false) then
       update public.erp_inventory_sync set cost_checked_at = now(), cost_alert = 'No se encontró el comprobante ' || s.erp_num_comp || ' en el ERP' where id = s.id;
@@ -254,7 +261,8 @@ begin
       from jsonb_array_elements(chg) x;
     update public.erp_inventory_sync
        set cost_checked_at = now(), cost_changed_at = now(), cost_alert = null,
-           erp_total = coalesce((select sum((x->>'total')::numeric) from jsonb_array_elements(erp) x), erp_total)
+           erp_total = case when s.source = 'descargo' then (select total from public.feed_issues where id = s.issue_id)
+                            else (select larvae_cost from public.cycles where id = s.cycle_id) end
      where id = s.id;
     cambiados := cambiados + 1; nlineas := nlineas + jsonb_array_length(chg);
   end loop;
