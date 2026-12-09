@@ -1,11 +1,13 @@
 "use server";
 // Siembra con larvas de la bodega del ERP: stock y costo de la línea 01-ACTIVOS BIOLOGICOS, leídos tal cual.
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { requireCompany } from "@/lib/data";
 import { dayIn } from "@/lib/acciones";
 import type { StockItem } from "@/lib/bodega";
 import { loadWarehouseStock } from "@/lib/inventario-erp";
 import { pushCostCentersAfterChange } from "@/lib/centros-erp";
+import { pushAfterSave } from "@/lib/descargos-erp";
 import { checkSowing, larvaItems, type SowingForm } from "@/lib/siembra";
 
 export type LarvaStockResult = { ok: true; items: StockItem[]; at: string } | { ok: false; message: string };
@@ -23,7 +25,8 @@ export async function larvaStockAction(warehouseId: string): Promise<LarvaStockR
  * Grabar: vuelve a leer stock y costo de la larva en el ERP y registra la siembra en la corrida iniciada de la piscina
  * (o crea la corrida con la fecha de siembra como inicio, si no se inició) con el costo cantidad × costo promedio del ERP
  * (va a la etapa 20 Siembra), y deja la piscina Activa.
- * TODO(erp): el egreso de bodega se registra en el ERP aparte; generarlo desde aquí cuando haya interfaz de escritura.
+ * Grabada, la salida de la larva se graba en el ERP como egreso (saeminv/saedmov) en ese momento, si el envío está
+ * activo (migración 0042), después de crear los centros de costo de la corrida.
  */
 export async function sowAction(f: SowingForm): Promise<SowResult> {
   const { supabase, membership } = await requireCompany();
@@ -80,5 +83,7 @@ export async function sowAction(f: SowingForm): Promise<SowResult> {
   await supabase.from("ponds").update({ status: "activa" }).eq("id", f.pond_id).eq("company_id", cid);
   revalidatePath("/piscinas");
   revalidatePath("/costos", "layout");
-  return { ok: true, cycleId: data.id };
+  const cycleId = data.id as string;
+  after(() => pushAfterSave(supabase, cid, { cycleId }));
+  return { ok: true, cycleId };
 }

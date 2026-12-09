@@ -1,0 +1,305 @@
+// Egreso de bodega de la app en el ERP: cabecera en public.saeminv y líneas en public.saedmov.
+//
+// Lo usan el agente (POST /v1/movimiento-inventario) y la app cuando conecta directo al ERP, para que las
+// dos vías hagan exactamente lo mismo. Las consultas son FIJAS: la app solo manda los datos del descargo.
+//
+// Reglas (pedido de Freddy, 2026-12-09):
+//  - Un descargo = una cabecera saeminv (una bodega) y una línea saedmov por cada línea del descargo.
+//  - Transacción configurable (C001), módulo 10, tipo de cambio 16, forma 16, moneda 1, estado '1'
+//    (pendiente de contabilizar en el ERP). Lo demás, con los valores por defecto que dio Freddy.
+//  - Secuencial = saedefi.defi_trs_defi de la transacción + 1 (con bloqueo); después de usarlo se guarda ese
+//    valor en saedefi (Freddy, 2026-12-09). Es la única escritura que no es INSERT. Lleva ceros a la izquierda,
+//    con el largo del último egreso de esa transacción.
+//  - minv_num_comp y dmov_cod_dmov los genera el ERP (identity); se devuelve el número que tomó.
+//  - Usuario: comercial.usuario por la cédula; ejercicio: saeejer del año de la fecha; periodo = mes.
+//  - Stock, costo promedio y unidad: saeprbo del producto en la bodega, leídos al enviar.
+//    Si no alcanza el stock, no se envía nada.
+//  - Fechas y hora «del servidor» = las del servidor del ERP (CURRENT_DATE, now()).
+//  - Para no grabar dos veces el mismo descargo: la referencia de la app va en minv_cm2_minv y, si ya
+//    existe un egreso con esa referencia, se devuelve ese y no se inserta nada.
+//  - "vista_previa" corre en una transacción READ ONLY y no escribe nada.
+
+export const MI_LOCK_SQL = `SELECT pg_advisory_xact_lock(hashtext('acuimachala.saeminv'))`;
+
+export const MI_YA_SQL = `
+SELECT minv_num_comp AS num_comp, minv_num_sec AS num_sec
+FROM public.saeminv
+WHERE minv_cod_empr = $1 AND minv_cod_tran = $2 AND minv_cm2_minv = $3
+LIMIT 1`;
+
+export const MI_USUARIO_SQL = `
+SELECT usua_cod_usua AS codigo_usuario, usuario_id AS usuario_web
+FROM comercial.usuario
+WHERE empl_cod_empl = $1
+LIMIT 1`;
+
+export const MI_EJERCICIO_SQL = `
+SELECT ejer_cod_ejer AS ejercicio
+FROM public.saeejer
+WHERE ejer_cod_empr = $1 AND EXTRACT(YEAR FROM ejer_fec_inil) = $2
+LIMIT 1`;
+
+export const MI_SECUENCIAL_SQL = `
+SELECT defi_trs_defi AS secuencial
+FROM public.saedefi
+WHERE defi_cod_empr = $1 AND defi_cod_tran = $2`;
+
+/** Último secuencial grabado de la transacción: da el largo con ceros a la izquierda (minv_num_sec). */
+export const MI_ULTIMO_SEC_SQL = `
+SELECT minv_num_sec AS secuencial
+FROM public.saeminv
+WHERE minv_cod_empr = $1 AND minv_cod_tran = $2
+ORDER BY minv_num_comp DESC
+LIMIT 1`;
+
+export const MI_SECUENCIAL_UPDATE_SQL = `
+UPDATE public.saedefi SET defi_trs_defi = $3
+WHERE defi_cod_empr = $1 AND defi_cod_tran = $2`;
+
+export const MI_STOCK_SQL = `
+SELECT prbo_cod_prod AS producto, prbo_dis_prod AS stock, prbo_uco_prod AS costo, prbo_cod_unid AS unidad
+FROM public.saeprbo
+WHERE prbo_cod_empr = $1 AND prbo_cod_sucu = $2 AND prbo_cod_bode = $3 AND prbo_cod_prod = ANY($4::varchar[])`;
+
+export const MI_CENTROS_SQL = `
+SELECT ccosn_cod_ccosn AS codigo
+FROM public.saeccosn
+WHERE ccosn_cod_empr = $1 AND ccosn_cod_ccosn = ANY($2::varchar[])`;
+
+export const MI_CABECERA_SQL = `
+INSERT INTO public.saeminv (
+  minv_num_plaz, minv_num_sec, minv_cod_tcam, minv_cod_mone, minv_cod_clpv, minv_cod_empr, minv_cod_sucu,
+  minv_cod_tran, minv_cod_modu, minv_cod_empl, minv_cod_ftrn, minv_fmov, minv_dege_minv, minv_cod_usua,
+  minv_num_prdo, minv_cod_ejer, minv_fac_prov, minv_fec_ser, minv_est_minv, minv_tot_minv, minv_fec_valo,
+  minv_cm1_minv, minv_cm2_minv, minv_sucu_clpv, minv_hor_minv, minv_sno_esta, minv_ani_minv, minv_mes_minv,
+  minv_aprob_sri, minv_user_web, minv_secu_sn, minv_elec_sn, minv_aprob_liqu, minv_firma_doc, minv_guia_sn
+) VALUES (
+  0, $1, 16, 1, NULL, $2, $3,
+  $4, 10, $5, 16, $6, 0, $7,
+  $8, $9, NULL, CURRENT_DATE, '1', $10, CURRENT_DATE,
+  $11, $12, 1, to_char(now(), 'YYYY-MM-DD HH24:MI:SS'), 0, $13, $14,
+  'N', $15, 'S', 'S', 'N', 'N', 'N'
+) RETURNING minv_num_comp AS num_comp`;
+
+export const MI_LINEA_SQL = `
+INSERT INTO public.saedmov (
+  dmov_cod_prod, dmov_cod_sucu, dmov_cod_empr, dmov_cod_bode, dmov_cod_ccos, dmov_cod_cuen, dmov_cod_unid,
+  dmov_cod_ejer, dmov_num_comp, dmov_num_prdo, dmov_can_dmov, dmov_can_entr, dmov_cun_dmov, dmov_cto_dmov,
+  dmov_pun_dmov, dmov_est_dmov, dmov_dis_dmov, dmov_hor_crea, dmov_cod_tran, dmov_det1_dmov, dmov_sald_ant,
+  dmov_nuev_sal, dmov_cost_pro, dmov_fmov, dmov_sn_noi, dmov_sn_exe, dmov_tip_prom
+) VALUES (
+  $1, $2, $3, $4, $5, $6, $7,
+  $8, $9, $10, $11, 0, $12, $13,
+  $12, '1', 'N', LOCALTIME, $14, 'S', $15,
+  $16, $12, $17, 'N', 'N', 'V'
+)`;
+
+const FECHA = /^\d{4}-\d{2}-\d{2}$/;
+const TRAN = /^[A-Z0-9]{1,5}$/;
+const limpio = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
+const num = (v) => (v == null || v === "" ? NaN : Number(v));
+/** Redondeo a 2 decimales, como el subtotal de la app y el diario. */
+export const r2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
+/** Redondeo a 6 decimales (cantidades y saldos del ERP). */
+export const r6 = (n) => Math.round(n * 1e6) / 1e6;
+
+/**
+ * Siguiente secuencial con ceros a la izquierda: "000123" → "000124". El largo es el mayor entre el valor de saedefi
+ * y `largo` (el del último egreso grabado), para que 123 en saedefi dé "000000124" si el ERP usa 9 dígitos.
+ */
+export function siguienteSecuencial(actual, largo = 0) {
+  const t = limpio(actual);
+  if (!/^\d{1,15}$/.test(t)) return null;
+  const n = (BigInt(t) + 1n).toString();
+  return n.padStart(Math.min(15, Math.max(t.length, Number(largo) || 0)), "0");
+}
+
+/**
+ * Revisa el pedido. Devuelve el texto del error o los datos listos:
+ * { empresa, sucursal, modo, transaccion, referencia, fecha, bodega, cedula, observacion,
+ *   lineas: [{ producto, cantidad, centro, cuenta }] }.
+ */
+export function movimientoParams(b) {
+  const empresa = Number(b?.empresa);
+  const sucursal = Number(b?.sucursal);
+  const bodega = Number(b?.bodega);
+  if (!Number.isInteger(empresa) || empresa < 1) return "Falta la empresa del ERP (Bodega › Ajustes)";
+  if (!Number.isInteger(sucursal) || sucursal < 0) return "Falta la sucursal del ERP (Bodega › Ajustes)";
+  if (!Number.isInteger(bodega) || bodega < 0) return "La bodega del descargo no tiene un código numérico del ERP";
+  const modo = b?.modo === "activo" ? "activo" : b?.modo === "vista_previa" ? "vista_previa" : null;
+  if (!modo) return "El modo es vista_previa o activo";
+  const transaccion = limpio(b?.transaccion).toUpperCase();
+  if (!TRAN.test(transaccion)) return "Código de transacción del ERP no válido (por ejemplo C001)";
+  const referencia = limpio(b?.referencia);
+  if (!referencia || referencia.length > 255) return "Falta la referencia del descargo";
+  const fecha = String(b?.fecha ?? "");
+  if (!FECHA.test(fecha) || Number.isNaN(Date.parse(fecha))) return "Fecha del descargo no válida";
+  const cedula = limpio(b?.cedula);
+  if (!/^\d{10}$/.test(cedula)) return "El usuario que envía no tiene cédula registrada (Equipo)";
+  const observacion = limpio(b?.observacion).slice(0, 255);
+  if (!Array.isArray(b?.lineas) || b.lineas.length === 0) return "El descargo no tiene líneas";
+  if (b.lineas.length > 200) return "Máximo 200 líneas por descargo";
+  const lineas = [];
+  for (const [i, l] of b.lineas.entries()) {
+    const producto = limpio(l?.producto);
+    const cantidad = num(l?.cantidad);
+    const centro = limpio(l?.centro) || null;
+    const cuenta = limpio(l?.cuenta);
+    const n = i + 1;
+    if (!producto || producto.length > 35) return `Línea ${n}: código de producto no válido`;
+    if (!Number.isFinite(cantidad) || cantidad <= 0) return `Línea ${n}: la cantidad debe ser mayor que cero`;
+    if (centro !== null && (centro.length > 35 || !/^1\.[\d.]+\d$/.test(centro))) return `Línea ${n}: centro de costo no válido`;
+    if (!cuenta || cuenta.length > 35) return `Línea ${n} (${producto}): falta la cuenta contable del producto`;
+    lineas.push({ producto, cantidad: r6(cantidad), centro, cuenta });
+  }
+  return { empresa, sucursal, modo, transaccion, referencia, fecha, bodega, cedula, observacion, lineas };
+}
+
+const falla = (message) => ({ ok: true, estado: "error", mensaje: message, num_comp: null, num_sec: null, total: 0, lineas: [] });
+
+/**
+ * Graba (o, en vista previa, simula) el egreso. `client` es un pg.Client ya conectado.
+ * Devuelve { ok: true, estado, mensaje, num_comp, num_sec, total, lineas } con estado
+ *   enviado | se_enviaria (vista previa) | existia (ya estaba en el ERP) | error (datos: no se escribió nada).
+ * Si algo falla en el ERP, deshace todo y devuelve { ok: false, code, message }.
+ */
+export async function movimientoInventario(client, p) {
+  const activo = p.modo === "activo";
+  const salir = async (r) => { await client.query("ROLLBACK"); return r; };
+  try {
+    await client.query(activo ? "BEGIN" : "BEGIN READ ONLY");
+    if (activo) await client.query(MI_LOCK_SQL);
+
+    const ya = (await client.query(MI_YA_SQL, [p.empresa, p.transaccion, p.referencia])).rows[0];
+    if (ya) {
+      return await salir({ ok: true, estado: "existia", mensaje: `Ya estaba en el ERP (comprobante ${ya.num_comp}, secuencial ${limpio(ya.num_sec)})`,
+        num_comp: Number(ya.num_comp), num_sec: limpio(ya.num_sec), total: 0, lineas: [] });
+    }
+
+    const usu = (await client.query(MI_USUARIO_SQL, [p.cedula])).rows[0];
+    if (!usu || usu.codigo_usuario == null) return await salir(falla(`La cédula ${p.cedula} no tiene usuario en el ERP (comercial.usuario)`));
+    const anio = Number(p.fecha.slice(0, 4));
+    const mes = Number(p.fecha.slice(5, 7));
+    const eje = (await client.query(MI_EJERCICIO_SQL, [p.empresa, anio])).rows[0];
+    if (!eje) return await salir(falla(`El ERP no tiene ejercicio para ${anio}`));
+
+    const sec = (await client.query(MI_SECUENCIAL_SQL + (activo ? " FOR UPDATE" : ""), [p.empresa, p.transaccion])).rows;
+    if (sec.length !== 1) return await salir(falla(`El ERP no tiene secuencial para la transacción ${p.transaccion} (saedefi)`));
+    const actual = limpio(sec[0].secuencial);
+    const ultimo = limpio((await client.query(MI_ULTIMO_SEC_SQL, [p.empresa, p.transaccion])).rows[0]?.secuencial);
+    const numSec = siguienteSecuencial(actual, /^\d+$/.test(ultimo) ? ultimo.length : 0);
+    if (!numSec) return await salir(falla(`El secuencial de ${p.transaccion} en saedefi no es un número: «${actual}»`));
+
+    const productos = [...new Set(p.lineas.map((l) => l.producto))];
+    const stockRows = (await client.query(MI_STOCK_SQL + (activo ? " FOR UPDATE" : ""), [p.empresa, p.sucursal, p.bodega, productos])).rows;
+    const stock = new Map(stockRows.map((r) => [limpio(r.producto), r]));
+    const centros = [...new Set(p.lineas.map((l) => l.centro).filter(Boolean))];
+    const hay = new Set(centros.length ? (await client.query(MI_CENTROS_SQL, [p.empresa, centros])).rows.map((r) => limpio(r.codigo)) : []);
+
+    const saldo = new Map();
+    const lineas = [];
+    const errores = [];
+    for (const [i, l] of p.lineas.entries()) {
+      const s = stock.get(l.producto);
+      const n = i + 1;
+      if (!s) { errores.push(`Línea ${n}: el producto ${l.producto} no está en la bodega ${p.bodega} del ERP`); continue; }
+      const costo = num(s.costo);
+      if (!Number.isFinite(costo) || costo < 0) { errores.push(`Línea ${n}: el ERP no tiene costo promedio para ${l.producto}`); continue; }
+      if (s.unidad == null) { errores.push(`Línea ${n}: el ERP no tiene unidad para ${l.producto}`); continue; }
+      if (l.centro && !hay.has(l.centro)) { errores.push(`Línea ${n}: el centro de costo ${l.centro} aún no está creado en el ERP`); continue; }
+      const antes = saldo.has(l.producto) ? saldo.get(l.producto) : r6(num(s.stock) || 0);
+      const despues = r6(antes - l.cantidad);
+      if (despues < 0) { errores.push(`Línea ${n}: no alcanza el stock de ${l.producto} en el ERP (hay ${antes}, se piden ${l.cantidad})`); continue; }
+      saldo.set(l.producto, despues);
+      lineas.push({ ...l, unidad: Number(s.unidad), costo, total: r2(l.cantidad * costo), saldo_anterior: antes, saldo_nuevo: despues });
+    }
+    if (errores.length) return await salir(falla(errores.join(". ")));
+
+    const total = r2(lineas.reduce((a, l) => a + l.total, 0));
+    if (!activo) {
+      return await salir({ ok: true, estado: "se_enviaria", mensaje: `Se grabaría el egreso ${p.transaccion} con el secuencial ${numSec}`,
+        num_comp: null, num_sec: numSec, total, lineas });
+    }
+
+    const cab = await client.query(MI_CABECERA_SQL, [
+      numSec, p.empresa, p.sucursal, p.transaccion, p.cedula, p.fecha, Number(usu.codigo_usuario),
+      mes, Number(eje.ejercicio), total, p.observacion || null, p.referencia,
+      String(anio), String(mes).padStart(2, "0"), usu.usuario_web == null ? null : Number(usu.usuario_web),
+    ]);
+    const numComp = Number(cab.rows[0].num_comp);
+    for (const l of lineas) {
+      await client.query(MI_LINEA_SQL, [
+        l.producto, p.sucursal, p.empresa, p.bodega, l.centro, l.cuenta, l.unidad,
+        Number(eje.ejercicio), numComp, mes, l.cantidad, l.costo, l.total,
+        p.transaccion, l.saldo_anterior, l.saldo_nuevo, p.fecha,
+      ]);
+    }
+    await client.query(MI_SECUENCIAL_UPDATE_SQL, [p.empresa, p.transaccion, numSec]);
+    await client.query("COMMIT");
+    return { ok: true, estado: "enviado", mensaje: `Grabado en el ERP: ${p.transaccion} comprobante ${numComp}, secuencial ${numSec}`,
+      num_comp: numComp, num_sec: numSec, total, lineas };
+  } catch (e) {
+    await client.query("ROLLBACK").catch(() => {});
+    return { ok: false, code: e?.code ?? "", message: String(e?.message ?? e).slice(0, 300) };
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Anulación (Freddy, 2026-12-09): si se anula en la app un movimiento que ya está en el ERP, se replica allá.
+//  - Solo si el egreso sigue pendiente de contabilizar (minv_est_minv = '1'). Contabilizado en el ERP: no se anula.
+//  - Cabecera: minv_est_minv = '0' y total 0. Líneas: dmov_est_dmov = '0' y cantidades y costos en 0.
+//  - Se busca por número de comprobante, transacción y la referencia de la app, para no tocar otro egreso.
+export const MI_ANULAR_BUSCAR_SQL = `
+SELECT minv_num_comp AS num_comp, minv_num_sec AS num_sec, minv_est_minv AS estado
+FROM public.saeminv
+WHERE minv_cod_empr = $1 AND minv_cod_tran = $2 AND minv_num_comp = $3 AND minv_cm2_minv = $4`;
+
+export const MI_ANULAR_CABECERA_SQL = `
+UPDATE public.saeminv SET minv_est_minv = '0', minv_tot_minv = 0
+WHERE minv_cod_empr = $1 AND minv_cod_tran = $2 AND minv_num_comp = $3 AND minv_est_minv = '1'`;
+
+export const MI_ANULAR_LINEAS_SQL = `
+UPDATE public.saedmov
+SET dmov_est_dmov = '0', dmov_can_dmov = 0, dmov_cun_dmov = 0, dmov_cto_dmov = 0, dmov_pun_dmov = 0, dmov_cost_pro = 0
+WHERE dmov_cod_empr = $1 AND dmov_num_comp = $2`;
+
+/** Revisa el pedido de anulación. Devuelve el texto del error o { empresa, modo, transaccion, num_comp, referencia }. */
+export function anularParams(b) {
+  const empresa = Number(b?.empresa);
+  if (!Number.isInteger(empresa) || empresa < 1) return "Falta la empresa del ERP (Bodega › Ajustes)";
+  const modo = b?.modo === "activo" ? "activo" : b?.modo === "vista_previa" ? "vista_previa" : null;
+  if (!modo) return "El modo es vista_previa o activo";
+  const transaccion = limpio(b?.transaccion).toUpperCase();
+  if (!TRAN.test(transaccion)) return "Código de transacción del ERP no válido (por ejemplo C001)";
+  const num_comp = Number(b?.num_comp);
+  if (!Number.isInteger(num_comp) || num_comp < 1) return "Falta el número de comprobante del ERP";
+  const referencia = limpio(b?.referencia);
+  if (!referencia || referencia.length > 255) return "Falta la referencia del movimiento";
+  return { empresa, modo, transaccion, num_comp, referencia };
+}
+
+/**
+ * Anula (o, en vista previa, revisa) un egreso en el ERP. Devuelve { ok: true, estado, mensaje } con estado
+ *   anulado | se_anularia | ya_anulado | error (no se puede: contabilizado o no encontrado).
+ */
+export async function anularEgreso(client, p) {
+  const activo = p.modo === "activo";
+  try {
+    await client.query(activo ? "BEGIN" : "BEGIN READ ONLY");
+    if (activo) await client.query(MI_LOCK_SQL);
+    const row = (await client.query(MI_ANULAR_BUSCAR_SQL + (activo ? " FOR UPDATE" : ""), [p.empresa, p.transaccion, p.num_comp, p.referencia])).rows[0];
+    const fin = async (estado, mensaje) => { await client.query(estado === "anulado" ? "COMMIT" : "ROLLBACK"); return { ok: true, estado, mensaje }; };
+    if (!row) return await fin("error", `No se encontró en el ERP el comprobante ${p.num_comp} (${p.transaccion}) de ${p.referencia}`);
+    const estado = limpio(row.estado);
+    if (estado === "0") return await fin("ya_anulado", `El comprobante ${p.num_comp} ya estaba anulado en el ERP`);
+    if (estado !== "1") return await fin("error", `El comprobante ${p.num_comp} ya está contabilizado en el ERP (estado ${estado || "vacío"}): no se puede anular desde la app`);
+    if (!activo) return await fin("se_anularia", `Se anularía en el ERP el comprobante ${p.num_comp}, secuencial ${limpio(row.num_sec)}`);
+    const r = await client.query(MI_ANULAR_CABECERA_SQL, [p.empresa, p.transaccion, p.num_comp]);
+    if (r.rowCount !== 1) return await fin("error", `El comprobante ${p.num_comp} cambió de estado en el ERP: vuelve a intentar`);
+    await client.query(MI_ANULAR_LINEAS_SQL, [p.empresa, p.num_comp]);
+    return await fin("anulado", `Anulado en el ERP: comprobante ${p.num_comp}, secuencial ${limpio(row.num_sec)}`);
+  } catch (e) {
+    await client.query("ROLLBACK").catch(() => {});
+    return { ok: false, code: e?.code ?? "", message: String(e?.message ?? e).slice(0, 300) };
+  }
+}

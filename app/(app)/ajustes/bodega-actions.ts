@@ -39,6 +39,20 @@ export async function saveSettings(f: FormData) {
   back("ok", "Ajustes del descargo de bodega guardados", "#descargo-bodega");
 }
 
+/** Envío de los descargos al ERP como egreso (0042): modo y transacción (C001). */
+export async function saveInvErp(f: FormData) {
+  const { db, cid } = await admin();
+  const mode = s(f, "erp_inv_mode");
+  const tran = s(f, "erp_inv_tran").toUpperCase();
+  if (!["apagado", "vista_previa", "activo"].includes(mode)) back("error", "Elige un modo", "#egresos-erp");
+  if (!/^[A-Z0-9]{1,5}$/.test(tran)) back("error", "La transacción del ERP es un código de hasta 5 letras o números (por ejemplo C001)", "#egresos-erp");
+  const { data, error } = await db.from("inventory_settings").update({ erp_inv_mode: mode, erp_inv_tran: tran }).eq("company_id", cid).select("company_id");
+  if (error) back("error", ["42703", "PGRST204"].includes(error.code ?? "") ? "Falta ejecutar la migración 0042_descargos_erp.sql en Supabase" : dbError(error), "#egresos-erp");
+  if (!data?.length) back("error", "Primero guarda la conexión del ERP en Descargo de bodega", "#egresos-erp");
+  revalidatePath("/bodega");
+  back("ok", mode === "activo" ? `Envío activo: cada descargo grabado se graba en el ERP como ${tran}` : mode === "apagado" ? "Envío de descargos al ERP apagado" : "Modo vista previa: no se escribe en el ERP", "#egresos-erp");
+}
+
 export async function saveWarehouse(f: FormData) {
   const { db, cid } = await admin();
   const id = s(f, "id");
