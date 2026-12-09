@@ -35,3 +35,12 @@ export const MI_ANULAR_CABECERA_SQL: string;
 export const MI_ANULAR_LINEAS_SQL: string;
 export function anularParams(b: unknown): string | PedidoAnular;
 export function anularEgreso(client: Consulta & { query(sql: string, values?: unknown[]): Promise<{ rows: any[]; rowCount?: number | null }> }, p: PedidoAnular): Promise<RespuestaAnular>;
+
+export type PedidoCostos = { empresa: number; transaccion: string; egresos: { num_comp: number; referencia: string }[] };
+export type LineaCosto = { linea: number; producto: string; cantidad: number; costo: number; total: number; precio: number; costo_promedio: number; estado: string };
+export type EgresoCosto = { num_comp: number; referencia: string; encontrado: boolean; estado: string | null; total: number | null; lineas: LineaCosto[] };
+export type RespuestaCostos = { ok: true; egresos: EgresoCosto[] } | { ok: false; code: string; message: string };
+export const MI_COSTOS_CABECERA_SQL: string;
+export const MI_COSTOS_LINEAS_SQL: string;
+export function costosParams(b: unknown): string | PedidoCostos;
+export function costosEgresos(client: Consulta, p: PedidoCostos): Promise<RespuestaCostos>;

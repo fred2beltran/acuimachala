@@ -18,9 +18,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { centrosCosto, centrosParams } from "./centros-costo.mjs";
-import { anularEgreso, anularParams, movimientoInventario, movimientoParams } from "./movimientos-inventario.mjs";
+import { anularEgreso, anularParams, costosEgresos, costosParams, movimientoInventario, movimientoParams } from "./movimientos-inventario.mjs";
 
-export const VERSION = "1.6.2";
+export const VERSION = "1.7.0";
 
 // Lee .env sin dependencias (las variables ya definidas tienen prioridad).
 const envFile = join(dirname(fileURLToPath(import.meta.url)), ".env");
@@ -263,7 +263,7 @@ async function readBody(req, limit = 64 * 1024) {
   }
 }
 
-/** Datos de conexión comunes a /v1/probar, /v1/inventario, /v1/usuario, /v1/centros-costo y /v1/movimiento-inventario. Devuelve [error, destino]. */
+/** Datos de conexión comunes a /v1/probar, /v1/inventario, /v1/usuario, /v1/centros-costo y /v1/movimiento-inventario, /v1/anular-movimiento y /v1/costos-movimientos. Devuelve [error, destino]. */
 function target(b, permitir) {
   const host = String(b.host ?? "").trim().toLowerCase();
   const port = Number(b.port);
@@ -274,7 +274,7 @@ function target(b, permitir) {
   return [null, { host, port, database: String(b.database), user: String(b.user), password: String(b.password ?? ""), ssl_mode: String(b.ssl_mode ?? "disable") }];
 }
 
-export function createAgent({ clave = CLAVE, permitir = PERMITIR, test = probar, inventory = inventario, user = usuario, costCenters = centros, inventoryMove = egreso, inventoryVoid = (t, p) => egreso(t, p, anularEgreso) } = {}) {
+export function createAgent({ clave = CLAVE, permitir = PERMITIR, test = probar, inventory = inventario, user = usuario, costCenters = centros, inventoryMove = egreso, inventoryVoid = (t, p) => egreso(t, p, anularEgreso), inventoryCosts = (t, p) => egreso(t, p, costosEgresos) } = {}) {
   return createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://agente");
     try {
@@ -325,6 +325,14 @@ export function createAgent({ clave = CLAVE, permitir = PERMITIR, test = probar,
         const p = anularParams(b);
         if (typeof p === "string") return send(res, 400, { ok: false, error: "datos", message: p });
         return send(res, 200, await inventoryVoid(t, p));
+      }
+      if (req.method === "POST" && url.pathname === "/v1/costos-movimientos") {
+        const b = await readBody(req, 256 * 1024);
+        const [err, t] = target(b, permitir);
+        if (err) return send(res, ...err);
+        const p = costosParams(b);
+        if (typeof p === "string") return send(res, 400, { ok: false, error: "datos", message: p });
+        return send(res, 200, await inventoryCosts(t, p));
       }
       return send(res, 404, { ok: false, error: "ruta", message: "Ruta desconocida" });
     } catch (e) {

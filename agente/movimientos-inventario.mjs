@@ -325,3 +325,78 @@ export async function anularEgreso(client, p) {
     return { ok: false, code: e?.code ?? "", message: errorTexto(e) };
   }
 }
+
+// ---------------------------------------------------------------------------------------------------------
+// Costo recalculado por el ERP (1.7.0, Freddy 2026-12-09): el proceso de costo promedio del ERP REESCRIBE el costo
+// de las líneas saedmov cuando hay una devolución, una modificación o una anulación. La app relee esas líneas de los
+// egresos que grabó y, si el costo cambió, ajusta el descargo o la siembra. Solo lectura (transacción READ ONLY).
+//  - Se busca cada egreso por empresa, transacción, comprobante y la referencia de la app (minv_cm2_minv).
+//  - El recálculo del ERP reescribe dmov_cun_dmov y dmov_cost_pro (y minv_tot_minv), no dmov_cto_dmov (Freddy):
+//    costo unitario = dmov_cun_dmov; total = cantidad × costo, a 2 decimales.
+//  - El ERP solo recalcula los egresos en estado '1' (pendientes de contabilizar); el estado va en la respuesta para
+//    que la app deje de releer los que ya están contabilizados.
+export const MI_COSTOS_CABECERA_SQL = `
+SELECT minv_num_comp AS num_comp, minv_cm2_minv AS referencia, minv_est_minv AS estado, minv_tot_minv AS total
+FROM public.saeminv
+WHERE minv_cod_empr = $1 AND minv_cod_tran = $2 AND minv_num_comp = ANY($3::int[])`;
+
+export const MI_COSTOS_LINEAS_SQL = `
+SELECT dmov_num_comp AS num_comp, dmov_cod_dmov AS linea, dmov_cod_prod AS producto, dmov_can_dmov AS cantidad,
+       dmov_cun_dmov AS costo, dmov_cto_dmov AS total, dmov_pun_dmov AS precio, dmov_cost_pro AS costo_promedio, dmov_est_dmov AS estado
+FROM public.saedmov
+WHERE dmov_cod_empr = $1 AND dmov_cod_tran = $2 AND dmov_num_comp = ANY($3::int[])
+ORDER BY dmov_num_comp, dmov_cod_dmov`;
+
+/** Revisa el pedido de costos. Devuelve el texto del error o { empresa, transaccion, egresos: [{ num_comp, referencia }] }. */
+export function costosParams(b) {
+  const empresa = Number(b?.empresa);
+  if (!Number.isInteger(empresa) || empresa < 1) return "Falta la empresa del ERP (Bodega › Ajustes)";
+  const transaccion = limpio(b?.transaccion).toUpperCase();
+  if (!TRAN.test(transaccion)) return "Código de transacción del ERP no válido (por ejemplo C001)";
+  if (!Array.isArray(b?.egresos) || b.egresos.length === 0) return "No hay egresos que revisar";
+  if (b.egresos.length > 500) return "Máximo 500 egresos por consulta";
+  const egresos = [];
+  for (const e of b.egresos) {
+    const num_comp = Number(e?.num_comp);
+    const referencia = limpio(e?.referencia);
+    if (!Number.isInteger(num_comp) || num_comp < 1) return "Número de comprobante no válido";
+    if (!referencia || referencia.length > 255) return `Falta la referencia del comprobante ${num_comp}`;
+    egresos.push({ num_comp, referencia });
+  }
+  return { empresa, transaccion, egresos };
+}
+
+/**
+ * Lee el costo actual de las líneas de cada egreso. Devuelve { ok: true, egresos: [{ num_comp, referencia, encontrado,
+ * estado, total, lineas: [{ linea, producto, cantidad, costo, total, precio, costo_promedio, estado }] }] }.
+ * Un comprobante con otra referencia (no es de la app) se devuelve como no encontrado.
+ */
+export async function costosEgresos(client, p) {
+  try {
+    await client.query("BEGIN READ ONLY");
+    const nums = p.egresos.map((e) => e.num_comp);
+    const cab = new Map((await client.query(MI_COSTOS_CABECERA_SQL, [p.empresa, p.transaccion, nums])).rows.map((r) => [Number(r.num_comp), r]));
+    const lineas = new Map();
+    for (const r of (await client.query(MI_COSTOS_LINEAS_SQL, [p.empresa, p.transaccion, nums])).rows) {
+      const k = Number(r.num_comp);
+      if (!lineas.has(k)) lineas.set(k, []);
+      lineas.get(k).push({
+        linea: Number(r.linea), producto: limpio(r.producto), cantidad: r6(num(r.cantidad) || 0), costo: num(r.costo),
+        total: Number.isFinite(num(r.costo)) ? r2((num(r.cantidad) || 0) * num(r.costo)) : NaN,
+        precio: num(r.precio), costo_promedio: num(r.costo_promedio), estado: limpio(r.estado),
+      });
+    }
+    await client.query("ROLLBACK");
+    return {
+      ok: true,
+      egresos: p.egresos.map((e) => {
+        const h = cab.get(e.num_comp);
+        if (!h || limpio(h.referencia) !== e.referencia) return { num_comp: e.num_comp, referencia: e.referencia, encontrado: false, estado: null, total: null, lineas: [] };
+        return { num_comp: e.num_comp, referencia: e.referencia, encontrado: true, estado: limpio(h.estado), total: num(h.total), lineas: lineas.get(e.num_comp) ?? [] };
+      }),
+    };
+  } catch (e) {
+    await client.query("ROLLBACK").catch(() => {});
+    return { ok: false, code: e?.code ?? "", message: errorTexto(e) };
+  }
+}

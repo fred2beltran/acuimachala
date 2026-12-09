@@ -7,7 +7,7 @@ import { testViaAgent, describeAgentResponse } from "../lib/conexiones-agente";
 import { INVENTARIO_SQL as APP_SQL, readInventory } from "../lib/inventario-erp";
 import { encryptSecret } from "../lib/conexiones-cifrado";
 import { sendCentros } from "../lib/centros-erp";
-import { sendEgreso, toPedido } from "../lib/descargos-erp";
+import { checkErpCosts, costCheckDue, costCheckMessage, sendEgreso, toPedido } from "../lib/descargos-erp";
 
 const CLAVE = "clave-del-agente-de-prueba-0123456789abcdef";
 const seen = [];
@@ -40,10 +40,15 @@ const fakeCenters = async (t, p) => {
   ccSeen.push({ t, p });
   return { ok: true, resultados: p.filas.map((f, i) => ({ codigo: f.codigo, estado: p.modo === "activo" ? "enviado" : "se_crearia", mensaje: "ok", orden: 45 + i })) };
 };
+const costSeen = [];
+const fakeCosts = async (t, p) => {
+  costSeen.push({ t, p });
+  return { ok: true, egresos: p.egresos.map((e) => ({ ...e, encontrado: true, estado: "1", total: 315, lineas: [{ linea: 1, producto: "BAL-35", cantidad: 10, costo: 31.5, total: 315, precio: 31.5, costo_promedio: 31.5, estado: "1" }] })) };
+};
 let server, url;
 
 beforeAll(async () => {
-  server = createAgent({ clave: CLAVE, permitir: parseAllowList("10.100.46.32:54320"), test: fakeTest, inventory: fakeInventory, user: fakeUser, costCenters: fakeCenters, inventoryMove: fakeEgreso });
+  server = createAgent({ clave: CLAVE, permitir: parseAllowList("10.100.46.32:54320"), test: fakeTest, inventory: fakeInventory, user: fakeUser, costCenters: fakeCenters, inventoryMove: fakeEgreso, inventoryCosts: fakeCosts });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   url = `http://127.0.0.1:${server.address().port}`;
 });
@@ -252,5 +257,64 @@ describe("descargos al ERP (egreso)", () => {
     const fakeFetch = async () => new Response(JSON.stringify({ ok: false, error: "ruta", message: "Ruta desconocida" }), { status: 404 });
     const pedido = toPedido({ erp_company: "1", erp_branch: "1" }, { mode: "activo", tran: "C001" }, payload, false);
     expect(await sendEgreso(conn("https://agente.example"), pedido, fakeFetch)).toEqual({ ok: false, message: expect.stringMatching(/1\.6/) });
+  });
+});
+
+describe("costo recalculado por el ERP (agente 1.7)", () => {
+  const conn = (agent_url) => {
+    const secret = "x".repeat(40);
+    process.env.CONEXIONES_CLAVE = secret;
+    return {
+      erp_company: "1", erp_branch: "1", confirm_limit_usd: null, mode: "agente", host: "10.100.46.32", port: 54320, database_name: "minesadco",
+      username: "sisconti", password_enc: encryptSecret("buena", secret), ssl_mode: "disable", agent_url, agent_key_enc: encryptSecret(CLAVE, secret),
+      cf_access_client_id: null, cf_access_secret_enc: null,
+    };
+  };
+  /** Base simulada: ajustes, egresos por revisar, conexión y lo que se aplica. */
+  const fakeDb = (agentUrl, { checkedAt = null, targets = [{ sync_id: "s1", transaccion: "C001", num_comp: 98800, referencia: "ACUIMACHALA DA-000001" }] } = {}) => {
+    const calls = [];
+    return {
+      calls,
+      from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { erp_inv_mode: "activo", erp_cost_checked_at: checkedAt }, error: null }) }) }) }),
+      rpc: async (fn, args) => {
+        calls.push({ fn, args });
+        if (fn === "erp_inv_cost_targets") return { data: targets, error: null };
+        if (fn === "inventory_connection") return { data: [conn(agentUrl)], error: null };
+        if (fn === "erp_inv_cost_apply") return { data: { revisados: args.p_egresos.length, cambiados: 1, lineas: 1, alertas: 0, avisos: [] }, error: null };
+        return { data: null, error: { message: "?" } };
+      },
+    };
+  };
+
+  it("cada 30 minutos", () => {
+    const now = Date.parse("2026-12-09T22:00:00Z");
+    expect(costCheckDue(null, 30, now)).toBe(true);
+    expect(costCheckDue("2026-12-09T21:45:00Z", 30, now)).toBe(false);
+    expect(costCheckDue("2026-12-09T21:30:00Z", 30, now)).toBe(true);
+    expect(costCheckMessage({ revisados: 3, cambiados: 1, lineas: 2, alertas: 1 })).toBe("3 egresos revisados, 1 con costo actualizado (2 líneas), 1 con alerta");
+  });
+
+  it("lee el costo por el agente y lo aplica en la base", async () => {
+    const db = fakeDb(url);
+    const r = await checkErpCosts(db, "c1");
+    expect(r).toMatchObject({ ok: true, ran: true, revisados: 1, cambiados: 1 });
+    expect(costSeen.at(-1).p).toEqual({ empresa: 1, transaccion: "C001", egresos: [{ num_comp: 98800, referencia: "ACUIMACHALA DA-000001" }] });
+    const applied = db.calls.find((c) => c.fn === "erp_inv_cost_apply");
+    expect(applied.args.p_egresos[0]).toMatchObject({ num_comp: 98800, encontrado: true, lineas: [{ producto: "BAL-35", costo: 31.5 }] });
+  });
+
+  it("no relee si se revisó hace poco (salvo el botón)", async () => {
+    const db = fakeDb(url, { checkedAt: new Date().toISOString() });
+    expect(await checkErpCosts(db, "c1")).toMatchObject({ ran: false });
+    expect(db.calls.length).toBe(0);
+    expect(await checkErpCosts(db, "c1", { force: true })).toMatchObject({ ran: true });
+  });
+
+  it("un agente anterior a 1.7 pide actualizar y no aplica nada", async () => {
+    const fakeFetch = async () => new Response(JSON.stringify({ ok: false, error: "ruta", message: "Ruta desconocida" }), { status: 404 });
+    const db = fakeDb("https://agente.example");
+    const r = await checkErpCosts(db, "c1", { force: true }, fakeFetch);
+    expect(r).toMatchObject({ ok: false, message: expect.stringMatching(/1\.7/) });
+    expect(db.calls.some((c) => c.fn === "erp_inv_cost_apply")).toBe(false);
   });
 });
