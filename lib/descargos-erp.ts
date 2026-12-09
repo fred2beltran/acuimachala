@@ -68,7 +68,7 @@ const sslOption = (mode: SslMode | null) => (!mode || mode === "disable" ? false
 export function erpMessage(code: string | undefined, message: string, host: string): string {
   if (code === "42501") return `El usuario del ERP de la conexión no tiene permiso: ${message}`;
   if (code === "42P01") return `Falta una tabla en el ERP: ${message}`;
-  if (code === "23505") return "El ERP rechazó un número repetido (comprobante o línea): vuelve a intentar y, si sigue, avisa a sistemas";
+  if (code === "23505") return `El ERP rechazó un número repetido: ${message}`;
   if (code === "23503") return `El ERP rechazó un dato que no existe en sus tablas: ${message}`;
   return describePgError({ code, message }, host);
 }

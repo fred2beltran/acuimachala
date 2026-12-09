@@ -7,6 +7,16 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.30.1 — sin publicar
+
+Corrección (Freddy, primer envío real).
+
+- Un descargo integrado al inventario del ERP sigue «Grabado»: el registro es directo en la app y en el ERP, así que ya no pasa a «Contabilizado». Que está en el ERP, con su número de egreso, se ve en el detalle para administración y en Bodega › En el ERP. Los que habían pasado a «Contabilizado» vuelven a «Grabado» (migración 0043). Anular uno de ellos lo anula primero en el ERP.
+- Agente 1.6.2: «número repetido» al grabar. La secuencia del ERP para `minv_num_comp` está atrás del máximo de `saeminv`, así que el agente ahora usa el máximo + 1, bajo bloqueo y con dos reintentos si otro egreso toma ese número en el mismo instante. `dmov_cod_dmov` lleva el número de línea (1, 2, 3…), como estaba en el pedido. Los errores del ERP ahora muestran la restricción y el detalle.
+- Agente 1.6.1: al grabar un egreso en el ERP salía «permiso denegado a la tabla saeprbo». El agente bloqueaba las filas de stock (`SELECT … FOR UPDATE`), y eso pide permiso de UPDATE sobre `saeprbo`. Ahora solo las lee, que es el permiso que tiene el usuario del ERP. Hay que actualizar el agente.
+
+Migración: `0043_descargo_erp_grabado.sql`.
+
 ## 0.30.0 — sin publicar
 
 Salidas de bodega al ERP como egreso de inventario (Freddy). Empieza en vista previa: no escribe en el ERP hasta activarlo.

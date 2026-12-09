@@ -179,7 +179,7 @@ export default async function DescargoPage({ params, searchParams }: { params: P
         <section className="panel">
           <div className="panel-head"><h2>Anular</h2></div>
           <p className="panel-note">
-            {status === "contabilizado"
+            {inErp
               ? "Está en el ERP: se anula primero allá (cantidades y costos en cero) y luego aquí el alimento, el costo de los insumos y el diario. Si el ERP ya lo contabilizó, no se puede anular."
               : status === "confirmado"
               ? "Anula el alimento, el costo de los insumos y el diario. El número queda."

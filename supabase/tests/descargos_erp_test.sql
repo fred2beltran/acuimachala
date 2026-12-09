@@ -32,7 +32,7 @@ end $$;
 -- Error de datos: sigue pendiente de reintento y el descargo no cambia.
 set role authenticated;
 select erp_inv_result(:'company_a', :'s1', '{"estado":"error","mensaje":"no alcanza el stock"}');
--- Grabado en el ERP: el descargo pasa a Contabilizado con el número del egreso.
+-- Integrado al ERP: el descargo sigue Grabado (0043) con el número del egreso, y no se anula sin anularlo allá.
 select erp_inv_result(:'company_a', :'s1', '{"estado":"enviado","mensaje":"ok","transaccion":"C001","num_comp":98765,"num_sec":"000123","total":18,"lineas":[{"producto":"GASO","saldo_nuevo":46}]}');
 \set ON_ERROR_STOP off
 select void_feed_issue(:'e1', 'ya no');
@@ -41,8 +41,8 @@ reset role;
 do $$ begin
   if (select status || '|' || attempts || '|' || erp_num_comp || '|' || erp_num_sec || '|' || erp_total from erp_inventory_sync where issue_id = current_setting('t.e1')::uuid)
      <> 'enviado|2|98765|000123|18.00' then raise exception 'FALLO: resultado en bitácora'; end if;
-  if (select status || '|' || erp_doc from feed_issues where id = current_setting('t.e1')::uuid) <> 'contabilizado|C001 000123 · comp. 98765' then
-    raise exception 'FALLO: descargo contabilizado'; end if;
+  if (select status || '|' || erp_doc from feed_issues where id = current_setting('t.e1')::uuid) <> 'confirmado|C001 000123 · comp. 98765' then
+    raise exception 'FALLO: integrado al ERP sigue Grabado con el número del egreso'; end if;
   if (select count(*) from erp_inventory_sync where issue_id = current_setting('t.e1')::uuid and status = 'pendiente') <> 0 then raise exception 'FALLO'; end if;
 end $$;
 
