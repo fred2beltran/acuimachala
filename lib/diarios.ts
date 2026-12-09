@@ -38,8 +38,8 @@ export type MonthLine = {
 export type ConsolidatedLine = { line_no: number; account_code: string | null; account_name: string | null; cost_center_code: string | null; debit: number; credit: number };
 
 /**
- * Un solo diario por mes: suma las líneas de todos los movimientos del mes. El debe se agrupa por cuenta y
- * centro de costo; el haber, por cuenta (sin centro). Primero el debe, luego el haber, por cuenta y centro.
+ * Suma las líneas de un diario: agrupa por lado (debe/haber), cuenta y centro de costo, así cada línea conserva
+ * su centro (las líneas sin centro se juntan por cuenta). Primero el debe, luego el haber, por cuenta y centro.
  */
 export function consolidateMonth(lines: MonthLine[]): ConsolidatedLine[] {
   const acc = new Map<string, Omit<ConsolidatedLine, "line_no">>();
@@ -48,7 +48,7 @@ export function consolidateMonth(lines: MonthLine[]): ConsolidatedLine[] {
     const c = Number(l.credit || 0);
     for (const [side, amt] of [["D", d], ["C", c]] as const) {
       if (!amt) continue;
-      const center = side === "D" ? l.cost_center_code : null;
+      const center = l.cost_center_code || null;
       const key = `${side}|${l.account_code ?? ""}|${center ?? ""}`;
       const cur = acc.get(key) ?? { account_code: l.account_code, account_name: l.account_name, cost_center_code: center, debit: 0, credit: 0 };
       if (side === "D") cur.debit = r2(cur.debit + amt); else cur.credit = r2(cur.credit + amt);
@@ -56,10 +56,25 @@ export function consolidateMonth(lines: MonthLine[]): ConsolidatedLine[] {
       acc.set(key, cur);
     }
   }
-  const cmp = (a?: string | null, b?: string | null) => (a ?? "￿").localeCompare(b ?? "￿", "en", { numeric: true });
+  const cmp = (a?: string | null, b?: string | null) => (a ?? "\uffff").localeCompare(b ?? "\uffff", "en", { numeric: true });
   return [...acc.values()]
     .sort((a, b) => Number(b.debit > 0) - Number(a.debit > 0) || cmp(a.account_code, b.account_code) || cmp(a.cost_center_code, b.cost_center_code))
     .map((l, i) => ({ line_no: i + 1, ...l }));
+}
+
+export const isSource = (v: unknown): v is Source => typeof v === "string" && Object.hasOwn(SOURCES, v);
+
+/**
+ * Diarios previos para el ERP: uno por tipo de movimiento en el mes (Descargo de bodega, Siembra, Prorrateo…),
+ * en el orden de SOURCES. Cada uno suma las líneas de sus movimientos con consolidateMonth.
+ */
+export function journalsBySource<T extends MonthLine>(lines: (T & { source: string })[]): { source: Source; lines: ConsolidatedLine[] }[] {
+  const by = new Map<string, T[]>();
+  for (const l of lines) by.set(l.source, [...(by.get(l.source) ?? []), l]);
+  const order = Object.keys(SOURCES) as Source[];
+  return [...by.keys()]
+    .sort((a, b) => (order.indexOf(a as Source) + 1 || 99) - (order.indexOf(b as Source) + 1 || 99))
+    .map((source) => ({ source: source as Source, lines: consolidateMonth(by.get(source)!) }));
 }
 
 /** Estado del diario del mes según sus movimientos (sin los anulados). */
@@ -73,3 +88,6 @@ export function monthStatus(entries: { status: string; exported_at: string | nul
 
 /** "2026-12" → "Diario 12/2026". */
 export const monthDoc = (month: string) => `Diario ${month.slice(5, 7)}/${month.slice(0, 4)}`;
+/** "2026-12", "siembra" → "Diario Siembra 12/2026". */
+export const sourceDoc = (month: string, source: string) =>
+  `Diario ${SOURCES[source as Source] ?? source} ${month.slice(5, 7)}/${month.slice(0, 4)}`;

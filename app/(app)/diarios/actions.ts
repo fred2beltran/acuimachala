@@ -2,7 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireCompany } from "@/lib/data";
-import { monthRange } from "@/lib/diarios";
+import { isSource, monthRange, sourceDoc } from "@/lib/diarios";
 
 const MISSING = "Falta ejecutar las migraciones 0023_cuentas_contables_producto.sql y 0024_diarios_por_movimiento.sql en Supabase.";
 
@@ -27,13 +27,19 @@ export async function rebuildEntries(f: FormData) {
   go(r.month, "ok", `Diarios actualizados: ${data ?? 0} movimientos revisados`);
 }
 
-/** Marca como exportados los diarios listos del mes: ya no se vuelven a armar. */
+/** Marca como exportado el diario listo de un tipo de movimiento del mes (o todos sin tipo): ya no se vuelve a armar. */
 export async function markExported(f: FormData) {
   const { db, cid } = await admin();
   const r = monthRange(String(f.get("periodo") ?? ""));
-  const { data, error } = await db.from("accounting_entries").update({ exported_at: new Date().toISOString() })
-    .eq("company_id", cid).eq("status", "listo").is("exported_at", null).gte("date", r.from).lte("date", r.to).select("id");
+  const tipo = f.get("tipo");
+  let q = db.from("accounting_entries").update({ exported_at: new Date().toISOString() })
+    .eq("company_id", cid).eq("status", "listo").is("exported_at", null).gte("date", r.from).lte("date", r.to);
+  if (isSource(tipo)) q = q.eq("source", tipo);
+  const { data, error } = await q.select("id");
   if (error) go(r.month, "error", errMsg(error));
   revalidatePath("/diarios");
-  go(r.month, "ok", `${data?.length ?? 0} diarios marcados como exportados`);
+  const n = data?.length ?? 0;
+  go(r.month, "ok", isSource(tipo)
+    ? `${sourceDoc(r.month, tipo)} marcado como exportado (${n} ${n === 1 ? "movimiento" : "movimientos"})`
+    : `${n} movimientos marcados como exportados`);
 }

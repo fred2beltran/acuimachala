@@ -7,6 +7,17 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.29.0 — sin publicar
+
+Diarios previos para el ERP por tipo de movimiento (Freddy).
+
+- Costos › Diarios ya no junta todo el mes en un solo diario: arma uno por tipo de movimiento (Descargo de bodega, Siembra, Prorrateo y, cuando haya, Transferencia de juveniles y Cosecha), con fecha del último día del mes. Cada uno suma sus movimientos por cuenta y centro de costo y debe cuadrar por sí solo.
+- Cada línea conserva su centro de costo, también en el haber (antes el haber se juntaba sin centro; afectaba a las transferencias).
+- Cada diario tiene su estado, su «Descargar Excel» y su «Marcar como exportado»: se puede exportar un tipo aunque otro esté incompleto. «Descargar todos en Excel» trae una hoja por tipo y el detalle.
+- «Movimientos del mes» queda ordenado por tipo.
+
+Sin migración nueva.
+
 ## 0.28.1 — sin publicar
 
 Cambio más rápido entre opciones del menú (Freddy).

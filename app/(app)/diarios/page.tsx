@@ -7,7 +7,7 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { fmt, requireCompany } from "@/lib/data";
 import { CostosTabs } from "../costos/CostosHead";
 import { fmtDate } from "@/lib/format";
-import { consolidateMonth, entryStatus, entryTotals, monthDoc, monthRange, monthStatus, SOURCES, type MonthLine, type Source } from "@/lib/diarios";
+import { entryStatus, entryTotals, journalsBySource, monthRange, monthStatus, sourceDoc, SOURCES, type MonthLine, type Source } from "@/lib/diarios";
 import { markExported, rebuildEntries } from "./actions";
 
 export const metadata: Metadata = { title: "Diarios contables" };
@@ -51,8 +51,8 @@ function LinesTable({ rows }: { rows: Line[] }) {
 }
 
 /**
- * Un solo diario contable por mes, con fecha del último día: suma los descargos, siembras y cosechas del mes.
- * Debajo, el detalle por movimiento para revisar de dónde sale cada valor.
+ * Diarios previos para el ERP: uno por tipo de movimiento en el mes (Descargo de bodega, Siembra, Prorrateo…),
+ * con fecha del último día. Debajo, el detalle por movimiento para revisar de dónde sale cada valor.
  */
 export default async function DiariosPage({ searchParams }: { searchParams: Promise<Search> }) {
   const sp = await searchParams;
@@ -68,16 +68,16 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
   const entries = (res.data ?? []) as Entry[];
   const live = entries.filter((e) => e.status !== "anulado");
   const incomplete = live.filter((e) => e.status === "incompleto" && !e.exported_at);
-  const pendingExport = live.filter((e) => !e.exported_at).length;
-  const status = monthStatus(entries);
 
   const monthLines = live.length
     ? ((await db.from("accounting_entry_lines")
-        .select("account_code, account_name, cost_center_code, debit, credit, accounting_entries!inner(date, status)")
+        .select("account_code, account_name, cost_center_code, debit, credit, accounting_entries!inner(date, status, source)")
         .eq("company_id", cid).gte("accounting_entries.date", r.from).lte("accounting_entries.date", r.to)
-        .neq("accounting_entries.status", "anulado").range(0, 49999)).data ?? []) as unknown as MonthLine[]
+        .neq("accounting_entries.status", "anulado").range(0, 49999)).data ?? []) as unknown as (MonthLine & { accounting_entries: { source: Source } })[]
     : [];
-  const diario = consolidateMonth(monthLines);
+  const order = Object.keys(SOURCES);
+  const byType = [...entries].sort((a, b) => order.indexOf(a.source) - order.indexOf(b.source));
+  const diarios = journalsBySource(monthLines.map((l) => ({ ...l, source: l.accounting_entries.source })));
 
   const here = `/diarios?periodo=${r.month}`;
   const open = sp.ver ? entries.find((e) => e.id === sp.ver) : undefined;
@@ -90,7 +90,7 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
       <div className="page-head">
         <div>
           <h1>Diarios contables</h1>
-          <p className="page-sub">Un diario por mes, con fecha del último día: debe a la cuenta de cada producto con el centro de costo de la etapa, haber a la cuenta de inventario.</p>
+          <p className="page-sub">Diarios previos para el ERP: uno por tipo de movimiento en el mes, con fecha del último día y cada línea con su centro de costo.</p>
         </div>
         {!missingTable && (
           <form className="page-actions" method="get">
@@ -109,35 +109,52 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
         <>
           {incomplete.length > 0 && (
             <section className="notice amarillo stack" role="status">
-              <p><b>{incomplete.length} {incomplete.length === 1 ? "movimiento sin cuentas" : "movimientos sin cuentas"}: el diario del mes no está completo.</b> Configúralas en <Link href="/cuentas-contables">Cuentas contables</Link> y luego pulsa «Actualizar diario del mes».</p>
+              <p><b>{incomplete.length} {incomplete.length === 1 ? "movimiento sin cuentas" : "movimientos sin cuentas"}: hay diarios del mes sin completar.</b> Configúralas en <Link href="/cuentas-contables">Cuentas contables</Link> y luego pulsa «Actualizar diarios del mes».</p>
             </section>
           )}
 
-          <section className="panel" aria-labelledby="diario">
-            <header className="panel-head">
-              <h2 id="diario">{monthDoc(r.month)} · {fmtDate(r.to)}</h2>
-              <span className={`status ${status.cls}`}>{status.text}</span>
-            </header>
-            {diario.length === 0 ? (
-              <p className="panel-body empty">No hay movimientos en este mes. El diario se arma con los descargos confirmados, las siembras y las cosechas; para los movimientos anteriores a esta opción pulsa «Actualizar diario del mes».</p>
-            ) : (
-              <LinesTable rows={diario} />
-            )}
-            <div className="panel-actions">
-              {diario.length > 0 && <a className="btn btn-ghost" href={`/diarios/excel?periodo=${r.month}`}>Descargar Excel</a>}
-              <form action={rebuildEntries}>
-                <input type="hidden" name="periodo" value={r.month} />
-                <SubmitButton className="secondary" pending="Actualizando…">Actualizar diario del mes</SubmitButton>
-              </form>
-              {pendingExport > 0 && incomplete.length === 0 && (
-                <form action={markExported}>
-                  <input type="hidden" name="periodo" value={r.month} />
-                  <SubmitButton className="secondary" pending="Marcando…" confirm={`¿Marcar el ${monthDoc(r.month)} como exportado? Sus movimientos ya no se volverán a armar.`}>Marcar como exportado</SubmitButton>
-                </form>
-              )}
-            </div>
-            <p className="panel-foot">Exportado: el diario ya no cambia aunque cambien las cuentas. Si después entra un movimiento con fecha de ese mes, el diario vuelve a quedar pendiente.</p>
-          </section>
+          <div className="page-actions">
+            <form action={rebuildEntries}>
+              <input type="hidden" name="periodo" value={r.month} />
+              <SubmitButton className="secondary" pending="Actualizando…">Actualizar diarios del mes</SubmitButton>
+            </form>
+            {diarios.length > 1 && <a className="btn btn-ghost" href={`/diarios/excel?periodo=${r.month}`}>Descargar todos en Excel</a>}
+          </div>
+
+          {diarios.length === 0 && (
+            <section className="panel">
+              <p className="panel-body empty">No hay movimientos en este mes. Los diarios se arman con los descargos confirmados, las siembras, los prorrateos, las transferencias y las cosechas; para los movimientos anteriores a esta opción pulsa «Actualizar diarios del mes».</p>
+            </section>
+          )}
+
+          {diarios.map((d) => {
+            const own = entries.filter((e) => e.source === d.source);
+            const st = monthStatus(own);
+            const pending = own.filter((e) => e.status !== "anulado" && !e.exported_at).length;
+            const blocked = own.some((e) => e.status === "incompleto" && !e.exported_at);
+            const doc = sourceDoc(r.month, d.source);
+            return (
+              <section key={d.source} className="panel" aria-labelledby={`diario-${d.source}`}>
+                <header className="panel-head">
+                  <h2 id={`diario-${d.source}`}>{doc} · {fmtDate(r.to)}</h2>
+                  <span className="count">{own.filter((e) => e.status !== "anulado").length}</span>
+                  <span className={`status ${st.cls}`}>{st.text}</span>
+                </header>
+                <LinesTable rows={d.lines} />
+                <div className="panel-actions">
+                  <a className="btn btn-ghost" href={`/diarios/excel?periodo=${r.month}&tipo=${d.source}`}>Descargar Excel</a>
+                  {pending > 0 && !blocked && (
+                    <form action={markExported}>
+                      <input type="hidden" name="periodo" value={r.month} />
+                      <input type="hidden" name="tipo" value={d.source} />
+                      <SubmitButton className="secondary" pending="Marcando…" confirm={`¿Marcar el ${doc} como exportado? Sus movimientos ya no se volverán a armar.`}>Marcar como exportado</SubmitButton>
+                    </form>
+                  )}
+                </div>
+              </section>
+            );
+          })}
+          {diarios.length > 0 && <p className="page-sub">Exportado: el diario ya no cambia aunque cambien las cuentas. Si después entra un movimiento de ese tipo con fecha de ese mes, su diario vuelve a quedar pendiente.</p>}
 
           {entries.length > 0 && (
             <section className="panel" aria-labelledby="detalle">
@@ -151,7 +168,7 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
                     </tr>
                   </thead>
                   <tbody>
-                    {entries.map((e) => {
+                    {byType.map((e) => {
                       const st = entryStatus(e);
                       return (
                         <tr key={e.id}>
@@ -177,7 +194,7 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
         <Drawer title={`${open.doc ?? "Movimiento"} · ${fmtDate(open.date)}`} closeHref={here}>
           <p><span className={`status ${entryStatus(open).cls}`}>{entryStatus(open).text}</span> {open.description}</p>
           {open.missing && open.status !== "anulado" && <p className="alert">{open.missing}</p>}
-          <p className="panel-note">Así entra este movimiento en el {monthDoc(r.month)}.</p>
+          <p className="panel-note">Así entra este movimiento en el {sourceDoc(r.month, open.source)}.</p>
           <LinesTable rows={lines} />
         </Drawer>
       )}
