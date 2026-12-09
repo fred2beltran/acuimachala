@@ -33,7 +33,7 @@ INTERNAL='information_schema|pg_*|_analytics|_realtime|_supavisor|auth|etl|exten
 DATA_EXCL='information_schema|pg_*|graphql|graphql_public|pgsodium|pgsodium_masks|pgtle|repack|tiger|tiger_data|timescaledb_*|_timescaledb_*|topology|vault|etl|extensions|pgbouncer|realtime|supabase_migrations|_analytics|_realtime|_supavisor'
 
 dump_roles() {
-  pg_dumpall --dbname "$VIEJA" --roles-only --role postgres --quote-all-identifier --no-role-passwords --no-comments \
+  pg_dumpall --dbname "$VIEJA" --roles-only --role postgres --quote-all-identifiers --no-role-passwords --no-comments \
   | LC_ALL=C awk -v reserved_roles="$RESERVED" '
 BEGIN { single_quote = sprintf("%c", 39) }
 {
@@ -64,7 +64,7 @@ BEGIN { single_quote = sprintf("%c", 39) }
 }
 
 dump_schema() {
-  pg_dump --dbname "$VIEJA" --schema-only --quote-all-identifier --role postgres --exclude-schema "$INTERNAL" \
+  pg_dump --dbname "$VIEJA" --schema-only --quote-all-identifiers --role postgres --exclude-schema "$INTERNAL" \
   | sed -E 's/^\\(un)?restrict .*$/-- &/' \
   | sed -E 's/^CREATE SCHEMA "/CREATE SCHEMA IF NOT EXISTS "/' \
   | sed -E 's/^CREATE TABLE "/CREATE TABLE IF NOT EXISTS "/' \
@@ -95,7 +95,7 @@ dump_schema() {
 
 dump_data() {
   printf 'SET session_replication_role = replica;\n\n'
-  pg_dump --dbname "$VIEJA" --data-only --quote-all-identifier --role postgres --exclude-schema "$DATA_EXCL" \
+  pg_dump --dbname "$VIEJA" --data-only --quote-all-identifiers --role postgres --exclude-schema "$DATA_EXCL" \
     --exclude-table auth.schema_migrations --exclude-table storage.migrations --exclude-table supabase_functions.migrations \
     --schema '*' \
   | sed -E 's/^\\(un)?restrict .*$/-- &/'
