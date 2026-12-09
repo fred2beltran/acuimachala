@@ -1,6 +1,7 @@
 // Egreso de bodega hacia el ERP (saeminv/saedmov): validación del pedido y lógica con un cliente simulado.
 import { describe, expect, it } from "vitest";
 import {
+  MI_ANULAR_BUSCAR_SQL, MI_ANULAR_CABECERA_SQL, MI_ANULAR_LINEAS_SQL, anularEgreso, anularParams,
   MI_CABECERA_SQL, MI_CENTROS_SQL, MI_EJERCICIO_SQL, MI_LINEA_SQL, MI_SECUENCIAL_SQL, MI_SECUENCIAL_UPDATE_SQL, MI_STOCK_SQL,
   MI_ULTIMO_SEC_SQL, MI_USUARIO_SQL, MI_YA_SQL, movimientoInventario, movimientoParams, siguienteSecuencial,
 } from "./movimientos-inventario.mjs";
@@ -141,5 +142,52 @@ describe("movimientoInventario", () => {
     const r = await movimientoInventario(c, p);
     expect(r).toMatchObject({ ok: false, code: "42501" });
     expect(c.log.at(-1).sql).toBe("ROLLBACK");
+  });
+});
+
+describe("anularEgreso", () => {
+  const p = anularParams({ empresa: "1", modo: "activo", transaccion: "C001", num_comp: 98765, referencia: "ACUIMACHALA DA-000012" });
+  const cliente = (estado, rowCount = 1) => {
+    const log = [];
+    return { log, async query(sql, values) {
+      log.push({ sql, values });
+      if (sql.startsWith(MI_ANULAR_BUSCAR_SQL)) return { rows: estado == null ? [] : [{ num_comp: 98765, num_sec: "000000124", estado }] };
+      if (sql === MI_ANULAR_CABECERA_SQL) return { rows: [], rowCount };
+      return { rows: [], rowCount: 0 };
+    } };
+  };
+
+  it("valida el pedido", () => {
+    expect(anularParams({ empresa: 1, modo: "activo", transaccion: "C001", num_comp: "x", referencia: "r" })).toMatch(/comprobante/);
+    expect(anularParams({ empresa: 1, modo: "activo", transaccion: "C001", num_comp: 5, referencia: "" })).toMatch(/referencia/);
+  });
+
+  it("pendiente en el ERP (estado 1): estado 0 y cantidades y costos en cero", async () => {
+    const c = cliente("1");
+    expect(await anularEgreso(c, p)).toMatchObject({ ok: true, estado: "anulado" });
+    expect(c.log.find((x) => x.sql === MI_ANULAR_CABECERA_SQL).values).toEqual([1, "C001", 98765]);
+    expect(c.log.find((x) => x.sql === MI_ANULAR_LINEAS_SQL).values).toEqual([1, 98765]);
+    expect(MI_ANULAR_LINEAS_SQL).toMatch(/dmov_est_dmov = '0', dmov_can_dmov = 0, dmov_cun_dmov = 0, dmov_cto_dmov = 0/);
+    expect(c.log.at(-1).sql).toBe("COMMIT");
+  });
+
+  it("contabilizado en el ERP (MY): no se toca", async () => {
+    const c = cliente("M");
+    const r = await anularEgreso(c, p);
+    expect(r).toMatchObject({ estado: "error", mensaje: expect.stringMatching(/contabilizado/) });
+    expect(c.log.some((x) => x.sql === MI_ANULAR_CABECERA_SQL)).toBe(false);
+    expect(c.log.at(-1).sql).toBe("ROLLBACK");
+  });
+
+  it("ya anulado o no encontrado", async () => {
+    expect(await anularEgreso(cliente("0"), p)).toMatchObject({ estado: "ya_anulado" });
+    expect(await anularEgreso(cliente(null), p)).toMatchObject({ estado: "error", mensaje: expect.stringMatching(/No se encontró/) });
+  });
+
+  it("en vista previa no escribe", async () => {
+    const c = cliente("1");
+    expect(await anularEgreso(c, { ...p, modo: "vista_previa" })).toMatchObject({ estado: "se_anularia" });
+    expect(c.log[0].sql).toBe("BEGIN READ ONLY");
+    expect(c.log.some((x) => /^\s*UPDATE/.test(x.sql))).toBe(false);
   });
 });

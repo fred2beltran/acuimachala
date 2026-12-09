@@ -243,3 +243,63 @@ export async function movimientoInventario(client, p) {
     return { ok: false, code: e?.code ?? "", message: String(e?.message ?? e).slice(0, 300) };
   }
 }
+
+// ---------------------------------------------------------------------------------------------------------
+// Anulación (Freddy, 2026-12-09): si se anula en la app un movimiento que ya está en el ERP, se replica allá.
+//  - Solo si el egreso sigue pendiente de contabilizar (minv_est_minv = '1'). Contabilizado en el ERP: no se anula.
+//  - Cabecera: minv_est_minv = '0' y total 0. Líneas: dmov_est_dmov = '0' y cantidades y costos en 0.
+//  - Se busca por número de comprobante, transacción y la referencia de la app, para no tocar otro egreso.
+export const MI_ANULAR_BUSCAR_SQL = `
+SELECT minv_num_comp AS num_comp, minv_num_sec AS num_sec, minv_est_minv AS estado
+FROM public.saeminv
+WHERE minv_cod_empr = $1 AND minv_cod_tran = $2 AND minv_num_comp = $3 AND minv_cm2_minv = $4`;
+
+export const MI_ANULAR_CABECERA_SQL = `
+UPDATE public.saeminv SET minv_est_minv = '0', minv_tot_minv = 0
+WHERE minv_cod_empr = $1 AND minv_cod_tran = $2 AND minv_num_comp = $3 AND minv_est_minv = '1'`;
+
+export const MI_ANULAR_LINEAS_SQL = `
+UPDATE public.saedmov
+SET dmov_est_dmov = '0', dmov_can_dmov = 0, dmov_cun_dmov = 0, dmov_cto_dmov = 0, dmov_pun_dmov = 0, dmov_cost_pro = 0
+WHERE dmov_cod_empr = $1 AND dmov_num_comp = $2`;
+
+/** Revisa el pedido de anulación. Devuelve el texto del error o { empresa, modo, transaccion, num_comp, referencia }. */
+export function anularParams(b) {
+  const empresa = Number(b?.empresa);
+  if (!Number.isInteger(empresa) || empresa < 1) return "Falta la empresa del ERP (Bodega › Ajustes)";
+  const modo = b?.modo === "activo" ? "activo" : b?.modo === "vista_previa" ? "vista_previa" : null;
+  if (!modo) return "El modo es vista_previa o activo";
+  const transaccion = limpio(b?.transaccion).toUpperCase();
+  if (!TRAN.test(transaccion)) return "Código de transacción del ERP no válido (por ejemplo C001)";
+  const num_comp = Number(b?.num_comp);
+  if (!Number.isInteger(num_comp) || num_comp < 1) return "Falta el número de comprobante del ERP";
+  const referencia = limpio(b?.referencia);
+  if (!referencia || referencia.length > 255) return "Falta la referencia del movimiento";
+  return { empresa, modo, transaccion, num_comp, referencia };
+}
+
+/**
+ * Anula (o, en vista previa, revisa) un egreso en el ERP. Devuelve { ok: true, estado, mensaje } con estado
+ *   anulado | se_anularia | ya_anulado | error (no se puede: contabilizado o no encontrado).
+ */
+export async function anularEgreso(client, p) {
+  const activo = p.modo === "activo";
+  try {
+    await client.query(activo ? "BEGIN" : "BEGIN READ ONLY");
+    if (activo) await client.query(MI_LOCK_SQL);
+    const row = (await client.query(MI_ANULAR_BUSCAR_SQL + (activo ? " FOR UPDATE" : ""), [p.empresa, p.transaccion, p.num_comp, p.referencia])).rows[0];
+    const fin = async (estado, mensaje) => { await client.query(estado === "anulado" ? "COMMIT" : "ROLLBACK"); return { ok: true, estado, mensaje }; };
+    if (!row) return await fin("error", `No se encontró en el ERP el comprobante ${p.num_comp} (${p.transaccion}) de ${p.referencia}`);
+    const estado = limpio(row.estado);
+    if (estado === "0") return await fin("ya_anulado", `El comprobante ${p.num_comp} ya estaba anulado en el ERP`);
+    if (estado !== "1") return await fin("error", `El comprobante ${p.num_comp} ya está contabilizado en el ERP (estado ${estado || "vacío"}): no se puede anular desde la app`);
+    if (!activo) return await fin("se_anularia", `Se anularía en el ERP el comprobante ${p.num_comp}, secuencial ${limpio(row.num_sec)}`);
+    const r = await client.query(MI_ANULAR_CABECERA_SQL, [p.empresa, p.transaccion, p.num_comp]);
+    if (r.rowCount !== 1) return await fin("error", `El comprobante ${p.num_comp} cambió de estado en el ERP: vuelve a intentar`);
+    await client.query(MI_ANULAR_LINEAS_SQL, [p.empresa, p.num_comp]);
+    return await fin("anulado", `Anulado en el ERP: comprobante ${p.num_comp}, secuencial ${limpio(row.num_sec)}`);
+  } catch (e) {
+    await client.query("ROLLBACK").catch(() => {});
+    return { ok: false, code: e?.code ?? "", message: String(e?.message ?? e).slice(0, 300) };
+  }
+}

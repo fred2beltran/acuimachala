@@ -7,7 +7,7 @@ import { after } from "next/server";
 import { requireCompany } from "@/lib/data";
 import { toPayload, type IssueHeader, type IssueLine, type StockItem } from "@/lib/bodega";
 import { loadWarehouseStock } from "@/lib/inventario-erp";
-import { pushAfterSave, syncIssues } from "@/lib/descargos-erp";
+import { pushAfterSave, syncIssues, voidInErp } from "@/lib/descargos-erp";
 
 export type SaveResult = { ok: true; id: string; doc_number: number; saved_at: string } | { ok: false; message: string };
 export type ConfirmResult = { ok: true; id: string; doc_number: number; lines: number } | { ok: false; message: string; id?: string; doc_number?: number; items?: StockItem[] };
@@ -84,9 +84,13 @@ async function confirmIssue(id: string | null, header: IssueHeader, lines: Issue
 const back = (id: string, kind: "ok" | "error", msg: string): never => redirect(`/bodega/descargo/${id}?${kind}=${encodeURIComponent(msg)}`);
 
 export async function voidIssueAction(f: FormData) {
-  const { supabase } = await requireCompany();
+  const { supabase, membership } = await requireCompany();
   const id = String(f.get("id") ?? "");
-  const { error } = await supabase.rpc("void_feed_issue", { p_id: id, p_reason: String(f.get("reason") ?? "") });
+  const reason = String(f.get("reason") ?? "");
+  // Si ya está en el ERP, se anula primero allá (migración 0042); si el ERP ya lo contabilizó, no se anula.
+  const erp = await voidInErp(supabase, membership.company_id, id, reason);
+  if (erp) back(id, "error", erp);
+  const { error } = await supabase.rpc("void_feed_issue", { p_id: id, p_reason: reason });
   if (error) back(id, "error", dbMessage(error));
   revalidatePath("/bodega");
   back(id, "ok", "Descargo anulado");

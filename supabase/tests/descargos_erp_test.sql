@@ -46,6 +46,23 @@ do $$ begin
   if (select count(*) from erp_inventory_sync where issue_id = current_setting('t.e1')::uuid and status = 'pendiente') <> 0 then raise exception 'FALLO'; end if;
 end $$;
 
+-- Anulado en el ERP: ahora sí se anula en la app, y la bitácora lo dice.
+set role authenticated;
+select erp_inv_void_check(:'e1', 'piscina equivocada') = :'s1'::uuid as check_ok \gset
+select erp_inv_voided(:'company_a', :'s1', '{"estado":"anulado","mensaje":"Anulado en el ERP: comprobante 98765"}');
+select void_feed_issue(:'e1', 'piscina equivocada');
+reset role;
+\if :check_ok
+\else
+  \echo 'FALLO: erp_inv_void_check'
+  select 1/0;
+\endif
+do $$ begin
+  if (select status from feed_issues where id = current_setting('t.e1')::uuid) <> 'anulado' then raise exception 'FALLO: anular tras el ERP'; end if;
+  if (select status || '|' || message || '|' || (erp_voided_at is not null) from erp_inventory_sync where issue_id = current_setting('t.e1')::uuid)
+     <> 'anulado|Anulado en la app y en el ERP|true' then raise exception 'FALLO: bitácora tras anular'; end if;
+end $$;
+
 -- Anulado antes de enviarse: ya no se envía.
 set role authenticated;
 select (save_feed_issue(jsonb_build_object('company_id', :'company_a', 'warehouse_id', :'wh', 'date', '2026-12-09',

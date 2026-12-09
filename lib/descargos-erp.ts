@@ -2,8 +2,8 @@
 // La bitácora (erp_inventory_sync, migración 0042) se llena sola al grabar un descargo o una siembra. Aquí se envía por la
 // conexión de Bodega › Ajustes (agente o directa), con las consultas fijas de agente/movimientos-inventario.mjs.
 import { Client } from "pg";
-import { movimientoInventario, movimientoParams } from "@/agente/movimientos-inventario.mjs";
-import type { LineaResultado, PedidoEgreso, ResultadoEgreso } from "@/agente/movimientos-inventario.mjs";
+import { anularEgreso, anularParams, movimientoInventario, movimientoParams } from "@/agente/movimientos-inventario.mjs";
+import type { LineaResultado, PedidoAnular, PedidoEgreso, RespuestaAnular, ResultadoEgreso } from "@/agente/movimientos-inventario.mjs";
 import { describePgError, type SslMode } from "./conexiones";
 import { describeAgentResponse } from "./conexiones-agente";
 import { decryptSecret } from "./conexiones-cifrado";
@@ -75,6 +75,19 @@ export function erpMessage(code: string | undefined, message: string, host: stri
 
 /** Manda un descargo al ERP por el agente o directo. No lanza errores: los devuelve como mensaje. */
 export async function sendEgreso(conn: Conn, pedido: PedidoEgreso, fetchImpl: typeof fetch = fetch): Promise<SendResult> {
+  const r = await callErp(conn, "/v1/movimiento-inventario", pedido, (c) => movimientoInventario(c, pedido), fetchImpl);
+  return r.ok ? { ok: true, r: r.body as ResultadoEgreso } : r;
+}
+
+/** Anula en el ERP un egreso que sigue pendiente de contabilizar. */
+export async function sendAnular(conn: Conn, pedido: PedidoAnular, fetchImpl: typeof fetch = fetch): Promise<{ ok: true; r: Extract<RespuestaAnular, { ok: true }> } | { ok: false; message: string }> {
+  const r = await callErp(conn, "/v1/anular-movimiento", pedido, (c) => anularEgreso(c, pedido), fetchImpl);
+  return r.ok ? { ok: true, r: r.body as Extract<RespuestaAnular, { ok: true }> } : r;
+}
+
+type Direct = (client: Client) => Promise<{ ok: true; estado: string } | { ok: false; code: string; message: string }>;
+
+async function callErp(conn: Conn, path: string, pedido: object, direct: Direct, fetchImpl: typeof fetch): Promise<{ ok: true; body: unknown } | { ok: false; message: string }> {
   if (!conn.host || !conn.password_enc) return { ok: false, message: "Elige la conexión del ERP en Bodega › Ajustes" };
   let password: string;
   try { password = decryptSecret(conn.password_enc); } catch (e) { return { ok: false, message: (e as Error).message }; }
@@ -90,7 +103,7 @@ export async function sendEgreso(conn: Conn, pedido: PedidoEgreso, fetchImpl: ty
     } catch (e) { return { ok: false, message: (e as Error).message }; }
     let res: Response;
     try {
-      res = await fetchImpl(`${conn.agent_url.replace(/\/+$/, "")}/v1/movimiento-inventario`, {
+      res = await fetchImpl(`${conn.agent_url.replace(/\/+$/, "")}${path}`, {
         method: "POST", headers, redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(25000),
         body: JSON.stringify({
           host: conn.host, port: conn.port, database: conn.database_name, user: conn.username, password, ssl_mode: conn.ssl_mode, ...pedido,
@@ -101,7 +114,7 @@ export async function sendEgreso(conn: Conn, pedido: PedidoEgreso, fetchImpl: ty
     }
     if (res.status >= 300 && res.status < 400) return { ok: false, message: "Cloudflare Access pidió iniciar sesión: falta el service token" };
     const body = await res.json().catch(() => null);
-    if (res.status === 200 && body?.ok && typeof body.estado === "string") return { ok: true, r: body as ResultadoEgreso };
+    if (res.status === 200 && body?.ok && typeof body.estado === "string") return { ok: true, body };
     if (res.status === 404 && body?.error === "ruta") return { ok: false, message: OLD_AGENT };
     if (res.status === 200 && body?.ok === false) return { ok: false, message: erpMessage(body.code, String(body.message ?? ""), conn.host) };
     return { ok: false, message: describeAgentResponse(res.status, body, conn.host).message };
@@ -114,8 +127,8 @@ export async function sendEgreso(conn: Conn, pedido: PedidoEgreso, fetchImpl: ty
   client.on("error", () => {});
   try {
     await client.connect();
-    const r = await movimientoInventario(client, pedido);
-    return r.ok ? { ok: true, r } : { ok: false, message: erpMessage(r.code, r.message, conn.host) };
+    const r = await direct(client);
+    return r.ok ? { ok: true, body: r } : { ok: false, message: erpMessage(r.code, r.message, conn.host) };
   } catch (e) {
     return { ok: false, message: describePgError(e, conn.host) };
   } finally {
@@ -208,4 +221,26 @@ export async function pushAfterSave(db: Db, companyId: string, ref: { issueId?: 
   } catch {
     // La acción del usuario no se detiene por el ERP.
   }
+}
+
+/**
+ * Anular un descargo que ya está en el ERP: lo anula primero allá (solo si sigue pendiente de contabilizar) y deja
+ * constancia en la bitácora. Devuelve null si se puede seguir con la anulación en la app, o el motivo para no hacerlo.
+ */
+export async function voidInErp(db: Db, companyId: string, issueId: string, reason: string, fetchImpl: typeof fetch = fetch): Promise<string | null> {
+  const { data: syncId, error } = await db.rpc("erp_inv_void_check", { p_issue: issueId, p_reason: reason });
+  if (error) return error.code === "PGRST202" || error.code === "42883" ? null : error.message;
+  if (!syncId) return null; // no está en el ERP
+  const { data: row } = await db.from("erp_inventory_sync").select("erp_tran, erp_num_comp, reference, erp_voided_at").eq("id", syncId).maybeSingle();
+  if (row?.erp_voided_at) return null;
+  const s = await invSettings(db, companyId);
+  if (!s || s.mode !== "activo") return "Este descargo está en el ERP y el envío al ERP no está activo (Ajustes › Descargos en el ERP): actívalo para anularlo allá";
+  const { conn, error: connError } = await inventoryConnection(db, companyId);
+  if (connError || !conn) return connError ?? "Falta configurar la conexión del ERP en Bodega › Ajustes";
+  const pedido = anularParams({ empresa: conn.erp_company, modo: "activo", transaccion: row?.erp_tran ?? s.tran, num_comp: row?.erp_num_comp, referencia: row?.reference });
+  if (typeof pedido === "string") return pedido;
+  const r = await sendAnular(conn, pedido, fetchImpl);
+  if (!r.ok) return `No se pudo anular en el ERP: ${r.message}`;
+  await db.rpc("erp_inv_voided", { p_company: companyId, p_sync: syncId, p_result: r.r });
+  return r.r.estado === "anulado" || r.r.estado === "ya_anulado" ? null : r.r.mensaje;
 }

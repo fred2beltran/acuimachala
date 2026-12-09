@@ -147,6 +147,8 @@ export default async function DescargoPage({ params, searchParams }: { params: P
     }
   }
 
+  const inErp = !!erp?.sync && (erp.sync.status === "enviado" || erp.sync.status === "existia");
+
   const hist = (histRes.data ?? []) as { id: number; action: string; changed_by: string | null; changed_at: string; new_data: any }[];
 
   return (
@@ -173,11 +175,13 @@ export default async function DescargoPage({ params, searchParams }: { params: P
         prorrateaCodes={prorrateaCodes((prorrRes.error ? [] : prorrRes.data ?? []) as { product_code: string; movement: string; prorratea: boolean }[])}
       />
 
-      {issue && (status === "borrador" || (status === "confirmado" && isAdmin)) && (isAdmin || issue.created_by === user.id) && (
+      {issue && (status === "borrador" || (status === "confirmado" && isAdmin) || (status === "contabilizado" && isAdmin && inErp)) && (isAdmin || issue.created_by === user.id) && (
         <section className="panel">
           <div className="panel-head"><h2>Anular</h2></div>
           <p className="panel-note">
-            {status === "confirmado"
+            {status === "contabilizado"
+              ? "Está en el ERP: se anula primero allá (cantidades y costos en cero) y luego aquí el alimento, el costo de los insumos y el diario. Si el ERP ya lo contabilizó, no se puede anular."
+              : status === "confirmado"
               ? "Anula el alimento, el costo de los insumos y el diario. El número queda."
               : "El borrador no afectó el stock. El número queda anulado."}
           </p>

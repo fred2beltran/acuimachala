@@ -14,11 +14,12 @@ Salidas de bodega al ERP como egreso de inventario (Freddy). Empieza en vista pr
 - Cada descargo (alimento e insumos, con o sin centro de costo) y cada siembra con larva del ERP se graban en el ERP en el momento de grabarlos, uno por uno, como egreso (transacción C001, configurable): cabecera en `saeminv` y una línea por producto en `saedmov`, con estado 1 (pendiente de contabilizar en el ERP). Los productos con Prorratea van sin centro de costo.
 - En el ERP se toma el secuencial de `saedefi` + 1 (con bloqueo, y se guarda allí después de usarlo), el usuario por la cédula (`comercial.usuario`), el ejercicio del año y, al momento de enviar, el stock, el costo promedio y la unidad de `saeprbo`. Si no alcanza el stock o falta el centro de costo en el ERP, no se graba nada y queda el motivo.
 - No se graba dos veces el mismo descargo: la referencia de la app (ACUIMACHALA DA-000012) va en el egreso.
-- Grabado en el ERP, el descargo pasa a «Contabilizado» con el número del egreso y ya no se anula en la app. En una siembra ya grabada no se cambia la larva ni se anula la corrida.
+- Grabado en el ERP, el descargo pasa a «Contabilizado» con el número del egreso. Si se anula en la app, la anulación se replica primero en el ERP (estado 0, cantidades y costos en cero), solo mientras el ERP no lo haya contabilizado; si ya está contabilizado allá, no se anula. En una siembra ya grabada no se cambia la larva ni se anula la corrida.
+- La parte contable sigue igual: los diarios por tipo de movimiento se integran al ERP a fin de mes, por lote.
 - Bodega › En el ERP (administración): bitácora de descargos y siembras con su número en el ERP, vista previa, Enviar pendientes y Reintentar.
 - Ajustes › Descargos en el ERP: Apagado, Vista previa o Activo, y el código de la transacción.
 - Detalle del descargo (administración): estado del envío, «Ver qué se grabaría» (costo del ERP frente al de la app, saldos antes y después) y Enviar o Reintentar.
-- Agente 1.6.0: ruta nueva `POST /v1/movimiento-inventario`. Hay que actualizar el agente (`agente/actualizar.ps1`) y dar al usuario del ERP de la conexión `INSERT` en `saeminv` y `saedmov` y `UPDATE (defi_trs_defi)` en `saedefi`.
+- Agente 1.6.0: rutas nuevas `POST /v1/movimiento-inventario` y `POST /v1/anular-movimiento`. Hay que actualizar el agente (`agente/actualizar.ps1`) y dar al usuario del ERP de la conexión los permisos que lista `agente/README.md` (`INSERT` en `saeminv` y `saedmov`, `UPDATE` del secuencial en `saedefi` y de estado, cantidades y costos para anular).
 
 Migración: `0042_descargos_erp.sql`.
 

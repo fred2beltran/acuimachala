@@ -26,3 +26,12 @@ export function r6(n: number): number;
 export function siguienteSecuencial(actual: unknown, largo?: number): string | null;
 export function movimientoParams(b: unknown): string | PedidoEgreso;
 export function movimientoInventario(client: Consulta, p: PedidoEgreso): Promise<RespuestaEgreso>;
+
+export type PedidoAnular = { empresa: number; modo: "vista_previa" | "activo"; transaccion: string; num_comp: number; referencia: string };
+export type EstadoAnular = "anulado" | "se_anularia" | "ya_anulado" | "error";
+export type RespuestaAnular = { ok: true; estado: EstadoAnular; mensaje: string } | { ok: false; code: string; message: string };
+export const MI_ANULAR_BUSCAR_SQL: string;
+export const MI_ANULAR_CABECERA_SQL: string;
+export const MI_ANULAR_LINEAS_SQL: string;
+export function anularParams(b: unknown): string | PedidoAnular;
+export function anularEgreso(client: Consulta & { query(sql: string, values?: unknown[]): Promise<{ rows: any[]; rowCount?: number | null }> }, p: PedidoAnular): Promise<RespuestaAnular>;

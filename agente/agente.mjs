@@ -18,7 +18,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { centrosCosto, centrosParams } from "./centros-costo.mjs";
-import { movimientoInventario, movimientoParams } from "./movimientos-inventario.mjs";
+import { anularEgreso, anularParams, movimientoInventario, movimientoParams } from "./movimientos-inventario.mjs";
 
 export const VERSION = "1.6.0";
 
@@ -226,7 +226,7 @@ async function centros(t, p) {
 }
 
 // Egreso de bodega (1.6.0): cabecera saeminv + líneas saedmov, o su vista previa. Ver movimientos-inventario.mjs.
-async function egreso(t, p) {
+async function egreso(t, p, fn = movimientoInventario) {
   const client = new pg.Client({
     host: t.host, port: t.port, database: t.database, user: t.user, password: t.password, ssl: sslOption(t.ssl_mode),
     connectionTimeoutMillis: 8000, query_timeout: 20000, statement_timeout: 20000, application_name: "acuimachala-agente",
@@ -234,7 +234,7 @@ async function egreso(t, p) {
   client.on("error", () => {});
   try {
     await client.connect();
-    return await movimientoInventario(client, p);
+    return await fn(client, p);
   } catch (e) {
     return { ok: false, code: e?.code ?? "", message: String(e?.message ?? e).slice(0, 300) };
   } finally {
@@ -274,7 +274,7 @@ function target(b, permitir) {
   return [null, { host, port, database: String(b.database), user: String(b.user), password: String(b.password ?? ""), ssl_mode: String(b.ssl_mode ?? "disable") }];
 }
 
-export function createAgent({ clave = CLAVE, permitir = PERMITIR, test = probar, inventory = inventario, user = usuario, costCenters = centros, inventoryMove = egreso } = {}) {
+export function createAgent({ clave = CLAVE, permitir = PERMITIR, test = probar, inventory = inventario, user = usuario, costCenters = centros, inventoryMove = egreso, inventoryVoid = (t, p) => egreso(t, p, anularEgreso) } = {}) {
   return createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://agente");
     try {
@@ -317,6 +317,14 @@ export function createAgent({ clave = CLAVE, permitir = PERMITIR, test = probar,
         const p = movimientoParams(b);
         if (typeof p === "string") return send(res, 400, { ok: false, error: "datos", message: p });
         return send(res, 200, await inventoryMove(t, p));
+      }
+      if (req.method === "POST" && url.pathname === "/v1/anular-movimiento") {
+        const b = await readBody(req);
+        const [err, t] = target(b, permitir);
+        if (err) return send(res, ...err);
+        const p = anularParams(b);
+        if (typeof p === "string") return send(res, 400, { ok: false, error: "datos", message: p });
+        return send(res, 200, await inventoryVoid(t, p));
       }
       return send(res, 404, { ok: false, error: "ruta", message: "Ruta desconocida" });
     } catch (e) {

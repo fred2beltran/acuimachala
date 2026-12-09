@@ -45,8 +45,12 @@ create table if not exists public.erp_inventory_sync (
   erp_num_sec    text,                   -- minv_num_sec (secuencial de saedefi)
   erp_total      numeric(18,2),
   erp_lines      jsonb,                  -- costo, unidad y saldos que usó el ERP en cada línea
-  reference      text                    -- referencia de la app en el egreso (minv_cm2_minv)
+  reference      text,                   -- referencia de la app en el egreso (minv_cm2_minv)
+  erp_voided_at  timestamptz,            -- anulado también en el ERP (minv_est_minv = '0')
+  erp_voided_by  uuid references auth.users(id) on delete set null
 );
+alter table public.erp_inventory_sync add column if not exists erp_voided_at timestamptz;
+alter table public.erp_inventory_sync add column if not exists erp_voided_by uuid references auth.users(id) on delete set null;
 create index if not exists erp_inventory_sync_status on public.erp_inventory_sync(company_id, status);
 
 alter table public.erp_inventory_sync enable row level security;
@@ -73,8 +77,9 @@ begin
            created_cedula = coalesce(s.created_cedula, excluded.created_cedula);
   elsif new.status = 'anulado' and old.status is distinct from 'anulado' then
     update public.erp_inventory_sync
-       set status = 'anulado', message = 'Se anuló en la app antes de enviarse'
-     where issue_id = new.id and status in ('pendiente', 'error');
+       set status = 'anulado',
+           message = case when erp_voided_at is not null then 'Anulado en la app y en el ERP' else 'Se anuló en la app antes de enviarse' end
+     where issue_id = new.id and (status in ('pendiente', 'error') or erp_voided_at is not null);
   end if;
   return new;
 end $$;
@@ -222,10 +227,77 @@ begin
    where company_id = p_company and id = p_sync and status in ('pendiente', 'error');
 end $$;
 
+-- Anular un descargo que ya está en el ERP (Freddy, 2026-12-09): primero se anula allá (solo si sigue pendiente de
+-- contabilizar) y luego aquí. Esta revisión corre antes de tocar el ERP, para no anular allá algo que la app rechazaría.
+create or replace function public.erp_inv_void_check(p_issue uuid, p_reason text) returns uuid
+language plpgsql stable security definer set search_path = public as $$
+declare h public.feed_issues; s public.erp_inventory_sync; n int;
+begin
+  select * into h from public.feed_issues where id = p_issue;
+  if not found or not public.is_member(h.company_id) then raise exception 'No se encontró el descargo'; end if;
+  if not public.is_admin(h.company_id) then raise exception 'Solo la administración puede anular un descargo que ya está en el ERP' using errcode = '42501'; end if;
+  if coalesce(trim(p_reason), '') = '' then raise exception 'Escribe el motivo de la anulación'; end if;
+  select * into s from public.erp_inventory_sync where issue_id = p_issue and status in ('enviado', 'existia');
+  if not found then return null; end if;   -- no está en el ERP: se anula como siempre
+  select r.doc_number into n from public.prorrateo_fuentes f join public.prorrateos r on r.id = f.prorrateo_id
+    join public.feed_issue_lines l on l.id = f.issue_line_id where l.issue_id = p_issue and f.active limit 1;
+  if found then
+    raise exception 'Este descargo ya se prorrateó (PRO-%): anula primero el prorrateo en Costos › Prorrateo', lpad(n::text, 6, '0');
+  end if;
+  if s.erp_num_comp is null then raise exception 'Falta el número de comprobante del ERP de este descargo'; end if;
+  return s.id;
+end $$;
+
+-- Lo que respondió el ERP al anular: anulado o ya_anulado dejan anular en la app.
+create or replace function public.erp_inv_voided(p_company uuid, p_sync uuid, p_result jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin(p_company) then raise exception 'Solo la administración' using errcode = '42501'; end if;
+  update public.erp_inventory_sync
+     set message = left(p_result->>'mensaje', 500), last_try_at = now(),
+         erp_voided_at = case when p_result->>'estado' in ('anulado', 'ya_anulado') then now() else erp_voided_at end,
+         erp_voided_by = case when p_result->>'estado' in ('anulado', 'ya_anulado') then auth.uid() else erp_voided_by end
+   where company_id = p_company and id = p_sync;
+end $$;
+
+-- Anular descargo: como en 0018, y además uno «Contabilizado» que ya se anuló en el ERP.
+create or replace function public.void_feed_issue(p_id uuid, p_reason text) returns void
+language plpgsql security definer set search_path = public as $$
+declare hdr public.feed_issues; label text;
+begin
+  select * into hdr from public.feed_issues where id = p_id for update;
+  if not found or not public.is_member(hdr.company_id) then raise exception 'No se encontró el descargo'; end if;
+  if coalesce(trim(p_reason), '') = '' then raise exception 'Escribe el motivo de la anulación'; end if;
+  label := public.feed_issue_label(hdr.doc_number);
+  if hdr.status = 'borrador' then
+    if hdr.created_by is distinct from auth.uid() and not public.is_admin(hdr.company_id) then
+      raise exception 'Solo quien lo creó o la administración puede anular este borrador' using errcode = '42501';
+    end if;
+  elsif hdr.status = 'confirmado'
+     or (hdr.status = 'contabilizado' and exists (select 1 from public.erp_inventory_sync where issue_id = p_id and erp_voided_at is not null)) then
+    if not public.is_admin(hdr.company_id) then
+      raise exception 'Solo la administración puede anular un descargo grabado' using errcode = '42501';
+    end if;
+    perform set_config('acui.descargo', '1', true);
+    update public.feedings set voided_at = now(), void_reason = 'Descargo ' || label || ' anulado: ' || trim(p_reason)
+     where issue_line_id in (select id from public.feed_issue_lines where issue_id = p_id) and voided_at is null;
+    perform set_config('acui.descargo', '', true);
+    insert into public.stock_movements(company_id, warehouse_id, item_code, date, kind, qty, unit_cost, issue_id, line_id)
+    select hdr.company_id, hdr.warehouse_id, item_code, current_date, 'reverso', qty, unit_cost, p_id, id
+      from public.feed_issue_lines where issue_id = p_id;
+  elsif hdr.status = 'contabilizado' and exists (select 1 from public.erp_inventory_sync where issue_id = p_id and status in ('enviado', 'existia')) then
+    raise exception 'El descargo % está en el ERP: se anula primero allá (lo hace la app al anular)', label;
+  else
+    raise exception 'El descargo % está % y ya no se puede anular aquí', label, hdr.status;
+  end if;
+  update public.feed_issues set status = 'anulado', voided_at = now(), voided_by = auth.uid(), void_reason = trim(p_reason) where id = p_id;
+  perform public.feed_issue_log(p_id, 'anular', jsonb_build_object('status', hdr.status), jsonb_build_object('status', 'anulado', 'void_reason', trim(p_reason)));
+end $$;
+
 do $$
 declare f text;
 begin
-  foreach f in array array['public.erp_inv_cedula(uuid, uuid)', 'public.erp_inv_payload(uuid)', 'public.erp_inv_pending(uuid, uuid)',
+  foreach f in array array['public.erp_inv_void_check(uuid, text)', 'public.erp_inv_voided(uuid, uuid, jsonb)', 'public.erp_inv_cedula(uuid, uuid)', 'public.erp_inv_payload(uuid)', 'public.erp_inv_pending(uuid, uuid)',
                            'public.erp_inv_result(uuid, uuid, jsonb)', 'public.erp_inv_failed(uuid, uuid, text)'] loop
     execute format('revoke execute on function %s from public', f);
     if exists (select 1 from pg_roles where rolname = 'anon') then execute format('revoke execute on function %s from anon', f); end if;
@@ -234,6 +306,8 @@ begin
     grant execute on function public.erp_inv_pending(uuid, uuid) to authenticated;
     grant execute on function public.erp_inv_result(uuid, uuid, jsonb) to authenticated;
     grant execute on function public.erp_inv_failed(uuid, uuid, text) to authenticated;
+    grant execute on function public.erp_inv_void_check(uuid, text) to authenticated;
+    grant execute on function public.erp_inv_voided(uuid, uuid, jsonb) to authenticated;
   end if;
 end $$;
 
