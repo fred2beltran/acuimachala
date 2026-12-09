@@ -17,7 +17,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 [ -f .env.migracion ] || { echo "Falta .env.migracion (ver LEEME.md)"; exit 1; }
 # shellcheck disable=SC1091
-source .env.migracion
+# Sin los \r de Windows (Bloc de notas guarda CRLF).
+source <(tr -d '\r' < .env.migracion)
 
 need17() {
   for t in pg_dump pg_dumpall psql; do
