@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   MI_CABECERA_SQL, MI_CENTROS_SQL, MI_EJERCICIO_SQL, MI_LINEA_SQL, MI_SECUENCIAL_SQL, MI_SECUENCIAL_UPDATE_SQL, MI_STOCK_SQL,
-  MI_USUARIO_SQL, MI_YA_SQL, movimientoInventario, movimientoParams, siguienteSecuencial,
+  MI_ULTIMO_SEC_SQL, MI_USUARIO_SQL, MI_YA_SQL, movimientoInventario, movimientoParams, siguienteSecuencial,
 } from "./movimientos-inventario.mjs";
 
 const PEDIDO = {
@@ -16,7 +16,7 @@ const PEDIDO = {
 };
 
 /** pg.Client simulado con el ERP de ejemplo. */
-function fakeClient({ ya = null, stock = { "BAL-35": 40, "CAL-01": 3 }, centros = ["1.12.001.2612.30", "1.12.002.2612.30"], secuencial = "000123", usuario = true } = {}) {
+function fakeClient({ ya = null, stock = { "BAL-35": 40, "CAL-01": 3 }, centros = ["1.12.001.2612.30", "1.12.002.2612.30"], secuencial = "000123", ultimo = "000123", usuario = true } = {}) {
   const log = [];
   const base = (sql) => sql.replace(/ FOR UPDATE$/, "");
   return {
@@ -26,6 +26,7 @@ function fakeClient({ ya = null, stock = { "BAL-35": 40, "CAL-01": 3 }, centros 
       const s = base(sql);
       if (s === MI_YA_SQL) return { rows: ya ? [ya] : [] };
       if (s === MI_USUARIO_SQL) return { rows: usuario ? [{ codigo_usuario: 45, usuario_web: 7 }] : [] };
+      if (s === MI_ULTIMO_SEC_SQL) return { rows: ultimo ? [{ secuencial: ultimo }] : [] };
       if (s === MI_EJERCICIO_SQL) return { rows: [{ ejercicio: 9 }] };
       if (s === MI_SECUENCIAL_SQL) return { rows: secuencial == null ? [] : [{ secuencial }] };
       if (s === MI_STOCK_SQL) return { rows: Object.entries(stock).filter(([p]) => values[3].includes(p)).map(([producto, st]) => ({ producto, stock: String(st), costo: producto === "BAL-35" ? "1.234567" : "0.5", unidad: 4 })) };
@@ -41,6 +42,8 @@ describe("siguienteSecuencial", () => {
     expect(siguienteSecuencial("000123")).toBe("000124");
     expect(siguienteSecuencial(" 99 ")).toBe("100");
     expect(siguienteSecuencial("A12")).toBeNull();
+    expect(siguienteSecuencial("123", 9)).toBe("000000124");
+    expect(siguienteSecuencial("999", 3)).toBe("1000");
   });
 });
 
@@ -102,6 +105,13 @@ describe("movimientoInventario", () => {
     expect(sqls[0]).toBe("BEGIN READ ONLY");
     expect(sqls.at(-1)).toBe("ROLLBACK");
     expect(sqls.some((s) => /INSERT|UPDATE public|FOR UPDATE|advisory/.test(s))).toBe(false);
+  });
+
+  it("pone los ceros del último egreso aunque saedefi guarde el número sin ceros", async () => {
+    const c = fakeClient({ secuencial: "123", ultimo: "000000123" });
+    const r = await movimientoInventario(c, p);
+    expect(r.num_sec).toBe("000000124");
+    expect(c.log.find((x) => x.sql === MI_SECUENCIAL_UPDATE_SQL).values[2]).toBe("000000124");
   });
 
   it("no graba dos veces el mismo descargo", async () => {

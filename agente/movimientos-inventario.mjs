@@ -8,7 +8,8 @@
 //  - Transacción configurable (C001), módulo 10, tipo de cambio 16, forma 16, moneda 1, estado '1'
 //    (pendiente de contabilizar en el ERP). Lo demás, con los valores por defecto que dio Freddy.
 //  - Secuencial = saedefi.defi_trs_defi de la transacción + 1 (con bloqueo); después de usarlo se guarda ese
-//    valor en saedefi (Freddy, 2026-12-09). Es la única escritura que no es INSERT.
+//    valor en saedefi (Freddy, 2026-12-09). Es la única escritura que no es INSERT. Lleva ceros a la izquierda,
+//    con el largo del último egreso de esa transacción.
 //  - minv_num_comp y dmov_cod_dmov los genera el ERP (identity); se devuelve el número que tomó.
 //  - Usuario: comercial.usuario por la cédula; ejercicio: saeejer del año de la fecha; periodo = mes.
 //  - Stock, costo promedio y unidad: saeprbo del producto en la bodega, leídos al enviar.
@@ -42,6 +43,14 @@ export const MI_SECUENCIAL_SQL = `
 SELECT defi_trs_defi AS secuencial
 FROM public.saedefi
 WHERE defi_cod_empr = $1 AND defi_cod_tran = $2`;
+
+/** Último secuencial grabado de la transacción: da el largo con ceros a la izquierda (minv_num_sec). */
+export const MI_ULTIMO_SEC_SQL = `
+SELECT minv_num_sec AS secuencial
+FROM public.saeminv
+WHERE minv_cod_empr = $1 AND minv_cod_tran = $2
+ORDER BY minv_num_comp DESC
+LIMIT 1`;
 
 export const MI_SECUENCIAL_UPDATE_SQL = `
 UPDATE public.saedefi SET defi_trs_defi = $3
@@ -94,12 +103,15 @@ export const r2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
 /** Redondeo a 6 decimales (cantidades y saldos del ERP). */
 export const r6 = (n) => Math.round(n * 1e6) / 1e6;
 
-/** Siguiente secuencial conservando los ceros a la izquierda: "000123" → "000124". */
-export function siguienteSecuencial(actual) {
+/**
+ * Siguiente secuencial con ceros a la izquierda: "000123" → "000124". El largo es el mayor entre el valor de saedefi
+ * y `largo` (el del último egreso grabado), para que 123 en saedefi dé "000000124" si el ERP usa 9 dígitos.
+ */
+export function siguienteSecuencial(actual, largo = 0) {
   const t = limpio(actual);
   if (!/^\d{1,15}$/.test(t)) return null;
   const n = (BigInt(t) + 1n).toString();
-  return n.padStart(t.length, "0");
+  return n.padStart(Math.min(15, Math.max(t.length, Number(largo) || 0)), "0");
 }
 
 /**
@@ -174,7 +186,8 @@ export async function movimientoInventario(client, p) {
     const sec = (await client.query(MI_SECUENCIAL_SQL + (activo ? " FOR UPDATE" : ""), [p.empresa, p.transaccion])).rows;
     if (sec.length !== 1) return await salir(falla(`El ERP no tiene secuencial para la transacción ${p.transaccion} (saedefi)`));
     const actual = limpio(sec[0].secuencial);
-    const numSec = siguienteSecuencial(actual);
+    const ultimo = limpio((await client.query(MI_ULTIMO_SEC_SQL, [p.empresa, p.transaccion])).rows[0]?.secuencial);
+    const numSec = siguienteSecuencial(actual, /^\d+$/.test(ultimo) ? ultimo.length : 0);
     if (!numSec) return await salir(falla(`El secuencial de ${p.transaccion} en saedefi no es un número: «${actual}»`));
 
     const productos = [...new Set(p.lineas.map((l) => l.producto))];
