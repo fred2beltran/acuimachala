@@ -80,7 +80,9 @@ describe("movimientoInventario", () => {
     const sqls = c.log.map((x) => x.sql);
     expect(sqls[0]).toBe("BEGIN");
     expect(sqls.at(-1)).toBe("COMMIT");
-    expect(sqls.filter((s) => s.endsWith("FOR UPDATE"))).toHaveLength(2);
+    // Solo se bloquea el secuencial de saedefi; saeprbo se lee sin FOR UPDATE (el usuario del ERP no tiene UPDATE ahí).
+    expect(sqls.filter((s) => s.endsWith("FOR UPDATE"))).toEqual([MI_SECUENCIAL_SQL + " FOR UPDATE"]);
+    expect(c.log.find((x) => x.sql.startsWith(MI_STOCK_SQL)).sql).toBe(MI_STOCK_SQL);
     const upd = c.log.find((x) => x.sql === MI_SECUENCIAL_UPDATE_SQL);
     expect(upd.values).toEqual([1, "C001", "000124"]);
     // El secuencial se guarda después de usarlo.

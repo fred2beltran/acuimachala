@@ -12,7 +12,7 @@
 //    con el largo del último egreso de esa transacción.
 //  - minv_num_comp y dmov_cod_dmov los genera el ERP (identity); se devuelve el número que tomó.
 //  - Usuario: comercial.usuario por la cédula; ejercicio: saeejer del año de la fecha; periodo = mes.
-//  - Stock, costo promedio y unidad: saeprbo del producto en la bodega, leídos al enviar.
+//  - Stock, costo promedio y unidad: saeprbo del producto en la bodega, leídos al enviar (solo SELECT, sin bloquear filas).
 //    Si no alcanza el stock, no se envía nada.
 //  - Fechas y hora «del servidor» = las del servidor del ERP (CURRENT_DATE, now()).
 //  - Para no grabar dos veces el mismo descargo: la referencia de la app va en minv_cm2_minv y, si ya
@@ -191,7 +191,9 @@ export async function movimientoInventario(client, p) {
     if (!numSec) return await salir(falla(`El secuencial de ${p.transaccion} en saedefi no es un número: «${actual}»`));
 
     const productos = [...new Set(p.lineas.map((l) => l.producto))];
-    const stockRows = (await client.query(MI_STOCK_SQL + (activo ? " FOR UPDATE" : ""), [p.empresa, p.sucursal, p.bodega, productos])).rows;
+    // Sin FOR UPDATE: bloquear filas pide permiso de UPDATE en saeprbo, y la app solo la lee. Dos envíos de la
+    // app no se cruzan por el bloqueo MI_LOCK_SQL; el ERP no cambia el stock hasta contabilizar.
+    const stockRows = (await client.query(MI_STOCK_SQL, [p.empresa, p.sucursal, p.bodega, productos])).rows;
     const stock = new Map(stockRows.map((r) => [limpio(r.producto), r]));
     const centros = [...new Set(p.lineas.map((l) => l.centro).filter(Boolean))];
     const hay = new Set(centros.length ? (await client.query(MI_CENTROS_SQL, [p.empresa, centros])).rows.map((r) => limpio(r.codigo)) : []);

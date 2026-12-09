@@ -7,6 +7,14 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.30.1 — sin publicar
+
+Corrección (Freddy, primer envío real).
+
+- Agente 1.6.1: al grabar un egreso en el ERP salía «permiso denegado a la tabla saeprbo». El agente bloqueaba las filas de stock (`SELECT … FOR UPDATE`), y eso pide permiso de UPDATE sobre `saeprbo`. Ahora solo las lee, que es el permiso que tiene el usuario del ERP. Hay que actualizar el agente.
+
+Sin migración nueva.
+
 ## 0.30.0 — sin publicar
 
 Salidas de bodega al ERP como egreso de inventario (Freddy). Empieza en vista previa: no escribe en el ERP hasta activarlo.
