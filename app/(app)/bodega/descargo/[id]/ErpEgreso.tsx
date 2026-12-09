@@ -5,7 +5,7 @@ import { costoDistinto, INV_MODE_LABEL, INV_STATUS_LABEL, type InvSettings, type
 import { sendIssueToErpAction } from "../../actions";
 
 export type SyncInfo = {
-  status: InvStatus; message: string | null; attempts: number; last_try_at: string | null; sent_at: string | null;
+  id: string; status: InvStatus; message: string | null; attempts: number; last_try_at: string | null; sent_at: string | null;
   erp_tran: string | null; erp_num_comp: number | null; erp_num_sec: string | null; erp_total: number | null;
 };
 

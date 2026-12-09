@@ -72,8 +72,8 @@ export async function DescargoBodegaAjustes({ db, cid }: { db: Db; cid: string }
       <section className="panel" id="egresos-erp" aria-labelledby="egresos-erp-t">
         <header className="panel-head"><h2 id="egresos-erp-t">Descargos en el ERP</h2></header>
         <p className="panel-note">
-          Cada descargo grabado se graba en el ERP como egreso de bodega (cabecera en saeminv y una línea por producto en saedmov), pendiente de contabilizar allá.
-          Usa la misma conexión; por agente hace falta la versión 1.6. En vista previa no se escribe nada: el detalle de cada descargo muestra lo que se grabaría.
+          Cada descargo y cada siembra con larva del ERP se graban en el ERP como egreso de bodega en el momento de grabarlos (cabecera en saeminv y una línea por producto en saedmov), pendientes de contabilizar allá. La bitácora está en Bodega › En el ERP.
+          Usa la misma conexión; por agente hace falta la versión 1.6. En vista previa no se escribe nada: Bodega › En el ERP muestra lo que se grabaría.
         </p>
         {st && !("erp_inv_mode" in st) ? (
           <p className="panel-body muted">Falta ejecutar la migración <code>0042_descargos_erp.sql</code> en Supabase.</p>

@@ -136,11 +136,11 @@ export default async function DescargoPage({ params, searchParams }: { params: P
     const settings = await invSettings(db, cid);
     if (settings && settings.mode !== "apagado") {
       const syncRes = await db.from("erp_inventory_sync")
-        .select("status, message, attempts, last_try_at, sent_at, erp_tran, erp_num_comp, erp_num_sec, erp_total").eq("issue_id", issue.id).maybeSingle();
+        .select("id, status, message, attempts, last_try_at, sent_at, erp_tran, erp_num_comp, erp_num_sec, erp_total").eq("issue_id", issue.id).maybeSingle();
       const sync = (syncRes.data ?? null) as SyncInfo | null;
       let preview: Parameters<typeof ErpEgreso>[0]["preview"] = null;
       if (sp.erp === "vista" && sync && (sync.status === "pendiente" || sync.status === "error")) {
-        const r = await syncIssues(db, cid, { issueId: issue.id, preview: true });
+        const r = await syncIssues(db, cid, { syncId: sync.id, preview: true });
         preview = r.resultados[0] ?? { error: r.message };
       }
       erp = { settings, sync, preview };

@@ -208,7 +208,7 @@ describe("centros de costo al ERP", () => {
 
 describe("descargos al ERP (egreso)", () => {
   const payload = {
-    issue_id: "i1", documento: "DA-000012", referencia: "ACUIMACHALA DA-000012", fecha: "2026-12-09", bodega: "3", bodega_nombre: "Bodega 1",
+    sync_id: "s1", source: "descargo", issue_id: "i1", documento: "DA-000012", referencia: "ACUIMACHALA DA-000012", fecha: "2026-12-09", bodega: "3", bodega_nombre: "Bodega 1",
     cedula: "0924973191", observacion: "Alimento",
     lineas: [{ producto: "BAL35", nombre: "Balanceado", cantidad: "10", costo_app: "1.2", centro: "1.12.001.2612.30", cuenta: "1.1.03.01.001" }],
   };

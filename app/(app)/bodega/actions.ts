@@ -7,7 +7,7 @@ import { after } from "next/server";
 import { requireCompany } from "@/lib/data";
 import { toPayload, type IssueHeader, type IssueLine, type StockItem } from "@/lib/bodega";
 import { loadWarehouseStock } from "@/lib/inventario-erp";
-import { pushIssueAfterConfirm, syncIssues } from "@/lib/descargos-erp";
+import { pushAfterSave, syncIssues } from "@/lib/descargos-erp";
 
 export type SaveResult = { ok: true; id: string; doc_number: number; saved_at: string } | { ok: false; message: string };
 export type ConfirmResult = { ok: true; id: string; doc_number: number; lines: number } | { ok: false; message: string; id?: string; doc_number?: number; items?: StockItem[] };
@@ -77,7 +77,7 @@ async function confirmIssue(id: string | null, header: IssueHeader, lines: Issue
   const d = data as { id: string; doc_number: number; lines: number };
   revalidatePath("/registrar");
   const cid = membership.company_id;
-  after(() => pushIssueAfterConfirm(supabase, cid, d.id));
+  after(() => pushAfterSave(supabase, cid, { issueId: d.id }));
   return { ok: true, ...d };
 }
 
@@ -107,7 +107,9 @@ export async function sendIssueToErpAction(f: FormData) {
   const id = String(f.get("id") ?? "");
   if (membership.role !== "admin") back(id, "error", "Solo la administración puede enviar al ERP");
   const { data: me } = await supabase.from("memberships").select("cedula").eq("company_id", membership.company_id).eq("user_id", user.id).maybeSingle();
-  const r = await syncIssues(supabase, membership.company_id, { issueId: id, cedula: (me as { cedula?: string | null } | null)?.cedula ?? null });
+  const { data: sync } = await supabase.from("erp_inventory_sync").select("id").eq("issue_id", id).maybeSingle();
+  if (!sync) back(id, "error", "Este descargo no está en la bitácora del ERP");
+  const r = await syncIssues(supabase, membership.company_id, { syncId: sync!.id as string, cedula: (me as { cedula?: string | null } | null)?.cedula ?? null });
   revalidatePath("/bodega");
   back(id, r.ok ? "ok" : "error", r.resultados[0]?.mensaje ?? r.message);
 }
