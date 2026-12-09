@@ -406,7 +406,8 @@ table.ponds { font-size: var(--text-sm); }
 table.ponds th, table.ponds td { padding: 10px var(--space-3); border-bottom: 1px solid var(--line); white-space: nowrap; vertical-align: middle; }
 table.ponds thead th { position: sticky; top: 0; background: var(--slate-50); font-size: var(--text-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
 table.ponds th.num, table.ponds td.num { text-align: right; }
-table.ponds tbody tr { position: relative; }
+/* Cada fila contiene su enlace: sin esto el ::after de .row-link cubre toda la tabla y el último enlace gana. */
+table.ponds tbody tr, tbody tr:has(.row-link) { position: relative; }
 table.ponds tbody tr:hover { background: var(--slate-50); }
 table.ponds tbody tr.is-selected { background: var(--accent-soft); }
 table.ponds tbody th { font-weight: 600; text-align: left; }

@@ -7,6 +7,14 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.29.1 — sin publicar
+
+Corrección (Freddy).
+
+- Bodega › Descargos: al hacer clic en cualquier fila se abría siempre el DA-000001. El área clicable de cada fila cubría toda la tabla y ganaba la última fila. Ahora cada fila abre su propio descargo. Lo mismo se corrige en Corridas, Camaroneras, Transferencias y demás listas con filas clicables.
+
+Sin migración nueva.
+
 ## 0.29.0 — sin publicar
 
 Diarios previos para el ERP por tipo de movimiento (Freddy).
