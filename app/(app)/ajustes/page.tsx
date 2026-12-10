@@ -14,6 +14,7 @@ import { isPrivateHost } from "@/lib/conexiones";
 import { ConnectionForm, type ConnectionView } from "./ConnectionForm";
 import { deleteConnection, testSavedConnection } from "./conexiones-actions";
 import { DescargoBodegaAjustes } from "./DescargoBodegaAjustes";
+import { EstructuraErp } from "./EstructuraErp";
 import { APP_COMMIT, APP_VERSION, migrationFiles, pendingMigrations } from "@/lib/version";
 import { DEFAULT_HARVEST_TARGET_G, HARVEST_TARGET_MAX_G, HARVEST_TARGET_MIN_G, harvestTarget } from "@/lib/proyeccion";
 
@@ -205,6 +206,8 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           {codingIssues && codingIssues.length > 0 && <ul>{codingIssues.map((x, i) => <li key={i}>{x.detail}</li>)}</ul>}
         </div>
       </section>
+
+      <EstructuraErp db={supabase} cid={membership.company_id} />
 
       <form action={saveExplain} className="settings">
         <section className="panel" aria-labelledby="ayudas-t" id="ayudas">

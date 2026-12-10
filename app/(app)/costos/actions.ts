@@ -26,11 +26,14 @@ const back = (f: FormData, fallback: string) => {
   const v = str(f, "volver");
   return v && (v.startsWith("/costos") || v.startsWith("/camaroneras")) ? v : fallback;
 };
+/** Estructura del ERP y Niveles del árbol viven en Ajustes (Freddy, 2026-12-10). */
+const AJUSTES = "/ajustes";
 const withMsg = (path: string, key: "ok" | "error", msg: string) =>
   `${path}${path.includes("?") ? "&" : "?"}${key}=${encodeURIComponent(msg)}`;
 function done(path: string, msg: string): never {
   revalidatePath("/costos", "layout");
   if (path.startsWith("/camaroneras")) { revalidatePath("/camaroneras"); revalidatePath("/piscinas"); }
+  if (path.startsWith("/ajustes")) revalidatePath("/ajustes");
   redirect(withMsg(path, "ok", msg));
 }
 function fail(path: string, error: { code?: string; message: string } | string): never {
@@ -166,8 +169,8 @@ export async function saveLevels(f: FormData) {
     .map(([k, v]) => ({ company_id: cid, depth: Number(k.slice(6)), name: String(v).trim() }));
   await db.from("cost_center_levels").delete().eq("company_id", cid);
   const { error } = await db.from("cost_center_levels").insert(rows);
-  if (error) fail("/costos", error);
-  done("/costos", "Niveles guardados");
+  if (error) fail(AJUSTES, error);
+  done(AJUSTES, "Niveles guardados");
 }
 
 // Libro ----------------------------------------------------------------------------
@@ -334,7 +337,7 @@ async function readCodeRows(file: File): Promise<unknown[][]> {
  */
 export async function importErpStructure(f: FormData) {
   const { db, cid } = await admin();
-  const path = "/costos";
+  const path = AJUSTES;
   const file = f.get("archivo");
   if (!(file instanceof File) || file.size === 0) fail(path, "Elige el archivo de centros de costos del ERP (Excel o CSV).");
   if (file.size > 5_000_000) fail(path, "El archivo es muy grande (máximo 5 MB).");
@@ -410,8 +413,8 @@ export async function importErpStructure(f: FormData) {
 export async function fillErpCodes() {
   const { db, cid } = await admin();
   const { data, error } = await db.rpc("fill_erp_codes", { cid });
-  if (error) fail("/costos", error);
-  done("/costos", `${data ?? 0} códigos del ERP completados`);
+  if (error) fail(AJUSTES, error);
+  done(AJUSTES, `${data ?? 0} códigos del ERP completados`);
 }
 
 // Prorrateo de descargos sin centro de costo (migración 0037) -------------------------------------

@@ -7,6 +7,15 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.37.0 — sin publicar
+
+Costos › Centros de costos queda solo con el reporte (Freddy, 2026-12-10).
+
+- Se quita la sección **Camaroneras** de Costos: las camaroneras se crean y editan en el menú **Camaroneras**, y una piscina se cambia de camaronera al editarla en **Piscinas**.
+- **Estructura del ERP** (importar el Excel y completar códigos) y **Niveles del árbol** pasan a **Ajustes**, debajo de «Estructura de centros de costo».
+
+Sin migración nueva.
+
 ## 0.36.0 — sin publicar
 
 El **Libro de costos** del mes muestra totales que se despliegan (Freddy, 2026-12-10).
