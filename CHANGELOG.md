@@ -7,6 +7,16 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.36.0 — sin publicar
+
+El **Libro de costos** del mes muestra totales que se despliegan (Freddy, 2026-12-10).
+
+- **Totales por elemento** (Alimento balanceado, Larva/postlarva…): cantidad por unidad, USD y % del total, ordenados de mayor a menor. Cada uno se abre con **«+»** para ver sus registros (fecha, centro, origen, documento) y se cierra con **«−»**. Empieza contraído.
+- También **totales por camaronera u origen**, **Expandir/Contraer todo**, **búsqueda** por piscina, elemento o documento, y fila **Total del mes**.
+- El libro ya no se corta en 100 registros: los totales suman todo el mes.
+
+Sin migración nueva.
+
 ## 0.35.0 — sin publicar
 
 Costos y contabilidad › Centros de costos ahora es un árbol que se abre y se cierra (Freddy, 2026-12-10).
