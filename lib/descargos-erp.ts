@@ -56,7 +56,8 @@ export function toPedido(conn: Pick<Conn, "erp_company" | "erp_branch">, s: InvS
   return movimientoParams({
     empresa: conn.erp_company, sucursal: conn.erp_branch, bodega: p.bodega, modo: preview ? "vista_previa" : "activo",
     transaccion: s.tran, referencia: p.referencia, fecha: p.fecha, cedula: p.cedula || cedulaEnvia || "", observacion: p.observacion,
-    lineas: p.lineas.map((l) => ({ producto: l.producto, cantidad: Number(l.cantidad), centro: l.centro, cuenta: l.cuenta })),
+    // Detalle por línea en el ERP (dmov_det_dmov): documento de la app y centro de costo.
+    lineas: p.lineas.map((l) => ({ producto: l.producto, cantidad: Number(l.cantidad), centro: l.centro, cuenta: l.cuenta, detalle: [p.documento, l.centro].filter(Boolean).join(" · ") })),
   });
 }
 

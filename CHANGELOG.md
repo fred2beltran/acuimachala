@@ -7,6 +7,17 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.32.0 — sin publicar
+
+El egreso de la app en el ERP se graba igual que el consumo del propio ERP (Freddy revisó el checklist el 2026-12-09).
+
+- No graba si el ejercicio del ERP no está abierto (`saeejer.ejer_est_ejer` distinto de A) o el periodo del mes está cerrado (`saeprdo.prdo_est_prdo` = C). El descargo queda por enviar con el motivo.
+- Descuenta el stock en `saeprbo` y graba el kardex en `saecost` (tipo E) por línea, en la misma transacción. Al anular, devuelve el stock y pone ese kardex en estado 0. Los egresos enviados antes de esta versión no descontaron stock y al anularlos no se toca.
+- `dmov_sald_ant` y `dmov_nuev_sal` en dinero (saldo × costo); tipo de cambio = el último de `saetcam`; secuencial y forma de `saedefi` por empresa, sucursal, módulo 10 y tipo 1; descuentos, IVA, ICE e impuestos de la línea en 0; hora de creación con fecha; `minv_fec_entr`, `minv_fec_regc` y `minv_fec_valo`; mes sin cero adelante; detalle por línea (documento y centro de costo).
+- Agente 1.8.0. Permisos nuevos en el ERP: `UPDATE (prbo_dis_prod)` en `saeprbo`, `INSERT` en `saecost`, `UPDATE (cost_est_cost)` en `saecost` y `SELECT` en `saeprdo`, `saetcam` y `saecost`.
+
+Sin migración nueva.
+
 ## 0.31.0 — sin publicar
 
 El costo de los descargos y siembras lo manda el ERP (Freddy). El proceso de costo promedio del ERP reescribe `dmov_cun_dmov` y `dmov_cost_pro` en `saedmov` (y `minv_tot_minv`) cuando hay una devolución, una modificación o una anulación, solo en los egresos en estado 1 (pendientes de contabilizar); ahora la app trae ese costo.

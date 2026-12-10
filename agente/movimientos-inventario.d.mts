@@ -1,5 +1,5 @@
 // Tipos de agente/movimientos-inventario.mjs para la app (TypeScript).
-export type LineaEgreso = { producto: string; cantidad: number; centro: string | null; cuenta: string };
+export type LineaEgreso = { producto: string; cantidad: number; centro: string | null; cuenta: string; detalle?: string | null };
 export type PedidoEgreso = {
   empresa: number; sucursal: number; modo: "vista_previa" | "activo"; transaccion: string; referencia: string;
   fecha: string; bodega: number; cedula: string; observacion: string; lineas: LineaEgreso[];
@@ -14,10 +14,15 @@ export const MI_LOCK_SQL: string;
 export const MI_YA_SQL: string;
 export const MI_USUARIO_SQL: string;
 export const MI_EJERCICIO_SQL: string;
+export const MI_PERIODO_SQL: string;
+export const MI_TCAMBIO_SQL: string;
 export const MI_SECUENCIAL_SQL: string;
 export const MI_ULTIMO_SEC_SQL: string;
 export const MI_SECUENCIAL_UPDATE_SQL: string;
 export const MI_STOCK_SQL: string;
+export const MI_STOCK_UPDATE_SQL: string;
+export const MI_KARDEX_MAX_SQL: string;
+export const MI_KARDEX_SQL: string;
 export const MI_CENTROS_SQL: string;
 export const MI_CABECERA_SQL: string;
 export const MI_LINEA_SQL: string;
@@ -32,6 +37,8 @@ export type EstadoAnular = "anulado" | "se_anularia" | "ya_anulado" | "error";
 export type RespuestaAnular = { ok: true; estado: EstadoAnular; mensaje: string } | { ok: false; code: string; message: string };
 export const MI_ANULAR_BUSCAR_SQL: string;
 export const MI_ANULAR_CABECERA_SQL: string;
+export const MI_ANULAR_STOCK_SQL: string;
+export const MI_ANULAR_KARDEX_SQL: string;
 export const MI_ANULAR_LINEAS_SQL: string;
 export function anularParams(b: unknown): string | PedidoAnular;
 export function anularEgreso(client: Consulta & { query(sql: string, values?: unknown[]): Promise<{ rows: any[]; rowCount?: number | null }> }, p: PedidoAnular): Promise<RespuestaAnular>;
