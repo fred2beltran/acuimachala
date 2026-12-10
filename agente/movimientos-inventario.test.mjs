@@ -244,10 +244,10 @@ describe("anularEgreso", () => {
     expect(copiaSql("saedmov", ['a"b'], "x")).toContain('"a""b"');
   });
 
-  it("registra la anulación en saeuminv_an con el usuario de quien anula (o el que grabó)", async () => {
+  it("registra la anulación en saeuminv_an con el usuario_id (web) de quien anula (o el que grabó)", async () => {
     const c = cliente("1");
     await anularEgreso(c, { ...p, cedula: "0912345678" });
-    expect(c.log.find((x) => x.sql === MI_ANULAR_AUDITORIA_SQL).values).toEqual([1, 1, 7, 98765, 12]);
+    expect(c.log.find((x) => x.sql === MI_ANULAR_AUDITORIA_SQL).values).toEqual([1, 1, 7, 98765, 3]);
     expect(MI_ANULAR_AUDITORIA_SQL).toMatch(/'AN'\)/);
     const sin = cliente("1");
     await anularEgreso(sin, p);

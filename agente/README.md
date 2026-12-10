@@ -27,7 +27,7 @@ Acuimachala (Vercel) ──HTTPS──► Cloudflare ──túnel──► cloud
   GRANT UPDATE (prbo_dis_prod) ON public.saeprbo TO <usuario_del_agente>;
   GRANT INSERT, UPDATE (cost_est_cost) ON public.saecost TO <usuario_del_agente>;
   ```
-  Desde 1.9.0 la anulación es igual a la del ERP (`eliminar_movimiento`): no anula si el egreso tiene asiento contable (`minv_comp_cont` distinto de vacío y de 0); copia la cabecera y las líneas a `saeminv_an` y `saedmov_an` (columnas que están en las dos tablas) antes de poner en cero; pone en cero los mismos campos que el ERP en `saeminv` y `saedmov`; y registra la anulación en `saeuminv_an` (estado AN, usuario del ERP de quien anula en la app por su cédula, o el que grabó el egreso). Permisos nuevos:
+  Desde 1.9.0 la anulación es igual a la del ERP (`eliminar_movimiento`): no anula si el egreso tiene asiento contable (`minv_comp_cont` distinto de vacío y de 0); copia la cabecera y las líneas a `saeminv_an` y `saedmov_an` (columnas que están en las dos tablas) antes de poner en cero; pone en cero los mismos campos que el ERP en `saeminv` y `saedmov`; y registra la anulación en `saeuminv_an` (estado AN, `usuario_id` de `comercial.usuario` de quien anula en la app, por su cédula, o el usuario web que grabó el egreso; desde 1.9.1). Permisos nuevos:
   ```sql
   GRANT INSERT ON public.saeminv_an, public.saedmov_an, public.saeuminv_an TO <usuario_del_agente>;
   GRANT SELECT ON public.saeuminv_an TO <usuario_del_agente>;  -- para el id uminv_cod_uminv (mayor + 1) si no tiene valor por defecto
