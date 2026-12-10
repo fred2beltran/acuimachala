@@ -27,6 +27,14 @@ Acuimachala (Vercel) ──HTTPS──► Cloudflare ──túnel──► cloud
   GRANT UPDATE (prbo_dis_prod) ON public.saeprbo TO <usuario_del_agente>;
   GRANT INSERT, UPDATE (cost_est_cost) ON public.saecost TO <usuario_del_agente>;
   ```
+  Desde 1.9.0 la anulación es igual a la del ERP (`eliminar_movimiento`): no anula si el egreso tiene asiento contable (`minv_comp_cont` distinto de vacío y de 0); copia la cabecera y las líneas a `saeminv_an` y `saedmov_an` (columnas que están en las dos tablas) antes de poner en cero; pone en cero los mismos campos que el ERP en `saeminv` y `saedmov`; y registra la anulación en `saeuminv_an` (estado AN, usuario del ERP de quien anula en la app por su cédula, o el que grabó el egreso). Permisos nuevos:
+  ```sql
+  GRANT INSERT ON public.saeminv_an, public.saedmov_an, public.saeuminv_an TO <usuario_del_agente>;
+  GRANT SELECT ON public.saeuminv_an TO <usuario_del_agente>;  -- para el id uminv_cod_uminv (mayor + 1) si no tiene valor por defecto
+  GRANT UPDATE (minv_con_iva, minv_sin_iva, minv_iva_valo, minv_otr_valo, minv_fle_minv, minv_imp_tot, minv_dge_valo) ON public.saeminv TO <usuario_del_agente>;
+  GRANT UPDATE (dmov_can_entr, dmov_con_dmov, dmov_pto_dmov, dmov_ds1_dmov, dmov_ds2_dmov, dmov_ds3_dmov, dmov_ds4_dmov, dmov_des_tota,
+                dmov_imp_dmov, dmov_iva_dmov, dmov_ice_dmov, dmov_pto1_dmov, dmov_cod_lote) ON public.saedmov TO <usuario_del_agente>;
+  ```
 - `POST /v1/inventario` (versión 1.3): productos de una bodega con código de barras, unidad, stock disponible y costo promedio, para el descargo de alimento. Es la **consulta de la empresa, fija y de solo lectura** (`INVENTARIO_SQL` en `agente.mjs`, transacción `READ ONLY`) sobre `saeprbo`, `saeprod`, `saeunid`, `saelinp`, `saegrpr`, `saecate` y `saemarc`. La app solo manda empresa, sucursal, bodega y, si hace falta, códigos de producto; nunca SQL. Para actualizar un agente instalado: `actualizar.ps1` en PowerShell como administrador.
 
 Para actualizar: copia `agente.mjs`, `centros-costo.mjs`, `movimientos-inventario.mjs` y `package.json` encima de los anteriores y reinicia el servicio (tarea programada: `Stop-ScheduledTask AcuimachalaAgente; Start-ScheduledTask AcuimachalaAgente`; con NSSM: `nssm restart AcuimachalaAgente`; con Docker, vuelve a construir la imagen).

@@ -330,15 +330,44 @@ export async function movimientoInventario(client, p) {
 // ---------------------------------------------------------------------------------------------------------
 // Anulación (Freddy, 2026-12-09): si se anula en la app un movimiento que ya está en el ERP, se replica allá.
 //  - Solo si el egreso sigue pendiente de contabilizar (minv_est_minv = '1'). Contabilizado en el ERP: no se anula.
-//  - Cabecera: minv_est_minv = '0' y total 0. Líneas: dmov_est_dmov = '0' y cantidades y costos en 0.
 //  - Se busca por número de comprobante, transacción y la referencia de la app, para no tocar otro egreso.
+// Desde 1.9.0, igual que la anulación del ERP (eliminar_movimiento, inventario_anulacion; Freddy, 2026-12-10):
+//  - Si el egreso tiene asiento contable (minv_comp_cont distinto de vacío y de 0), no se anula.
+//  - Copia tal cual la cabecera y las líneas a saeminv_an y saedmov_an, antes de poner en cero.
+//  - Pone en cero los mismos campos que el ERP en saedmov y saeminv (estado '0').
+//  - Registra la anulación en saeuminv_an (empresa, sucursal, ejercicio, asiento, comprobante, usuario, fecha, 'AN').
+//  - Devuelve el stock a saeprbo y pone el kardex en 0 (desde 1.8.0, solo si el egreso descontó stock).
 export const MI_ANULAR_BUSCAR_SQL = `
-SELECT minv_num_comp AS num_comp, minv_num_sec AS num_sec, minv_est_minv AS estado
+SELECT minv_num_comp AS num_comp, minv_num_sec AS num_sec, minv_est_minv AS estado, minv_comp_cont AS asiento,
+       minv_cod_sucu AS sucursal, minv_cod_ejer AS ejercicio, minv_cod_usua AS usuario
 FROM public.saeminv
 WHERE minv_cod_empr = $1 AND minv_cod_tran = $2 AND minv_num_comp = $3 AND minv_cm2_minv = $4`;
 
+/**
+ * Copia de auditoría antes de anular, como el ERP (INSERT INTO saeminv_an SELECT * FROM saeminv ...). En el ERP de
+ * Freddy saeminv tiene columnas que saeminv_an no tiene (minv_est_merma, minv_fpag_prov, minv_cta_prov), así que
+ * SELECT * fallaría: se copian por nombre las columnas que están en las dos tablas.
+ */
+export const MI_ANULAR_COLUMNAS_SQL = `
+SELECT a.column_name AS columna
+FROM information_schema.columns a
+JOIN information_schema.columns b ON b.table_schema = 'public' AND b.table_name = $2 AND b.column_name = a.column_name
+WHERE a.table_schema = 'public' AND a.table_name = $1
+ORDER BY a.ordinal_position`;
+
+const ident = (c) => '"' + String(c).replace(/"/g, '""') + '"';
+/** INSERT de la copia con las columnas comunes (nombres leídos del catálogo, entre comillas). */
+export function copiaSql(tabla, columnas, where) {
+  const cols = columnas.map(ident).join(", ");
+  return `INSERT INTO public.${tabla}_an (${cols})\nSELECT ${cols} FROM public.${tabla}\nWHERE ${where}`;
+}
+export const MI_ANULAR_COPIA_CABECERA_WHERE = "minv_cod_empr = $1 AND minv_cod_tran = $2 AND minv_num_comp = $3";
+export const MI_ANULAR_COPIA_LINEAS_WHERE = "dmov_cod_empr = $1 AND dmov_num_comp = $2";
+
 export const MI_ANULAR_CABECERA_SQL = `
-UPDATE public.saeminv SET minv_est_minv = '0', minv_tot_minv = 0
+UPDATE public.saeminv
+SET minv_est_minv = '0', minv_tot_minv = 0, minv_con_iva = 0, minv_sin_iva = 0, minv_iva_valo = 0, minv_otr_valo = 0,
+    minv_fle_minv = 0, minv_imp_tot = 0, minv_dge_valo = 0
 WHERE minv_cod_empr = $1 AND minv_cod_tran = $2 AND minv_num_comp = $3 AND minv_est_minv = '1'`;
 
 /** Líneas a devolver al stock: solo si el egreso descontó stock (1.8.0 en adelante, tiene kardex 'E' en saecost). */
@@ -356,10 +385,41 @@ WHERE cost_cod_empr = $1 AND cost_num_comp = $2 AND cost_tip_cost = 'E'`;
 
 export const MI_ANULAR_LINEAS_SQL = `
 UPDATE public.saedmov
-SET dmov_est_dmov = '0', dmov_can_dmov = 0, dmov_cun_dmov = 0, dmov_cto_dmov = 0, dmov_pun_dmov = 0, dmov_cost_pro = 0
+SET dmov_can_dmov = 0, dmov_can_entr = 0, dmov_cun_dmov = 0, dmov_cto_dmov = 0, dmov_con_dmov = '0', dmov_pun_dmov = 0,
+    dmov_pto_dmov = 0, dmov_ds1_dmov = 0, dmov_ds2_dmov = 0, dmov_ds3_dmov = 0, dmov_ds4_dmov = 0, dmov_des_tota = 0,
+    dmov_imp_dmov = 0, dmov_iva_dmov = 0, dmov_ice_dmov = 0, dmov_pto1_dmov = 0, dmov_est_dmov = '0', dmov_cod_lote = NULL
 WHERE dmov_cod_empr = $1 AND dmov_num_comp = $2`;
 
-/** Revisa el pedido de anulación. Devuelve el texto del error o { empresa, modo, transaccion, num_comp, referencia }. */
+/**
+ * Auditoría de usuario de la anulación, como el ERP. Sin asiento (solo se anula sin contabilidad): uminv_cod_asto NULL;
+ * fecha = la del servidor del ERP (en el ERP se ve solo la fecha). saeuminv_an tiene un id (uminv_cod_uminv): si la
+ * columna no tiene valor por defecto ni es identity, se pone el mayor + 1 (bajo el bloqueo de la transacción).
+ */
+export const MI_ANULAR_ID_AUDITORIA_SQL = `
+SELECT (column_default IS NOT NULL OR is_identity = 'YES') AS automatico
+FROM information_schema.columns
+WHERE table_schema = 'public' AND table_name = 'saeuminv_an' AND column_name = 'uminv_cod_uminv'`;
+
+export const MI_ANULAR_AUDITORIA_SQL = `
+INSERT INTO public.saeuminv_an (
+  uminv_cod_empr, uminv_cod_sucu, uminv_cod_ejer, uminv_cod_asto, uminv_num_comp, uminv_usua_uminv,
+  uminv_fec_ingre, uminv_usua_rest, uminv_fec_resta, uminv_est_uminv
+) VALUES ($1, $2, $3, NULL, $4, $5, CURRENT_DATE, NULL, NULL, 'AN')`;
+
+export const MI_ANULAR_AUDITORIA_ID_SQL = `
+INSERT INTO public.saeuminv_an (
+  uminv_cod_uminv, uminv_cod_empr, uminv_cod_sucu, uminv_cod_ejer, uminv_cod_asto, uminv_num_comp, uminv_usua_uminv,
+  uminv_fec_ingre, uminv_usua_rest, uminv_fec_resta, uminv_est_uminv
+) SELECT COALESCE(MAX(uminv_cod_uminv), 0) + 1, $1, $2, $3, NULL, $4, $5, CURRENT_DATE, NULL, NULL, 'AN'
+FROM public.saeuminv_an`;
+
+/** Asiento contable del egreso: vacío o 0 = sin contabilidad (el ERP usa minv_comp_cont como $cod_asto). */
+export const tieneAsiento = (v) => { const t = limpio(v); return t !== "" && !/^0+$/.test(t); };
+
+/**
+ * Revisa el pedido de anulación. Devuelve el texto del error o { empresa, modo, transaccion, num_comp, referencia, cedula }.
+ * cedula = quien anula en la app (para saeuminv_an); si no viene, se usa el usuario que grabó el egreso.
+ */
 export function anularParams(b) {
   const empresa = Number(b?.empresa);
   if (!Number.isInteger(empresa) || empresa < 1) return "Falta la empresa del ERP (Bodega › Ajustes)";
@@ -371,7 +431,9 @@ export function anularParams(b) {
   if (!Number.isInteger(num_comp) || num_comp < 1) return "Falta el número de comprobante del ERP";
   const referencia = limpio(b?.referencia);
   if (!referencia || referencia.length > 255) return "Falta la referencia del movimiento";
-  return { empresa, modo, transaccion, num_comp, referencia };
+  const cedula = limpio(b?.cedula);
+  if (cedula && !/^\d{10}$/.test(cedula)) return "La cédula de quien anula no es válida";
+  return { empresa, modo, transaccion, num_comp, referencia, cedula: cedula || null };
 }
 
 /**
@@ -389,9 +451,19 @@ export async function anularEgreso(client, p) {
     const estado = limpio(row.estado);
     if (estado === "0") return await fin("ya_anulado", `El comprobante ${p.num_comp} ya estaba anulado en el ERP`);
     if (estado !== "1") return await fin("error", `El comprobante ${p.num_comp} ya está contabilizado en el ERP (estado ${estado || "vacío"}): no se puede anular desde la app`);
+    if (tieneAsiento(row.asiento)) return await fin("error", `El comprobante ${p.num_comp} tiene asiento contable en el ERP (${limpio(row.asiento)}): no se puede anular desde la app`);
     if (!activo) return await fin("se_anularia", `Se anularía en el ERP el comprobante ${p.num_comp}, secuencial ${limpio(row.num_sec)}`);
     // Antes de poner las cantidades en 0: qué devolver al stock (solo egresos que lo descontaron).
     const devolver = (await client.query(MI_ANULAR_STOCK_SQL, [p.empresa, p.num_comp])).rows;
+    // Auditoría como el ERP: copia tal cual a saeminv_an y saedmov_an antes de poner en cero.
+    const columnas = async (t) => (await client.query(MI_ANULAR_COLUMNAS_SQL, [t, `${t}_an`])).rows.map((r) => r.columna);
+    const colsMinv = await columnas("saeminv");
+    const colsDmov = await columnas("saedmov");
+    if (!colsMinv.includes("minv_num_comp") || !colsDmov.includes("dmov_num_comp")) {
+      return await fin("error", "Faltan en el ERP las tablas de auditoría saeminv_an o saedmov_an (o el usuario no puede verlas)");
+    }
+    await client.query(copiaSql("saeminv", colsMinv, MI_ANULAR_COPIA_CABECERA_WHERE), [p.empresa, p.transaccion, p.num_comp]);
+    await client.query(copiaSql("saedmov", colsDmov, MI_ANULAR_COPIA_LINEAS_WHERE), [p.empresa, p.num_comp]);
     const r = await client.query(MI_ANULAR_CABECERA_SQL, [p.empresa, p.transaccion, p.num_comp]);
     if (r.rowCount !== 1) return await fin("error", `El comprobante ${p.num_comp} cambió de estado en el ERP: vuelve a intentar`);
     await client.query(MI_ANULAR_LINEAS_SQL, [p.empresa, p.num_comp]);
@@ -399,6 +471,12 @@ export async function anularEgreso(client, p) {
       await client.query(MI_STOCK_UPDATE_SQL, [p.empresa, Number(d.sucursal), Number(d.bodega), limpio(d.producto), -Number(d.cantidad)]);
     }
     if (devolver.length) await client.query(MI_ANULAR_KARDEX_SQL, [p.empresa, p.num_comp]);
+    // Usuario del ERP de quien anula (por la cédula); si no tiene, el que grabó el egreso.
+    const usu = p.cedula ? (await client.query(MI_USUARIO_SQL, [p.cedula])).rows[0] : null;
+    const usuario = usu?.codigo_usuario != null ? Number(usu.codigo_usuario) : row.usuario == null ? null : Number(row.usuario);
+    const id = (await client.query(MI_ANULAR_ID_AUDITORIA_SQL)).rows[0];
+    const auditoria = id && !id.automatico ? MI_ANULAR_AUDITORIA_ID_SQL : MI_ANULAR_AUDITORIA_SQL;
+    await client.query(auditoria, [p.empresa, Number(row.sucursal), Number(row.ejercicio), p.num_comp, usuario]);
     return await fin("anulado", `Anulado en el ERP: comprobante ${p.num_comp}, secuencial ${limpio(row.num_sec)}`);
   } catch (e) {
     await client.query("ROLLBACK").catch(() => {});

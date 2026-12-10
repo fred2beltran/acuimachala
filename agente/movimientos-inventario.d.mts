@@ -32,7 +32,7 @@ export function siguienteSecuencial(actual: unknown, largo?: number): string | n
 export function movimientoParams(b: unknown): string | PedidoEgreso;
 export function movimientoInventario(client: Consulta, p: PedidoEgreso): Promise<RespuestaEgreso>;
 
-export type PedidoAnular = { empresa: number; modo: "vista_previa" | "activo"; transaccion: string; num_comp: number; referencia: string };
+export type PedidoAnular = { empresa: number; modo: "vista_previa" | "activo"; transaccion: string; num_comp: number; referencia: string; cedula?: string | null };
 export type EstadoAnular = "anulado" | "se_anularia" | "ya_anulado" | "error";
 export type RespuestaAnular = { ok: true; estado: EstadoAnular; mensaje: string } | { ok: false; code: string; message: string };
 export const MI_ANULAR_BUSCAR_SQL: string;
@@ -40,6 +40,14 @@ export const MI_ANULAR_CABECERA_SQL: string;
 export const MI_ANULAR_STOCK_SQL: string;
 export const MI_ANULAR_KARDEX_SQL: string;
 export const MI_ANULAR_LINEAS_SQL: string;
+export const MI_ANULAR_COLUMNAS_SQL: string;
+export const MI_ANULAR_COPIA_CABECERA_WHERE: string;
+export const MI_ANULAR_COPIA_LINEAS_WHERE: string;
+export function copiaSql(tabla: "saeminv" | "saedmov", columnas: string[], where: string): string;
+export const MI_ANULAR_AUDITORIA_SQL: string;
+export const MI_ANULAR_AUDITORIA_ID_SQL: string;
+export const MI_ANULAR_ID_AUDITORIA_SQL: string;
+export function tieneAsiento(v: unknown): boolean;
 export function anularParams(b: unknown): string | PedidoAnular;
 export function anularEgreso(client: Consulta & { query(sql: string, values?: unknown[]): Promise<{ rows: any[]; rowCount?: number | null }> }, p: PedidoAnular): Promise<RespuestaAnular>;
 
