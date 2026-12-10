@@ -740,12 +740,17 @@ button.chip-btn[aria-pressed="true"] { background: var(--selection-bg); border-c
   .cost-tree { table-layout: auto; }
   .cost-tree .tree-name { white-space: normal; }
   .cost-tree .tree-month { display: block; }
+  .cost-ledger .tree-month { display: inline; }
+  .tree-filter { margin-left: 0; width: 100%; }
+  .tree-filter input[type="search"] { max-width: none; }
   .cost-tree .num { white-space: nowrap; }
   .cost-tree thead th:nth-child(n) { width: auto; }
   .cost-tree .tree-name { padding-left: calc(var(--space-2) + var(--space-3) * var(--depth, 0)); }
   .tree-cell { gap: 6px; }
 }
 .tree-month { display: none; }
+.cost-ledger thead th:nth-child(6) { width: 96px; }
+.cost-ledger tfoot > tr > * { border-top: 1px solid var(--line-strong); font-weight: 700; background: var(--slate-50); }
 .tree-check input { width: 18px; height: 18px; min-height: 0; margin: 0; }
 .tree-check { display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-sm); font-weight: 400; cursor: pointer; }
 .tree-share { display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--space-2); min-width: 110px; }

@@ -8,10 +8,11 @@ import { fmt, requireCompany, today } from "@/lib/data";
 import { fmtDate } from "@/lib/format";
 import { KIND_LABEL, SOURCE_LABEL, centerRole, parsePeriod, periodEnd, periodLabel, postableCenters, rollupTree, type CenterKind } from "@/lib/costos";
 import { costsReady, loadCenters, loadElements, loadFarms, loadSums, periodStatus } from "@/lib/costos-data";
-import { assignPonds, createFarm, deleteCenter, deleteMovement, fillErpCodes, importErpStructure, saveLevels, updateCenter } from "./actions";
+import { assignPonds, createFarm, deleteCenter, fillErpCodes, importErpStructure, saveLevels, updateCenter } from "./actions";
 import { CostosHead, MissingMigration } from "./CostosHead";
 import { CenterPicker, type PickNode } from "./CenterPicker";
 import { CostTree, type TreeNode } from "./CostTree";
+import { CostLedger, type LedgerLine } from "./CostLedger";
 import { pendingProrrateo } from "./prorrateo/Descargos";
 
 export const metadata: Metadata = { title: "Costos" };
@@ -37,7 +38,7 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
     db.from("cost_movements")
       .select("*, cost_centers(path, name), cost_elements(name)")
       .eq("company_id", cid).eq("period", period)
-      .order("date", { ascending: false }).order("created_at", { ascending: false }).limit(100),
+      .order("date", { ascending: false }).order("created_at", { ascending: false }).limit(5000),
     loadFarms(db, cid),
   ]);
   const withErp = centers.filter((c) => c.erp_code).length;
@@ -84,6 +85,18 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
     id: string; date: string; qty: number | null; unit: string | null; amount: number; source_type: string;
     document_ref: string | null; note: string | null; cost_centers: { path: string; name: string } | null; cost_elements: { name: string } | null;
   }>;
+  // Libro agrupado (por elemento, camaronera u origen): la camaronera sale del código 1.NN del centro.
+  const farmName = new Map(centers.filter((c) => c.depth === 1).map((c) => [c.path, c.name]));
+  const ledger: LedgerLine[] = movs.map((m) => {
+    const path = m.cost_centers?.path ?? "";
+    return {
+      id: m.id, date: m.date, dateLabel: fmtDate(m.date, { year: false }),
+      qty: m.qty == null ? null : Number(m.qty), unit: m.unit, amount: Number(m.amount),
+      manual: m.source_type === "manual", source: SOURCE_LABEL[m.source_type] ?? m.source_type, doc: m.document_ref,
+      center: m.cost_centers?.name ?? "Sin centro", path, element: m.cost_elements?.name ?? "Sin elemento",
+      farm: farmName.get(path.split(".").slice(0, 2).join(".")) ?? "Sin camaronera",
+    };
+  });
 
   return (
     <>
@@ -125,47 +138,12 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
       <section className="panel" aria-labelledby="libro">
         <header className="panel-head">
           <h2 id="libro">Libro de costos de {periodLabel(period)}</h2>
-          <span className="count">{movs.length === 100 ? "100+" : movs.length}</span>
+          <span className="count">{movs.length}</span>
         </header>
         {movs.length === 0 ? (
           <p className="panel-note">Sin costos en este período. La alimentación, la siembra y los gastos del ciclo aparecen aquí solos.</p>
         ) : (
-          <div className="table-wrap">
-            <table className="data">
-              <thead>
-                <tr>
-                  <th scope="col">Fecha</th>
-                  <th scope="col">Centro</th>
-                  <th scope="col">Elemento</th>
-                  <th scope="col" className="num hide-sm">Cantidad</th>
-                  <th scope="col" className="num">USD</th>
-                  <th scope="col" className="hide-sm">Origen</th>
-                  <th scope="col"><span className="sr-only">Acciones</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {movs.map((m) => (
-                  <tr key={m.id}>
-                    <td>{fmtDate(m.date, { year: false })}</td>
-                    <td>{m.cost_centers?.name}<span className="cell-sub">{m.cost_centers?.path}</span></td>
-                    <td>{m.cost_elements?.name}</td>
-                    <td className="num hide-sm">{m.qty == null ? "—" : `${fmt(Number(m.qty), 2)} ${m.unit ?? ""}`}</td>
-                    <td className="num">{fmt(Number(m.amount), 2)}</td>
-                    <td className="hide-sm">{SOURCE_LABEL[m.source_type] ?? m.source_type}{m.document_ref ? <span className="cell-sub">{m.document_ref}</span> : null}</td>
-                    <td className="row-actions">
-                      {m.source_type === "manual" && open && (
-                        <form action={deleteMovement}>
-                          <input type="hidden" name="id" value={m.id} />
-                          <input type="hidden" name="volver" value={here} />
-                          <SubmitButton className="danger-ghost small" pending="Quitando…" confirm="¿Quitar este costo del libro?">Quitar</SubmitButton>
-                        </form>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <CostLedger lines={ledger} open={open} volver={here} />
         )}
         <p className="panel-foot">
           {open
