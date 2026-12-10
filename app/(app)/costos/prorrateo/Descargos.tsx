@@ -136,19 +136,17 @@ export async function DescargosPorProrratear({ db, cid, sp, today, farms, here }
                   <option value="cif">Costos indirectos CIF (901 a 905)</option>
                 </AutoSelect>
               </label>
+              <label>Base
+                <select name="base" defaultValue={base}>
+                  {Object.entries(PRO_BASIS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                </select>
+              </label>
               {!cif && (
-                <>
-                  <label>Base
-                    <select name="base" defaultValue={base}>
-                      {Object.entries(PRO_BASIS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                    </select>
-                  </label>
-                  <label>Etapa que recibe
-                    <select name="etapa" defaultValue={etapa}>
-                      {Object.entries(STAGES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                    </select>
-                  </label>
-                </>
+                <label>Etapa que recibe
+                  <select name="etapa" defaultValue={etapa}>
+                    {Object.entries(STAGES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                  </select>
+                </label>
               )}
               <label className="filter-wide">Concepto (opcional)<input name="nota" defaultValue={sp.nota ?? ""} placeholder="Diésel de bombeo de noviembre" /></label>
             </div>
@@ -156,10 +154,10 @@ export async function DescargosPorProrratear({ db, cid, sp, today, farms, here }
             {candidates.length > 0 && !cifMissing && (
               <fieldset className="stack">
                 <legend>{cif ? "Centros CIF que reciben" : "Piscinas que reciben"} ({selectedPis.length} de {candidates.length})</legend>
-                {cif && <p className="muted small-note">Marca uno o varios y pulsa Ver reparto: entre varios se reparte en partes iguales. El costo queda en el centro indirecto de la camaronera, no en las corridas.</p>}
+                {cif && <p className="muted small-note">Marca uno o varios y pulsa Ver reparto. La base se mide en la camaronera de cada centro (sus corridas abiertas): entre camaroneras pesa la base y entre centros de una misma camaronera queda igual. El costo queda en el centro indirecto, no en las corridas.</p>}
                 <div className="table-wrap">
                   <table className="data">
-                    <thead><tr><th scope="col"><span className="sr-only">Incluir</span></th><th scope="col">{cif ? "Centro de costo" : "Piscina"}</th><th scope="col" className="num">{cif ? "Código" : "Base"}</th><th scope="col" className="num">%</th><th scope="col" className="num">USD</th></tr></thead>
+                    <thead><tr><th scope="col"><span className="sr-only">Incluir</span></th><th scope="col">{cif ? "Centro de costo" : "Piscina"}</th><th scope="col" className="num">{cif ? "Base camaronera" : "Base"}</th><th scope="col" className="num">%</th><th scope="col" className="num">USD</th></tr></thead>
                     <tbody>
                       {candidates.map((c) => {
                         const id = destId(c);
@@ -167,8 +165,8 @@ export async function DescargosPorProrratear({ db, cid, sp, today, farms, here }
                         return (
                           <tr key={id}>
                             <td><input type="checkbox" name={cif ? "cc" : "pis"} value={id} defaultChecked={selectedPis.includes(id)} aria-label={`Incluir ${c.label}`} /></td>
-                            <td>{c.label}</td>
-                            <td className="num">{cif ? c.path : fmt(Number(c.weight), 2)}</td>
+                            <td>{c.label}{cif && <span className="cell-sub">{c.path}</span>}</td>
+                            <td className="num">{fmt(Number(c.weight), 2)}</td>
                             <td className="num">{d ? fmt(Number(d.pct), 2) : "—"}</td>
                             <td className="num">{d ? fmt(Number(d.amount), 2) : "—"}</td>
                           </tr>
@@ -200,7 +198,7 @@ export async function DescargosPorProrratear({ db, cid, sp, today, farms, here }
             <input type="hidden" name="volver" value={here} />
             <p className="muted">
               {cif
-                ? `USD ${fmt(total, 2)} a ${dests.length} ${dests.length === 1 ? "centro CIF" : "centros CIF en partes iguales"}`
+                ? `USD ${fmt(total, 2)} a ${dests.length} ${dests.length === 1 ? "centro CIF" : "centros CIF"} · ${PRO_BASIS[base]}`
                 : `USD ${fmt(total, 2)} entre ${dests.length} ${dests.length === 1 ? "corrida" : "corridas"} · ${PRO_BASIS[base]} · etapa ${STAGES[etapa]}`}
             </p>
             <SubmitButton pending="Prorrateando…" confirm={`¿Prorratear USD ${fmt(total, 2)} ${cif ? `a ${dests.length} ${dests.length === 1 ? "centro CIF" : "centros CIF"}` : `entre ${dests.length} corridas`}?`}>Prorratear</SubmitButton>
@@ -218,7 +216,7 @@ export async function DescargosPorProrratear({ db, cid, sp, today, farms, here }
                 {docs.map((d) => (
                   <tr key={d.id}>
                     <td>{label(d.doc_number, "PRO")}<span className="cell-sub">{fmtDate(d.date)}</span></td>
-                    <td>{d.destino === "cif" ? "A costos indirectos (CIF)" : `${PRO_BASIS[d.basis] ?? d.basis} · etapa ${STAGES[d.stage] ?? d.stage}`}<span className="cell-sub">{d.farms?.name ?? "Todas las camaroneras"}{d.note ? ` · ${d.note}` : ""}</span></td>
+                    <td>{d.destino === "cif" ? `A costos indirectos (CIF) · ${PRO_BASIS[d.basis] ?? d.basis}` : `${PRO_BASIS[d.basis] ?? d.basis} · etapa ${STAGES[d.stage] ?? d.stage}`}<span className="cell-sub">{d.farms?.name ?? "Todas las camaroneras"}{d.note ? ` · ${d.note}` : ""}</span></td>
                     <td className="num">{fmt(Number(d.total), 2)}</td>
                     <td>{d.status === "aplicado" ? <span className="status verde">Aplicado</span> : <span className="status neutral">Anulado</span>}</td>
                     <td className="row-actions">

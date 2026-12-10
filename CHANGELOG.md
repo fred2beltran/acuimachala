@@ -7,6 +7,11 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.40.0 — sin publicar
+
+- Prorrateo a **costos indirectos (CIF)**: ahora también se elige la **Base** (hectáreas, hectáreas-día, días de corrida, kg de alimento, muestreos o partes iguales). Como un centro CIF no tiene piscinas propias, la base se mide en la camaronera de cada centro (sus corridas abiertas, del mes hasta la fecha): entre camaroneras pesa la base y entre centros de una misma camaronera el reparto queda igual. La tabla muestra la base de cada camaronera y el diario y el historial dicen la base usada.
+- Migración: `0047_prorrateo_cif_base.sql` (después de la 0046).
+
 ## 0.39.1 — sin publicar
 
 - Prorrateo: al elegir **«Va a: Costos indirectos CIF»** (o cambiar la camaronera) la pantalla se actualiza sola y muestra enseguida los centros CIF de nivel 5 (por ejemplo CAM 12. MANTENIMIENTO, CAM 12. BOMBEO Y CANALES). Antes seguía mostrando las piscinas hasta pulsar «Ver reparto».
