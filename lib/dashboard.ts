@@ -57,12 +57,16 @@ export function survivalSignals(samplings: Sampling[], larvaeStocked: number): S
 /**
  * Totales de la finca, ponderados (no promedio simple de piscinas):
  * FCR y costo por libra por lo producido; supervivencia por larvas sembradas,
- * solo con las piscinas que tienen conteo de población.
+ * solo con las piscinas que tienen conteo de población; libras por hectárea por el área.
  */
 export function farmTotals(rows: { k: CycleKpis; hectares: number }[]) {
-  let biomassLb = 0, feedKg = 0, gainKg = 0, cost = 0, producedLb = 0, ha = 0, survivors = 0, stocked = 0;
+  let biomassLb = 0, feedKg = 0, gainKg = 0, cost = 0, producedLb = 0, ha = 0, survivors = 0, stocked = 0, yieldLb = 0, yieldHa = 0;
   for (const { k, hectares } of rows) {
     biomassLb += k.biomassLb;
+    if (k.yieldLbHa != null && hectares > 0) {
+      yieldLb += k.yieldLbHa * hectares;
+      yieldHa += hectares;
+    }
     feedKg += k.feedKg;
     if (k.fcr != null && k.fcr > 0) gainKg += k.feedKg / k.fcr;
     cost += k.totalCost;
@@ -78,6 +82,9 @@ export function farmTotals(rows: { k: CycleKpis; hectares: number }[]) {
     fcr: gainKg > 0 ? feedKg / gainKg : null,
     costPerLb: producedLb > 0 ? cost / producedLb : null,
     survivalPct: stocked > 0 ? (survivors / stocked) * 100 : null,
+    /** Libras por hectárea (en pie + cosechado), ponderado por el área de cada piscina. */
+    lbHa: yieldHa > 0 ? yieldLb / yieldHa : null,
+    lbHaArea: yieldHa,
   };
 }
 

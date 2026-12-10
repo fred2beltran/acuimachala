@@ -7,6 +7,19 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.34.0 — sin publicar
+
+Nuevo Inicio, ordenado como las plataformas de gestión camaronera (iQShrimp, JALA, XpertSea, Aquanetix): primero lo que hay que atender, luego los números y al final el detalle (Freddy, 2026-12-10).
+
+- **Franja «Hoy» arriba:** cuántas piscinas están en «Atender ya» y «Revisar» (tocar lleva al control filtrado) junto a los registros que faltan de alimento, agua y muestreo.
+- **Indicadores de la finca:** biomasa, FCR, supervivencia, **rendimiento (lb/ha)** nuevo, y alimento de 7 días.
+- **Control de piscinas agrupado por camaronera**, con **talla** (camarones por libra) bajo el peso, **diferencia frente a la curva de referencia** y **cosecha estimada** (fecha en que llega al peso objetivo con su crecimiento semanal).
+- La curva de crecimiento ya no ocupa medio Inicio: está en el panel de cada piscina, junto con talla, referencia y cosecha estimada.
+- Ajustes › **Cosecha estimada**: peso objetivo de cosecha (por defecto 20 g).
+- Se mantienen el semáforo y su «+», los filtros, el panel lateral, el modo explicativo, el Excel y el dinero solo para administración.
+
+Migración **0045_peso_objetivo_cosecha.sql** (`companies.harvest_target_g`). Sin ella la app funciona igual y usa 20 g.
+
 ## 0.33.1 — sin publicar
 
 - La anulación en el ERP graba en `saeuminv_an.uminv_usua_uminv` el `usuario_id` de `comercial.usuario` de quien anula (el usuario web, como el ERP), no `usua_cod_usua`: con ese número el ERP mostraba el nombre de otra persona. Agente 1.9.1.
