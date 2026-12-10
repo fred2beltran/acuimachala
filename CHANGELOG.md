@@ -7,6 +7,19 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.35.0 — sin publicar
+
+Costos y contabilidad › Centros de costos ahora es un árbol que se abre y se cierra (Freddy, 2026-12-10).
+
+- Se ven los **5 niveles**: empresa › camaronera › piscina › corrida › etapa (.10 a .90), con su código del ERP.
+- Cada nivel con centros dentro lleva un **«+»** para expandir y un **«−»** para contraer. Empieza mostrando hasta las piscinas.
+- **Ver hasta** Camaronera, Piscina, Corrida o Etapa (abre todo el árbol hasta ese nivel) y **Contraer todo**.
+- **Buscar** por nombre o código (muestra el centro con sus niveles de arriba y de abajo) y **Solo con costo** para ocultar los centros en cero.
+- Nueva columna **% del total** con una barra pequeña; en el celular se ven el nombre y el acumulado, con el monto del mes debajo.
+- Se quitan los botones **Editar** de cada fila y **Nuevo centro**: piscinas, corridas, etapas y centros 901 a 905 se crean solos. Las camaroneras se siguen editando en su sección.
+
+Sin migración nueva.
+
 ## 0.34.0 — sin publicar
 
 Nuevo Inicio, ordenado como las plataformas de gestión camaronera (iQShrimp, JALA, XpertSea, Aquanetix): primero lo que hay que atender, luego los números y al final el detalle (Freddy, 2026-12-10).

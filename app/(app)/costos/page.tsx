@@ -8,14 +8,15 @@ import { fmt, requireCompany, today } from "@/lib/data";
 import { fmtDate } from "@/lib/format";
 import { KIND_LABEL, SOURCE_LABEL, centerRole, parsePeriod, periodEnd, periodLabel, postableCenters, rollupTree, type CenterKind } from "@/lib/costos";
 import { costsReady, loadCenters, loadElements, loadFarms, loadSums, periodStatus } from "@/lib/costos-data";
-import { assignPonds, createCenter, createFarm, deleteCenter, deleteMovement, fillErpCodes, importErpStructure, saveLevels, updateCenter } from "./actions";
+import { assignPonds, createFarm, deleteCenter, deleteMovement, fillErpCodes, importErpStructure, saveLevels, updateCenter } from "./actions";
 import { CostosHead, MissingMigration } from "./CostosHead";
 import { CenterPicker, type PickNode } from "./CenterPicker";
+import { CostTree, type TreeNode } from "./CostTree";
 import { pendingProrrateo } from "./prorrateo/Descargos";
 
 export const metadata: Metadata = { title: "Costos" };
 
-type Search = { periodo?: string; ok?: string; error?: string; nuevo?: string; editar?: string; etapas?: string };
+type Search = { periodo?: string; ok?: string; error?: string; editar?: string };
 const NEW_KINDS: CenterKind[] = ["servicio", "administrativo", "comun", "agrupador"];
 
 export default async function CostosPage({ searchParams }: { searchParams: Promise<Search> }) {
@@ -41,13 +42,10 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
   ]);
   const withErp = centers.filter((c) => c.erp_code).length;
   const allRows = rollupTree(centers, sums);
-  // Las etapas (10 a 90) de cada corrida se ven al pedirlas; si no, la corrida muestra su total.
-  const showStages = sp.etapas === "1";
-  const rows = showStages ? allRows : allRows.filter((r) => r.center.kind !== "etapa");
   const farmNodes = allRows.filter((r) => r.center.farm_id);
   const pondsPerFarm = new Map(farmNodes.map((f) => [f.center.id, allRows.filter((r) => r.center.parent_id === f.center.id && r.center.pond_id).length]));
   const parentChoices = allRows.filter((r) => !r.center.parent_id || r.center.farm_id || (r.center.kind === "agrupador" && !r.center.pond_id));
-  const root = rows.find((r) => r.center.parent_id == null);
+  const root = allRows.find((r) => r.center.parent_id == null);
   // Descargos sin centro de costo (Prorratea) que esperan su prorrateo (migración 0037).
   const proPending = (await pendingProrrateo(db, cid)) ?? 0;
   const postable = postableCenters(allRows);
@@ -73,6 +71,12 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
   const editing = sp.editar ? centers.find((c) => c.id === sp.editar) : undefined;
   const editingPond = Boolean(editing?.pond_id && editing.kind === "productivo");
   const editingStructural = Boolean(editing && (!editing.parent_id || editing.farm_id || editing.pond_id || editing.cycle_id || editing.kind === "etapa"));
+  // Árbol de 5 niveles para el reporte (se expande y contrae en el navegador).
+  const treeNodes: TreeNode[] = allRows.map(({ center: c, rolled }) => ({
+    id: c.id, parentId: c.parent_id ?? null, depth: c.depth, name: c.name, path: c.path,
+    role: levelName.get(c.depth) && !(c.depth === 2 && !c.pond_id) ? levelName.get(c.depth)! : centerRole(c),
+    erp: c.erp_code ?? null, period: rolled.period, total: rolled.total,
+  }));
   const qp = `periodo=${period.slice(0, 7)}`;
   const here = `/costos?${qp}`;
   const open = status === "abierto";
@@ -84,7 +88,7 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
   return (
     <>
       <CostosHead active="/costos" title="Costos" sub={`${membership.companies.name} · costo por centro y por corrida`} period={period} status={status} today={day} />
-      {!sp.nuevo && !sp.editar && <Flash ok={sp.ok} error={sp.error} />}
+      {!sp.editar && <Flash ok={sp.ok} error={sp.error} />}
 
       <section className="bento" aria-label="Resumen del período">
         <div className="tile tile-wide">
@@ -110,45 +114,11 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
         <header className="panel-head">
           <h2 id="arbol">Centros de costos</h2>
           <span className="count">{centers.length}</span>
-          <div className="page-actions panel-meta">
-            <Link href={`${here}${showStages ? "" : "&etapas=1"}`} scroll={false} className="btn btn-ghost btn-sm">{showStages ? "Ocultar etapas" : "Ver etapas"}</Link>
-            <Link href={`${here}&nuevo=centro`} scroll={false} className="btn btn-sm">Nuevo centro</Link>
-          </div>
         </header>
         <p className="panel-note">
-          Cinco niveles, con el código del ERP: empresa (1) › camaronera (1.12) › piscina (1.12.001) › corrida (1.12.001.2601) › etapa (.10 Preparación … .90 Ajustes). Piscinas, corridas y etapas se crean solas; los costos se registran en las etapas y en los centros de servicio (1.12.901 a 905), y los niveles de arriba solo suman.
+          Empresa › camaronera › piscina › corrida › etapa. Toca «+» para abrir un nivel y «−» para cerrarlo, o elige hasta qué nivel ver. Los costos se cargan en las etapas (.10 Preparación … .90 Ajustes) y en los centros de servicio (1.12.901 a 905); cada nivel de arriba suma lo de adentro.
         </p>
-        <div className="table-wrap">
-          <table className="data cost-tree">
-            <thead>
-              <tr>
-                <th scope="col">Centro</th>
-                <th scope="col" className="hide-sm">Tipo</th>
-                <th scope="col" className="hide-sm">Código ERP</th>
-                <th scope="col" className="num">{periodLabel(period)}</th>
-                <th scope="col" className="num">Acumulado</th>
-                <th scope="col"><span className="sr-only">Acciones</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.center.id} className={r.leaf ? undefined : "is-group"}>
-                  <th scope="row" className="tree-name" style={{ "--depth": r.center.depth } as React.CSSProperties}>
-                    {r.center.name}
-                    <span className="cell-sub">{r.center.path}{levelName.get(r.center.depth) ? ` · ${levelName.get(r.center.depth)}` : ""}</span>
-                  </th>
-                  <td className="hide-sm">{centerRole(r.center)}</td>
-                  <td className="hide-sm">{r.center.erp_code ?? <span className="muted">—</span>}</td>
-                  <td className="num">{fmt(r.rolled.period, 2)}</td>
-                  <td className="num">{fmt(r.rolled.total, 2)}</td>
-                  <td className="row-actions">
-                    <Link href={`${here}&editar=${r.center.id}`} scroll={false} className="btn btn-ghost btn-sm" aria-label={`Editar ${r.center.name}`}>Editar</Link>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <CostTree nodes={treeNodes} periodName={periodLabel(period)} />
         <p className="panel-foot">Montos en USD. El acumulado de una corrida es su costo de producción (activo biológico al costo).</p>
       </section>
 
@@ -299,36 +269,6 @@ export default async function CostosPage({ searchParams }: { searchParams: Promi
         </div>
         <div className="panel-actions"><SubmitButton>Guardar niveles</SubmitButton></div>
       </form>
-
-      {sp.nuevo === "centro" && (
-        <Drawer title="Nuevo centro de costos" closeHref={here}>
-          <Flash ok={undefined} error={sp.error} />
-          <form action={createCenter} className="form-stack">
-            <input type="hidden" name="volver" value={`${here}&nuevo=centro`} />
-            <label>Dentro de
-              <select name="parent_id" required defaultValue={farmNodes[0]?.center.id ?? root?.center.id}>
-                {parentChoices.map((r) => <option key={r.center.id} value={r.center.id}>{"· ".repeat(r.center.depth)}{r.center.name} ({r.center.path})</option>)}
-              </select>
-            </label>
-            <div className="form-row">
-              <label>Código<input name="code" required pattern="[A-Za-z0-9_\-]{1,30}" placeholder="906" autoComplete="off" /></label>
-              <label>Tipo
-                <select name="kind" defaultValue="servicio">
-                  {NEW_KINDS.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
-                </select>
-              </label>
-            </div>
-            <label>Nombre<input name="name" required placeholder="Bodega, Estación de bombeo…" /></label>
-            <div className="form-row">
-              <label>Hectáreas<input name="hectares" type="number" inputMode="decimal" step="0.01" min="0.01" /></label>
-              <label>Código en el ERP<input name="erp_code" autoComplete="off" /></label>
-            </div>
-            <p className="muted small-note">Solo para centros de administración y servicios de una camaronera (901 a 905 en el ERP): reciben costos compartidos de la camaronera. Las piscinas no se crean aquí: se crean en Piscinas, y sus corridas y etapas se crean solas al sembrar. Los costos llegan solos desde el ERP (bodega, siembra).</p>
-            <SubmitButton>Crear centro</SubmitButton>
-          </form>
-        </Drawer>
-      )}
-
 
       {editing && (
         <Drawer title={`Editar ${editing.name}`} closeHref={here}>
