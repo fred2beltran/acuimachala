@@ -7,6 +7,19 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.33.0 — sin publicar
+
+Anular un descargo que ya está en el ERP lo hace igual que la anulación del propio ERP (Freddy, 2026-12-10, `eliminar_movimiento`).
+
+- No se anula si el egreso tiene asiento contable en el ERP (`minv_comp_cont` con valor distinto de 0), además de no anularse si ya está contabilizado (estado distinto de 1).
+- Antes de poner en cero, copia la cabecera y las líneas tal como están a `saeminv_an` y `saedmov_an`. Se copian por nombre las columnas que tienen las dos tablas, porque en el ERP `saeminv` tiene columnas que `saeminv_an` no tiene.
+- Pone en cero los mismos campos que el ERP: en `saedmov` cantidades, costos, precios, descuentos, impuestos, IVA, ICE, estado 0 y lote vacío; en `saeminv` estado 0, total, con y sin IVA, IVA, otros, flete, impuestos y descuento.
+- Registra la anulación en `saeuminv_an` (empresa, sucursal, ejercicio, comprobante, usuario del ERP de quien anula, fecha, estado AN; id `uminv_cod_uminv` = mayor + 1 si la columna no lo pone sola).
+- Sigue devolviendo el stock a `saeprbo` y poniendo el kardex en 0 (desde 0.32.0), todo en la misma transacción.
+- Agente 1.9.0. Permisos nuevos en el ERP: ver `agente/README.md`.
+
+Sin migración nueva.
+
 ## 0.32.0 — sin publicar
 
 El egreso de la app en el ERP se graba igual que el consumo del propio ERP (Freddy revisó el checklist el 2026-12-09).

@@ -228,7 +228,7 @@ export async function pushAfterSave(db: Db, companyId: string, ref: { issueId?: 
  * Anular un descargo que ya está en el ERP: lo anula primero allá (solo si sigue pendiente de contabilizar) y deja
  * constancia en la bitácora. Devuelve null si se puede seguir con la anulación en la app, o el motivo para no hacerlo.
  */
-export async function voidInErp(db: Db, companyId: string, issueId: string, reason: string, fetchImpl: typeof fetch = fetch): Promise<string | null> {
+export async function voidInErp(db: Db, companyId: string, issueId: string, reason: string, fetchImpl: typeof fetch = fetch, cedula: string | null = null): Promise<string | null> {
   const { data: syncId, error } = await db.rpc("erp_inv_void_check", { p_issue: issueId, p_reason: reason });
   if (error) return error.code === "PGRST202" || error.code === "42883" ? null : error.message;
   if (!syncId) return null; // no está en el ERP
@@ -238,7 +238,7 @@ export async function voidInErp(db: Db, companyId: string, issueId: string, reas
   if (!s || s.mode !== "activo") return "Este descargo está en el ERP y el envío al ERP no está activo (Ajustes › Descargos en el ERP): actívalo para anularlo allá";
   const { conn, error: connError } = await inventoryConnection(db, companyId);
   if (connError || !conn) return connError ?? "Falta configurar la conexión del ERP en Bodega › Ajustes";
-  const pedido = anularParams({ empresa: conn.erp_company, modo: "activo", transaccion: row?.erp_tran ?? s.tran, num_comp: row?.erp_num_comp, referencia: row?.reference });
+  const pedido = anularParams({ empresa: conn.erp_company, modo: "activo", transaccion: row?.erp_tran ?? s.tran, num_comp: row?.erp_num_comp, referencia: row?.reference, cedula });
   if (typeof pedido === "string") return pedido;
   const r = await sendAnular(conn, pedido, fetchImpl);
   if (!r.ok) return `No se pudo anular en el ERP: ${r.message}`;

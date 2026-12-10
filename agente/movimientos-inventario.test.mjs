@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   MI_ANULAR_BUSCAR_SQL, MI_ANULAR_CABECERA_SQL, MI_ANULAR_LINEAS_SQL, anularEgreso, anularParams, MI_COSTOS_CABECERA_SQL, MI_COSTOS_LINEAS_SQL, costosEgresos, costosParams,
   MI_CABECERA_SQL, MI_MAX_COMP_SQL, MI_CENTROS_SQL, MI_EJERCICIO_SQL, MI_LINEA_SQL, MI_SECUENCIAL_SQL, MI_SECUENCIAL_UPDATE_SQL, MI_STOCK_SQL,
-  MI_PERIODO_SQL, MI_TCAMBIO_SQL, MI_STOCK_UPDATE_SQL, MI_KARDEX_MAX_SQL, MI_KARDEX_SQL, MI_ANULAR_STOCK_SQL, MI_ANULAR_KARDEX_SQL,
+  MI_PERIODO_SQL, MI_TCAMBIO_SQL, MI_STOCK_UPDATE_SQL, MI_KARDEX_MAX_SQL, MI_KARDEX_SQL, MI_ANULAR_STOCK_SQL, MI_ANULAR_KARDEX_SQL, MI_ANULAR_COLUMNAS_SQL, copiaSql, MI_ANULAR_AUDITORIA_SQL, MI_ANULAR_AUDITORIA_ID_SQL, MI_ANULAR_ID_AUDITORIA_SQL, MI_USUARIO_SQL, tieneAsiento,
   MI_ULTIMO_SEC_SQL, MI_USUARIO_SQL, MI_YA_SQL, movimientoInventario, movimientoParams, siguienteSecuencial,
 } from "./movimientos-inventario.mjs";
 
@@ -198,11 +198,14 @@ describe("movimientoInventario", () => {
 
 describe("anularEgreso", () => {
   const p = anularParams({ empresa: "1", modo: "activo", transaccion: "C001", num_comp: 98765, referencia: "ACUIMACHALA DA-000012" });
-  const cliente = (estado, rowCount = 1, conStock = false) => {
+  const cliente = (estado, rowCount = 1, conStock = false, asiento = null, idAuto = true) => {
     const log = [];
     return { log, async query(sql, values) {
       log.push({ sql, values });
-      if (sql.startsWith(MI_ANULAR_BUSCAR_SQL)) return { rows: estado == null ? [] : [{ num_comp: 98765, num_sec: "000000124", estado }] };
+      if (sql === MI_ANULAR_ID_AUDITORIA_SQL) return { rows: [{ automatico: idAuto }] };
+      if (sql.startsWith(MI_ANULAR_BUSCAR_SQL)) return { rows: estado == null ? [] : [{ num_comp: 98765, num_sec: "000000124", estado, asiento, sucursal: "1", ejercicio: 7, usuario: 55 }] };
+      if (sql === MI_ANULAR_COLUMNAS_SQL) return { rows: (values[0] === "saeminv" ? ["minv_num_comp", "minv_est_minv"] : ["dmov_num_comp", "dmov_est_dmov"]).map((columna) => ({ columna })) };
+      if (sql === MI_USUARIO_SQL) return { rows: values[0] === "0912345678" ? [{ codigo_usuario: 12, usuario_web: 3 }] : [] };
       if (sql === MI_ANULAR_CABECERA_SQL) return { rows: [], rowCount };
       if (sql === MI_ANULAR_STOCK_SQL) return { rows: conStock ? [{ producto: "BAL-35 ", sucursal: "1", bodega: "3", cantidad: "10.000000" }, { producto: "CAL-01", sucursal: 1, bodega: 3, cantidad: "2.5" }] : [] };
       return { rows: [], rowCount: 0 };
@@ -219,8 +222,51 @@ describe("anularEgreso", () => {
     expect(await anularEgreso(c, p)).toMatchObject({ ok: true, estado: "anulado" });
     expect(c.log.find((x) => x.sql === MI_ANULAR_CABECERA_SQL).values).toEqual([1, "C001", 98765]);
     expect(c.log.find((x) => x.sql === MI_ANULAR_LINEAS_SQL).values).toEqual([1, 98765]);
-    expect(MI_ANULAR_LINEAS_SQL).toMatch(/dmov_est_dmov = '0', dmov_can_dmov = 0, dmov_cun_dmov = 0, dmov_cto_dmov = 0/);
+    for (const c of ["dmov_can_dmov = 0", "dmov_can_entr = 0", "dmov_cun_dmov = 0", "dmov_cto_dmov = 0", "dmov_con_dmov = '0'", "dmov_pun_dmov = 0",
+      "dmov_pto_dmov = 0", "dmov_ds1_dmov = 0", "dmov_ds4_dmov = 0", "dmov_des_tota = 0", "dmov_imp_dmov = 0", "dmov_iva_dmov = 0",
+      "dmov_ice_dmov = 0", "dmov_pto1_dmov = 0", "dmov_est_dmov = '0'", "dmov_cod_lote = NULL"]) expect(MI_ANULAR_LINEAS_SQL).toContain(c);
+    for (const c of ["minv_est_minv = '0'", "minv_tot_minv = 0", "minv_con_iva = 0", "minv_sin_iva = 0", "minv_iva_valo = 0", "minv_otr_valo = 0",
+      "minv_fle_minv = 0", "minv_imp_tot = 0", "minv_dge_valo = 0"]) expect(MI_ANULAR_CABECERA_SQL).toContain(c);
     expect(c.log.at(-1).sql).toBe("COMMIT");
+  });
+
+  it("como el ERP: copia a saeminv_an y saedmov_an (columnas comunes) antes de poner en cero", async () => {
+    const c = cliente("1");
+    await anularEgreso(c, p);
+    const i = (re) => c.log.findIndex((x) => re.test(x.sql));
+    const cab = c.log[i(/INSERT INTO public\.saeminv_an/)];
+    const lin = c.log[i(/INSERT INTO public\.saedmov_an/)];
+    expect(cab.sql).toBe('INSERT INTO public.saeminv_an ("minv_num_comp", "minv_est_minv")\nSELECT "minv_num_comp", "minv_est_minv" FROM public.saeminv\nWHERE minv_cod_empr = $1 AND minv_cod_tran = $2 AND minv_num_comp = $3');
+    expect(cab.values).toEqual([1, "C001", 98765]);
+    expect(lin.values).toEqual([1, 98765]);
+    expect(i(/INSERT INTO public\.saeminv_an/)).toBeLessThan(c.log.findIndex((x) => x.sql === MI_ANULAR_CABECERA_SQL));
+    expect(i(/INSERT INTO public\.saedmov_an/)).toBeLessThan(c.log.findIndex((x) => x.sql === MI_ANULAR_LINEAS_SQL));
+    expect(copiaSql("saedmov", ['a"b'], "x")).toContain('"a""b"');
+  });
+
+  it("registra la anulación en saeuminv_an con el usuario de quien anula (o el que grabó)", async () => {
+    const c = cliente("1");
+    await anularEgreso(c, { ...p, cedula: "0912345678" });
+    expect(c.log.find((x) => x.sql === MI_ANULAR_AUDITORIA_SQL).values).toEqual([1, 1, 7, 98765, 12]);
+    expect(MI_ANULAR_AUDITORIA_SQL).toMatch(/'AN'\)/);
+    const sin = cliente("1");
+    await anularEgreso(sin, p);
+    expect(sin.log.find((x) => x.sql === MI_ANULAR_AUDITORIA_SQL).values).toEqual([1, 1, 7, 98765, 55]);
+    expect(sin.log.some((x) => x.sql === MI_USUARIO_SQL)).toBe(false);
+    expect(anularParams({ empresa: 1, modo: "activo", transaccion: "C001", num_comp: 5, referencia: "r", cedula: "12" })).toMatch(/cédula/);
+    // uminv_cod_uminv sin valor por defecto: mayor + 1.
+    const conId = cliente("1", 1, false, null, false);
+    await anularEgreso(conId, p);
+    expect(conId.log.find((x) => x.sql === MI_ANULAR_AUDITORIA_ID_SQL).values).toEqual([1, 1, 7, 98765, 55]);
+    expect(conId.log.some((x) => x.sql === MI_ANULAR_AUDITORIA_SQL)).toBe(false);
+  });
+
+  it("con asiento contable (minv_comp_cont) no se anula", async () => {
+    expect([tieneAsiento(null), tieneAsiento(" "), tieneAsiento("0"), tieneAsiento("000"), tieneAsiento("D-123")]).toEqual([false, false, false, false, true]);
+    const c = cliente("1", 1, false, "4521");
+    expect(await anularEgreso(c, p)).toMatchObject({ estado: "error", mensaje: expect.stringMatching(/asiento contable/) });
+    expect(c.log.some((x) => /^\s*(UPDATE|INSERT)/.test(x.sql))).toBe(false);
+    expect(c.log.at(-1).sql).toBe("ROLLBACK");
   });
 
   it("si el egreso descontó stock (1.8.0), lo devuelve y anula su kardex", async () => {

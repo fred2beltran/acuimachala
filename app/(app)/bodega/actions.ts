@@ -84,11 +84,13 @@ async function confirmIssue(id: string | null, header: IssueHeader, lines: Issue
 const back = (id: string, kind: "ok" | "error", msg: string): never => redirect(`/bodega/descargo/${id}?${kind}=${encodeURIComponent(msg)}`);
 
 export async function voidIssueAction(f: FormData) {
-  const { supabase, membership } = await requireCompany();
+  const { supabase, membership, user } = await requireCompany();
   const id = String(f.get("id") ?? "");
   const reason = String(f.get("reason") ?? "");
-  // Si ya está en el ERP, se anula primero allá (migración 0042); si el ERP ya lo contabilizó, no se anula.
-  const erp = await voidInErp(supabase, membership.company_id, id, reason);
+  // Si ya está en el ERP, se anula primero allá como lo hace el ERP (copia _an, ceros, saeuminv_an con quien anula);
+  // si el ERP ya lo contabilizó o tiene asiento, no se anula.
+  const { data: me } = await supabase.from("memberships").select("cedula").eq("company_id", membership.company_id).eq("user_id", user.id).maybeSingle();
+  const erp = await voidInErp(supabase, membership.company_id, id, reason, fetch, (me as { cedula?: string | null } | null)?.cedula ?? null);
   if (erp) back(id, "error", erp);
   const { error } = await supabase.rpc("void_feed_issue", { p_id: id, p_reason: reason });
   if (error) back(id, "error", dbMessage(error));
