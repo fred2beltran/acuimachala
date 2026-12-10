@@ -7,6 +7,17 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.39.0 — sin publicar
+
+Costos › Prorrateo también reparte a los **centros de costos indirectos (CIF)** (Freddy, 2026-12-10).
+
+- Nuevo campo **«Va a»**: *Corridas (piscinas)*, como hasta ahora, o *Costos indirectos CIF (901 a 905)*.
+- Con CIF se marcan uno o varios centros de la camaronera (último nivel 1.NN.90X.0001.01) y el valor se reparte en partes iguales. El costo queda en esos centros, no en las corridas.
+- Diario de tipo Prorrateo con destino CIF: **Debe** la cuenta débito del producto con el centro CIF / **Haber** la misma cuenta sin centro. El destino corridas sigue igual (Debe 1.2.03.01.001 con la etapa).
+- El recálculo del costo del ERP y la anulación funcionan igual con destino CIF.
+
+Migración **0046_prorrateo_cif.sql** (`prorrateos.destino`, `prorrateo_lineas.center_id`). Sin ella el prorrateo a corridas funciona igual y la opción CIF avisa que falta.
+
 ## 0.38.0 — sin publicar
 
 Se quita la pestaña **Costos manuales (histórico)** de Costos y contabilidad (Freddy, 2026-12-10): los costos entran solo por el ERP (descargo de bodega, siembra).

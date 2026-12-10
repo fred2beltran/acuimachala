@@ -19,10 +19,12 @@ export const PRO_BASIS: Record<string, string> = {
 };
 const STAGES: Record<string, string> = { "30": "30 Engorde", "10": "10 Preparación" };
 
-export type ProSearch = { l?: string | string[]; cam?: string; base?: string; etapa?: string; pis?: string | string[]; fecha?: string; nota?: string; pv?: string };
+export type ProSearch = { l?: string | string[]; cam?: string; base?: string; etapa?: string; pis?: string | string[]; fecha?: string; nota?: string; pv?: string; destino?: string; cc?: string | string[] };
 type Pend = { issue_line_id: string; doc_number: number; date: string; farm_id: string | null; farm_name: string | null; item_code: string; item_name: string; qty: number | null; unit_name: string | null; amount: number };
-type Dest = { cycle_id: string; label: string; weight: number; pct: number; amount: number };
-type Doc = { id: string; doc_number: number; date: string; basis: string; stage: string; total: number; status: string; note: string | null; farms: { name: string } | null };
+// «id» es la corrida o el centro CIF (0046); antes de 0046 solo viene cycle_id.
+type Dest = { id?: string; cycle_id?: string; label: string; path?: string; weight: number; pct: number; amount: number };
+const destId = (d: Dest) => d.id ?? d.cycle_id ?? "";
+type Doc = { id: string; doc_number: number; date: string; basis: string; stage: string; total: number; status: string; note: string | null; destino?: string; farms: { name: string } | null };
 
 const list = (v?: string | string[]) => (Array.isArray(v) ? v : v ? [v] : []);
 const label = (n: number, p: string) => `${p}-${String(n).padStart(6, "0")}`;
@@ -40,8 +42,10 @@ export async function DescargosPorProrratear({ db, cid, sp, today, farms, here }
   const [pendRes, docsRes] = await Promise.all([
     db.from("prorrateo_pendientes").select("issue_line_id, doc_number, date, farm_id, farm_name, item_code, item_name, qty, unit_name, amount")
       .eq("company_id", cid).order("date").order("doc_number").range(0, 999),
-    db.from("prorrateos").select("id, doc_number, date, basis, stage, total, status, note, farms(name)").eq("company_id", cid)
-      .order("created_at", { ascending: false }).limit(20),
+    db.from("prorrateos").select("id, doc_number, date, basis, stage, total, status, note, destino, farms(name)").eq("company_id", cid)
+      .order("created_at", { ascending: false }).limit(20)
+      .then(async (r) => (r.error ? db.from("prorrateos").select("id, doc_number, date, basis, stage, total, status, note, farms(name)").eq("company_id", cid)
+        .order("created_at", { ascending: false }).limit(20) : r)),
   ]);
   if (pendRes.error) {
     return (
@@ -60,21 +64,27 @@ export async function DescargosPorProrratear({ db, cid, sp, today, farms, here }
   const etapa = sp.etapa === "10" ? "10" : "30";
   const fecha = sp.fecha && /^\d{4}-\d{2}-\d{2}$/.test(sp.fecha) ? sp.fecha : today;
   const cam = farms.some((f) => f.id === sp.cam) ? sp.cam! : "";
+  const cif = sp.destino === "cif";
   const pis = list(sp.pis);
-  const params = { date: fecha, basis: base, stage: etapa, farm_id: cam || null, line_ids: chosen };
+  // Centros CIF: hay que elegirlos (ninguno marcado por defecto).
+  const cc = list(sp.cc);
+  const picked = cif ? cc : pis;
+  const params = { date: fecha, basis: base, stage: etapa, farm_id: cam || null, line_ids: chosen, destino: cif ? "cif" : "corridas" };
 
-  // Corridas posibles (todas las de la camaronera) y reparto con las elegidas.
+  // Destinos posibles (corridas o centros CIF de la camaronera) y reparto con los elegidos.
   const [allRes, prevRes] = pend.length && chosen.length
     ? await Promise.all([
-        db.rpc("prorrateo_vista", { cid, p: { ...params, cycle_ids: [] } }),
-        db.rpc("prorrateo_vista", { cid, p: { ...params, cycle_ids: pis } }),
+        db.rpc("prorrateo_vista", { cid, p: { ...params, cycle_ids: [], center_ids: [] } }),
+        cif && cc.length === 0 ? Promise.resolve(null) : db.rpc("prorrateo_vista", { cid, p: { ...params, cycle_ids: pis, center_ids: cc } }),
       ])
     : [null, null];
   const candidates = ((allRes?.data as { destinos?: Dest[] } | null)?.destinos ?? []);
+  // Sin la migración 0046 la vista no conoce el destino CIF y devuelve corridas.
+  const cifMissing = cif && candidates.length > 0 && candidates.every((c) => !c.path);
   const preview = (prevRes?.data as { total?: number; destinos?: Dest[] } | null) ?? null;
-  const dests = preview?.destinos ?? [];
-  const share = new Map(dests.map((d) => [d.cycle_id, d]));
-  const selectedPis = pis.length ? pis : candidates.map((c) => c.cycle_id);
+  const dests = cifMissing ? [] : preview?.destinos ?? [];
+  const share = new Map(dests.map((d) => [destId(d), d]));
+  const selectedPis = cif ? cc : pis.length ? pis : candidates.map(destId);
   const total = pend.filter((x) => chosen.includes(x.issue_line_id)).reduce((a, x) => a + Number(x.amount), 0);
   const err = allRes?.error ?? prevRes?.error;
 
@@ -86,7 +96,7 @@ export async function DescargosPorProrratear({ db, cid, sp, today, farms, here }
           <span className="count">{pend.length}</span>
         </header>
         <p className="panel-note">
-          Productos con «Prorratea» descargados de bodega sin piscina (sin centro de costo), por ejemplo el diésel. Elige los descargos y los parámetros, revisa la vista previa y pulsa Prorratear: el costo se reparte entre las corridas y se arma un diario de tipo Prorrateo.
+          Productos con «Prorratea» descargados de bodega sin piscina (sin centro de costo), por ejemplo el diésel. Elige los descargos, a dónde van (las corridas o los centros de costos indirectos CIF 901 a 905) y los parámetros, revisa la vista previa y pulsa Prorratear: se arma un diario de tipo Prorrateo.
         </p>
         {pend.length === 0 ? (
           <p className="panel-body empty">No hay descargos por prorratear.</p>
@@ -119,32 +129,45 @@ export async function DescargosPorProrratear({ db, cid, sp, today, farms, here }
                   {farms.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
                 </select>
               </label>
-              <label>Base
-                <select name="base" defaultValue={base}>
-                  {Object.entries(PRO_BASIS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              <label>Va a
+                <select name="destino" defaultValue={cif ? "cif" : "corridas"}>
+                  <option value="corridas">Corridas (piscinas)</option>
+                  <option value="cif">Costos indirectos CIF (901 a 905)</option>
                 </select>
               </label>
-              <label>Etapa que recibe
-                <select name="etapa" defaultValue={etapa}>
-                  {Object.entries(STAGES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                </select>
-              </label>
+              {!cif && (
+                <>
+                  <label>Base
+                    <select name="base" defaultValue={base}>
+                      {Object.entries(PRO_BASIS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                    </select>
+                  </label>
+                  <label>Etapa que recibe
+                    <select name="etapa" defaultValue={etapa}>
+                      {Object.entries(STAGES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                    </select>
+                  </label>
+                </>
+              )}
               <label className="filter-wide">Concepto (opcional)<input name="nota" defaultValue={sp.nota ?? ""} placeholder="Diésel de bombeo de noviembre" /></label>
             </div>
-            {candidates.length > 0 && (
+            {cifMissing && <p className="notice amarillo">Para prorratear a los centros CIF falta ejecutar la migración <code>0046_prorrateo_cif.sql</code> en Supabase.</p>}
+            {candidates.length > 0 && !cifMissing && (
               <fieldset className="stack">
-                <legend>Piscinas que reciben ({selectedPis.length} de {candidates.length})</legend>
+                <legend>{cif ? "Centros CIF que reciben" : "Piscinas que reciben"} ({selectedPis.length} de {candidates.length})</legend>
+                {cif && <p className="muted small-note">Marca uno o varios y pulsa Ver reparto: entre varios se reparte en partes iguales. El costo queda en el centro indirecto de la camaronera, no en las corridas.</p>}
                 <div className="table-wrap">
                   <table className="data">
-                    <thead><tr><th scope="col"><span className="sr-only">Incluir</span></th><th scope="col">Piscina</th><th scope="col" className="num">Base</th><th scope="col" className="num">%</th><th scope="col" className="num">USD</th></tr></thead>
+                    <thead><tr><th scope="col"><span className="sr-only">Incluir</span></th><th scope="col">{cif ? "Centro de costo" : "Piscina"}</th><th scope="col" className="num">{cif ? "Código" : "Base"}</th><th scope="col" className="num">%</th><th scope="col" className="num">USD</th></tr></thead>
                     <tbody>
                       {candidates.map((c) => {
-                        const d = share.get(c.cycle_id);
+                        const id = destId(c);
+                        const d = share.get(id);
                         return (
-                          <tr key={c.cycle_id}>
-                            <td><input type="checkbox" name="pis" value={c.cycle_id} defaultChecked={selectedPis.includes(c.cycle_id)} aria-label={`Incluir ${c.label}`} /></td>
+                          <tr key={id}>
+                            <td><input type="checkbox" name={cif ? "cc" : "pis"} value={id} defaultChecked={selectedPis.includes(id)} aria-label={`Incluir ${c.label}`} /></td>
                             <td>{c.label}</td>
-                            <td className="num">{fmt(Number(c.weight), 2)}</td>
+                            <td className="num">{cif ? c.path : fmt(Number(c.weight), 2)}</td>
                             <td className="num">{d ? fmt(Number(d.pct), 2) : "—"}</td>
                             <td className="num">{d ? fmt(Number(d.amount), 2) : "—"}</td>
                           </tr>
@@ -155,7 +178,9 @@ export async function DescargosPorProrratear({ db, cid, sp, today, farms, here }
                 </div>
               </fieldset>
             )}
-            {chosen.length > 0 && candidates.length === 0 && !err && <p className="notice amarillo">No hay corridas con base mayor que cero con estos parámetros: cambia la base, la etapa o la camaronera.</p>}
+            {chosen.length > 0 && candidates.length === 0 && !err && (
+              <p className="notice amarillo">{cif ? "Esta camaronera no tiene centros de costos indirectos (901 a 905)." : "No hay corridas con base mayor que cero con estos parámetros: cambia la base, la etapa o la camaronera."}</p>
+            )}
             {err && <p className="flash flash-error" role="alert">{err.message}</p>}
             <div className="form-end"><button className="secondary">Ver reparto</button></div>
           </form>
@@ -163,15 +188,21 @@ export async function DescargosPorProrratear({ db, cid, sp, today, farms, here }
         {pend.length > 0 && chosen.length > 0 && dests.length > 0 && (
           <form action={prorratearDescargos} className="panel-actions">
             {chosen.map((id) => <input key={id} type="hidden" name="l" value={id} />)}
-            {pis.map((id) => <input key={id} type="hidden" name="pis" value={id} />)}
+            {!cif && pis.map((id) => <input key={id} type="hidden" name="pis" value={id} />)}
+            {cif && cc.map((id) => <input key={id} type="hidden" name="cc" value={id} />)}
+            <input type="hidden" name="destino" value={cif ? "cif" : "corridas"} />
             <input type="hidden" name="fecha" value={fecha} />
             <input type="hidden" name="cam" value={cam} />
             <input type="hidden" name="base" value={base} />
             <input type="hidden" name="etapa" value={etapa} />
             <input type="hidden" name="nota" value={sp.nota ?? ""} />
             <input type="hidden" name="volver" value={here} />
-            <p className="muted">USD {fmt(total, 2)} entre {dests.length} {dests.length === 1 ? "corrida" : "corridas"} · {PRO_BASIS[base]} · etapa {STAGES[etapa]}</p>
-            <SubmitButton pending="Prorrateando…" confirm={`¿Prorratear USD ${fmt(total, 2)} entre ${dests.length} corridas?`}>Prorratear</SubmitButton>
+            <p className="muted">
+              {cif
+                ? `USD ${fmt(total, 2)} a ${dests.length} ${dests.length === 1 ? "centro CIF" : "centros CIF en partes iguales"}`
+                : `USD ${fmt(total, 2)} entre ${dests.length} ${dests.length === 1 ? "corrida" : "corridas"} · ${PRO_BASIS[base]} · etapa ${STAGES[etapa]}`}
+            </p>
+            <SubmitButton pending="Prorrateando…" confirm={`¿Prorratear USD ${fmt(total, 2)} ${cif ? `a ${dests.length} ${dests.length === 1 ? "centro CIF" : "centros CIF"}` : `entre ${dests.length} corridas`}?`}>Prorratear</SubmitButton>
           </form>
         )}
       </section>
@@ -186,7 +217,7 @@ export async function DescargosPorProrratear({ db, cid, sp, today, farms, here }
                 {docs.map((d) => (
                   <tr key={d.id}>
                     <td>{label(d.doc_number, "PRO")}<span className="cell-sub">{fmtDate(d.date)}</span></td>
-                    <td>{PRO_BASIS[d.basis] ?? d.basis} · etapa {STAGES[d.stage] ?? d.stage}<span className="cell-sub">{d.farms?.name ?? "Todas las camaroneras"}{d.note ? ` · ${d.note}` : ""}</span></td>
+                    <td>{d.destino === "cif" ? "A costos indirectos (CIF)" : `${PRO_BASIS[d.basis] ?? d.basis} · etapa ${STAGES[d.stage] ?? d.stage}`}<span className="cell-sub">{d.farms?.name ?? "Todas las camaroneras"}{d.note ? ` · ${d.note}` : ""}</span></td>
                     <td className="num">{fmt(Number(d.total), 2)}</td>
                     <td>{d.status === "aplicado" ? <span className="status verde">Aplicado</span> : <span className="status neutral">Anulado</span>}</td>
                     <td className="row-actions">
