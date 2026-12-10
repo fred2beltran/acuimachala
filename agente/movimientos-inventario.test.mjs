@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   MI_ANULAR_BUSCAR_SQL, MI_ANULAR_CABECERA_SQL, MI_ANULAR_LINEAS_SQL, anularEgreso, anularParams, MI_COSTOS_CABECERA_SQL, MI_COSTOS_LINEAS_SQL, costosEgresos, costosParams,
   MI_CABECERA_SQL, MI_MAX_COMP_SQL, MI_CENTROS_SQL, MI_EJERCICIO_SQL, MI_LINEA_SQL, MI_SECUENCIAL_SQL, MI_SECUENCIAL_UPDATE_SQL, MI_STOCK_SQL,
+  MI_PERIODO_SQL, MI_TCAMBIO_SQL, MI_STOCK_UPDATE_SQL, MI_KARDEX_MAX_SQL, MI_KARDEX_SQL, MI_ANULAR_STOCK_SQL, MI_ANULAR_KARDEX_SQL,
   MI_ULTIMO_SEC_SQL, MI_USUARIO_SQL, MI_YA_SQL, movimientoInventario, movimientoParams, siguienteSecuencial,
 } from "./movimientos-inventario.mjs";
 
@@ -10,14 +11,14 @@ const PEDIDO = {
   empresa: "1", sucursal: "1", bodega: "3", modo: "activo", transaccion: "c001", referencia: "ACUIMACHALA DA-000012",
   fecha: "2026-12-09", cedula: "0924973191", observacion: "Alimento piscina 01",
   lineas: [
-    { producto: "BAL-35", cantidad: 10, centro: "1.12.001.2612.30", cuenta: "1.1.03.01.001" },
+    { producto: "BAL-35", cantidad: 10, centro: "1.12.001.2612.30", cuenta: "1.1.03.01.001", detalle: "DA-000012 · 1.12.001.2612.30" },
     { producto: "BAL-35", cantidad: 5, centro: "1.12.002.2612.30", cuenta: "1.1.03.01.001" },
     { producto: "CAL-01", cantidad: 2.5, centro: null, cuenta: "1.1.03.01.002" },
   ],
 };
 
 /** pg.Client simulado con el ERP de ejemplo. */
-function fakeClient({ ya = null, stock = { "BAL-35": 40, "CAL-01": 3 }, centros = ["1.12.001.2612.30", "1.12.002.2612.30"], secuencial = "000123", ultimo = "000123", usuario = true, maxComp = [], repetidos = 0 } = {}) {
+function fakeClient({ ya = null, stock = { "BAL-35": 40, "CAL-01": 3 }, centros = ["1.12.001.2612.30", "1.12.002.2612.30"], secuencial = "000123", ultimo = "000123", usuario = true, maxComp = [], repetidos = 0, ejer = "A", prdo = "A", tcam = 34, kardex = { "BAL-35": 26 } } = {}) {
   const log = [];
   const base = (sql) => sql.replace(/ FOR UPDATE$/, "");
   return {
@@ -28,8 +29,11 @@ function fakeClient({ ya = null, stock = { "BAL-35": 40, "CAL-01": 3 }, centros 
       if (s === MI_YA_SQL) return { rows: ya ? [ya] : [] };
       if (s === MI_USUARIO_SQL) return { rows: usuario ? [{ codigo_usuario: 45, usuario_web: 7 }] : [] };
       if (s === MI_ULTIMO_SEC_SQL) return { rows: ultimo ? [{ secuencial: ultimo }] : [] };
-      if (s === MI_EJERCICIO_SQL) return { rows: [{ ejercicio: 9 }] };
-      if (s === MI_SECUENCIAL_SQL) return { rows: secuencial == null ? [] : [{ secuencial }] };
+      if (s === MI_EJERCICIO_SQL) return { rows: [{ ejercicio: 9, estado: ejer }] };
+      if (s === MI_PERIODO_SQL) return { rows: prdo == null ? [] : [{ estado: prdo }] };
+      if (s === MI_TCAMBIO_SQL) return { rows: tcam == null ? [] : [{ codigo: tcam }] };
+      if (s === MI_KARDEX_MAX_SQL) return { rows: [{ maximo: kardex[values[0]] ?? null }] };
+      if (s === MI_SECUENCIAL_SQL) return { rows: secuencial == null ? [] : [{ secuencial, formato: "16" }] };
       if (s === MI_STOCK_SQL) return { rows: Object.entries(stock).filter(([p]) => values[3].includes(p)).map(([producto, st]) => ({ producto, stock: String(st), costo: producto === "BAL-35" ? "1.234567" : "0.5", unidad: 4 })) };
       if (s === MI_CENTROS_SQL) return { rows: centros.filter((c) => values[1].includes(c)).map((codigo) => ({ codigo })) };
       if (s === MI_MAX_COMP_SQL) return { rows: [{ num_comp: maxComp.shift() ?? 98765 }] };
@@ -82,21 +86,37 @@ describe("movimientoInventario", () => {
     const sqls = c.log.map((x) => x.sql);
     expect(sqls[0]).toBe("BEGIN");
     expect(sqls.at(-1)).toBe("COMMIT");
-    // Solo se bloquea el secuencial de saedefi; saeprbo se lee sin FOR UPDATE (el usuario del ERP no tiene UPDATE ahí).
-    expect(sqls.filter((s) => s.endsWith("FOR UPDATE"))).toEqual([MI_SECUENCIAL_SQL + " FOR UPDATE"]);
-    expect(c.log.find((x) => x.sql.startsWith(MI_STOCK_SQL)).sql).toBe(MI_STOCK_SQL);
+    // Se bloquean el secuencial de saedefi y el stock de saeprbo (1.8.0: el egreso descuenta el stock).
+    expect(sqls.filter((s) => s.endsWith("FOR UPDATE"))).toEqual([MI_SECUENCIAL_SQL + " FOR UPDATE", MI_STOCK_SQL + " FOR UPDATE"]);
+    // saedefi por empresa, sucursal, módulo 10, tipo 1 y transacción.
+    expect(c.log.find((x) => x.sql.startsWith(MI_SECUENCIAL_SQL)).values).toEqual([1, 1, "C001"]);
+    expect(MI_SECUENCIAL_SQL).toMatch(/defi_cod_sucu = \$2 AND defi_cod_modu = 10 AND defi_tip_defi = '1'/);
     const upd = c.log.find((x) => x.sql === MI_SECUENCIAL_UPDATE_SQL);
-    expect(upd.values).toEqual([1, "C001", "000124"]);
+    expect(upd.values).toEqual([1, 1, "C001", "000124"]);
     // El secuencial se guarda después de usarlo.
     expect(c.log.findIndex((x) => x.sql === MI_SECUENCIAL_UPDATE_SQL)).toBeGreaterThan(c.log.findLastIndex((x) => x.sql === MI_LINEA_SQL));
     const cab = c.log.find((x) => x.sql === MI_CABECERA_SQL).values;
     expect(cab.slice(0, 7)).toEqual(["000124", 1, 1, "C001", "0924973191", "2026-12-09", 45]);
     expect(cab.slice(7, 15)).toEqual([12, 9, 19.77, "Alimento piscina 01", "ACUIMACHALA DA-000012", "2026", "12", 7]);
+    // Último tipo de cambio de saetcam y forma de saedefi.
+    expect(cab.slice(16, 18)).toEqual([34, "16"]);
+    expect(MI_CABECERA_SQL).toMatch(/minv_fec_entr, minv_fec_regc/);
     const lineas = c.log.filter((x) => x.sql === MI_LINEA_SQL).map((x) => x.values);
     expect(lineas).toHaveLength(3);
-    // El saldo corre entre líneas del mismo producto.
-    expect(lineas[0].slice(14, 16)).toEqual([40, 30]);
-    expect(lineas[1].slice(14, 16)).toEqual([30, 25]);
+    // El saldo corre entre líneas del mismo producto y va en dinero (saldo × costo), como el ERP.
+    expect(lineas[0].slice(14, 16)).toEqual([49.38268, 37.03701]);
+    expect(lineas[1].slice(14, 16)).toEqual([37.03701, 30.864175]);
+    expect(lineas[2].slice(14, 16)).toEqual([1.5, 0.25]);
+    expect(lineas[0][18]).toBe("DA-000012 · 1.12.001.2612.30");
+    expect(MI_LINEA_SQL).toMatch(/LOCALTIMESTAMP\(0\)/);
+    // Stock descontado en saeprbo y kardex en saecost por línea.
+    const stockUpd = c.log.filter((x) => x.sql === MI_STOCK_UPDATE_SQL).map((x) => x.values);
+    expect(stockUpd).toEqual([[1, 1, 3, "BAL-35", 10], [1, 1, 3, "BAL-35", 5], [1, 1, 3, "CAL-01", 2.5]]);
+    const kx = c.log.filter((x) => x.sql === MI_KARDEX_SQL).map((x) => x.values);
+    expect(kx.map((v) => [v[0], v[1], v[2], v[3], v[10], v[11]])).toEqual([
+      [27, "BAL-35", 98765, 1, 30, 1.234567], [28, "BAL-35", 98765, 2, 25, 1.234567], [1, "CAL-01", 98765, 3, 0.5, 0.5],
+    ]);
+    expect(c.log.filter((x) => x.sql === MI_KARDEX_MAX_SQL)).toHaveLength(2);
     expect(lineas[2][4]).toBeNull();
     expect(lineas[0][8]).toBe(98765);
     // Comprobante explícito (máximo + 1) y número de línea en dmov_cod_dmov.
@@ -132,7 +152,7 @@ describe("movimientoInventario", () => {
     const c = fakeClient({ secuencial: "123", ultimo: "000000123" });
     const r = await movimientoInventario(c, p);
     expect(r.num_sec).toBe("000000124");
-    expect(c.log.find((x) => x.sql === MI_SECUENCIAL_UPDATE_SQL).values[2]).toBe("000000124");
+    expect(c.log.find((x) => x.sql === MI_SECUENCIAL_UPDATE_SQL).values[3]).toBe("000000124");
   });
 
   it("no graba dos veces el mismo descargo", async () => {
@@ -140,6 +160,17 @@ describe("movimientoInventario", () => {
     const r = await movimientoInventario(c, p);
     expect(r).toMatchObject({ estado: "existia", num_comp: 555, num_sec: "000100" });
     expect(c.log.some((x) => x.sql === MI_CABECERA_SQL)).toBe(false);
+  });
+
+  it("periodo o ejercicio cerrado en el ERP: no escribe y lo dice", async () => {
+    const mes = await movimientoInventario(fakeClient({ prdo: "C" }), p);
+    expect(mes).toMatchObject({ estado: "error", num_comp: null, mensaje: expect.stringMatching(/periodo 12\/2026 está cerrado/) });
+    const anio = await movimientoInventario(fakeClient({ ejer: "C" }), p);
+    expect(anio.mensaje).toMatch(/ejercicio 2026 está cerrado/);
+    // Sin fila de periodo el ERP deja grabar; sin tipo de cambio queda 16.
+    const c = fakeClient({ prdo: null, tcam: null });
+    expect(await movimientoInventario(c, p)).toMatchObject({ estado: "enviado" });
+    expect(c.log.find((x) => x.sql === MI_CABECERA_SQL).values[16]).toBe(16);
   });
 
   it("si falta stock, centro o usuario, no escribe y explica", async () => {
@@ -167,12 +198,13 @@ describe("movimientoInventario", () => {
 
 describe("anularEgreso", () => {
   const p = anularParams({ empresa: "1", modo: "activo", transaccion: "C001", num_comp: 98765, referencia: "ACUIMACHALA DA-000012" });
-  const cliente = (estado, rowCount = 1) => {
+  const cliente = (estado, rowCount = 1, conStock = false) => {
     const log = [];
     return { log, async query(sql, values) {
       log.push({ sql, values });
       if (sql.startsWith(MI_ANULAR_BUSCAR_SQL)) return { rows: estado == null ? [] : [{ num_comp: 98765, num_sec: "000000124", estado }] };
       if (sql === MI_ANULAR_CABECERA_SQL) return { rows: [], rowCount };
+      if (sql === MI_ANULAR_STOCK_SQL) return { rows: conStock ? [{ producto: "BAL-35 ", sucursal: "1", bodega: "3", cantidad: "10.000000" }, { producto: "CAL-01", sucursal: 1, bodega: 3, cantidad: "2.5" }] : [] };
       return { rows: [], rowCount: 0 };
     } };
   };
@@ -189,6 +221,19 @@ describe("anularEgreso", () => {
     expect(c.log.find((x) => x.sql === MI_ANULAR_LINEAS_SQL).values).toEqual([1, 98765]);
     expect(MI_ANULAR_LINEAS_SQL).toMatch(/dmov_est_dmov = '0', dmov_can_dmov = 0, dmov_cun_dmov = 0, dmov_cto_dmov = 0/);
     expect(c.log.at(-1).sql).toBe("COMMIT");
+  });
+
+  it("si el egreso descontó stock (1.8.0), lo devuelve y anula su kardex", async () => {
+    const c = cliente("1", 1, true);
+    expect(await anularEgreso(c, p)).toMatchObject({ estado: "anulado" });
+    const i = (sql) => c.log.findIndex((x) => x.sql === sql);
+    expect(i(MI_ANULAR_STOCK_SQL)).toBeLessThan(i(MI_ANULAR_LINEAS_SQL));
+    expect(c.log.filter((x) => x.sql === MI_STOCK_UPDATE_SQL).map((x) => x.values)).toEqual([[1, 1, 3, "BAL-35", -10], [1, 1, 3, "CAL-01", -2.5]]);
+    expect(c.log.find((x) => x.sql === MI_ANULAR_KARDEX_SQL).values).toEqual([1, 98765]);
+    // Egreso anterior a 1.8.0 (sin kardex): no toca el stock.
+    const viejo = cliente("1");
+    await anularEgreso(viejo, p);
+    expect(viejo.log.some((x) => x.sql === MI_STOCK_UPDATE_SQL || x.sql === MI_ANULAR_KARDEX_SQL)).toBe(false);
   });
 
   it("contabilizado en el ERP (MY): no se toca", async () => {

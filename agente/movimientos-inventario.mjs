@@ -17,6 +17,14 @@
 //  - Stock, costo promedio y unidad: saeprbo del producto en la bodega, leídos al enviar (solo SELECT, sin bloquear filas).
 //    Si no alcanza el stock, no se envía nada.
 //  - Fechas y hora «del servidor» = las del servidor del ERP (CURRENT_DATE, now()).
+//
+// Igual que el consumo del propio ERP (guarda_pedido, revisado con Freddy el 2026-12-09, agente 1.8.0):
+//  - No graba si el ejercicio (saeejer.ejer_est_ejer) no está en 'A' o el periodo del mes (saeprdo) está en 'C'.
+//  - Descuenta el stock en saeprbo (prbo_dis_prod) y graba el kardex en saecost (tipo 'E') por línea, en la misma
+//    transacción. Al anular, devuelve el stock y pone ese kardex en estado 0.
+//  - dmov_sald_ant / dmov_nuev_sal en dinero (saldo × costo); tipo de cambio = el último de saetcam (moneda 1);
+//    saedefi por empresa, sucursal, módulo 10, tipo '1' y transacción (de ahí también la forma, defi_for_defi);
+//    descuentos, IVA, ICE e impuestos de la línea en 0; hora de creación con fecha; detalle por línea.
 //  - Para no grabar dos veces el mismo descargo: la referencia de la app va en minv_cm2_minv y, si ya
 //    existe un egreso con esa referencia, se devuelve ese y no se inserta nada.
 //  - "vista_previa" corre en una transacción READ ONLY y no escribe nada.
@@ -36,15 +44,29 @@ WHERE empl_cod_empl = $1
 LIMIT 1`;
 
 export const MI_EJERCICIO_SQL = `
-SELECT ejer_cod_ejer AS ejercicio
+SELECT ejer_cod_ejer AS ejercicio, ejer_est_ejer AS estado
 FROM public.saeejer
 WHERE ejer_cod_empr = $1 AND EXTRACT(YEAR FROM ejer_fec_inil) = $2
 LIMIT 1`;
 
+/** Periodo (mes) del ejercicio: 'C' = cerrado. */
+export const MI_PERIODO_SQL = `
+SELECT prdo_est_prdo AS estado
+FROM public.saeprdo
+WHERE prdo_cod_empr = $1 AND prdo_cod_ejer = $2 AND prdo_num_prdo = $3`;
+
+/** Último tipo de cambio de la moneda 1 (como el ERP: el de la fecha más reciente). */
+export const MI_TCAMBIO_SQL = `
+SELECT tcam_cod_tcam AS codigo
+FROM public.saetcam
+WHERE tcam_cod_mone = 1 AND mone_cod_empr = $1
+ORDER BY tcam_fec_tcam DESC, tcam_cod_tcam DESC
+LIMIT 1`;
+
 export const MI_SECUENCIAL_SQL = `
-SELECT defi_trs_defi AS secuencial
+SELECT defi_trs_defi AS secuencial, defi_for_defi AS formato
 FROM public.saedefi
-WHERE defi_cod_empr = $1 AND defi_cod_tran = $2`;
+WHERE defi_cod_empr = $1 AND defi_cod_sucu = $2 AND defi_cod_modu = 10 AND defi_tip_defi = '1' AND defi_cod_tran = $3`;
 
 /** Último secuencial grabado de la transacción: da el largo con ceros a la izquierda (minv_num_sec). */
 export const MI_ULTIMO_SEC_SQL = `
@@ -55,13 +77,30 @@ ORDER BY minv_num_comp DESC
 LIMIT 1`;
 
 export const MI_SECUENCIAL_UPDATE_SQL = `
-UPDATE public.saedefi SET defi_trs_defi = $3
-WHERE defi_cod_empr = $1 AND defi_cod_tran = $2`;
+UPDATE public.saedefi SET defi_trs_defi = $4
+WHERE defi_cod_empr = $1 AND defi_cod_sucu = $2 AND defi_cod_modu = 10 AND defi_tip_defi = '1' AND defi_cod_tran = $3`;
 
 export const MI_STOCK_SQL = `
 SELECT prbo_cod_prod AS producto, prbo_dis_prod AS stock, prbo_uco_prod AS costo, prbo_cod_unid AS unidad
 FROM public.saeprbo
 WHERE prbo_cod_empr = $1 AND prbo_cod_sucu = $2 AND prbo_cod_bode = $3 AND prbo_cod_prod = ANY($4::varchar[])`;
+
+/** Mueve el stock de la bodega: resta la cantidad del egreso (o la devuelve con una cantidad negativa al anular). */
+export const MI_STOCK_UPDATE_SQL = `
+UPDATE public.saeprbo SET prbo_dis_prod = prbo_dis_prod - $5
+WHERE prbo_cod_empr = $1 AND prbo_cod_sucu = $2 AND prbo_cod_bode = $3 AND prbo_cod_prod = $4`;
+
+/** Kardex del ERP: id = el mayor del producto en la empresa + 1. */
+export const MI_KARDEX_MAX_SQL = `
+SELECT COALESCE(MAX(cost_cod_cost), 0) AS maximo
+FROM public.saecost
+WHERE cost_cod_prod = $1 AND cost_cod_empr = $2`;
+
+export const MI_KARDEX_SQL = `
+INSERT INTO public.saecost (
+  cost_cod_cost, cost_cod_prod, cost_num_comp, cost_cod_dmov, cost_cod_bode, cost_cod_sucu, cost_cod_empr,
+  cost_num_prdo, cost_cod_ejer, cost_fec_cost, cost_can_cost, cost_val_unit, cost_est_cost, cost_tip_cost
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 1, 'E')`;
 
 export const MI_CENTROS_SQL = `
 SELECT ccosn_cod_ccosn AS codigo
@@ -76,27 +115,33 @@ INSERT INTO public.saeminv (
   minv_cod_tran, minv_cod_modu, minv_cod_empl, minv_cod_ftrn, minv_fmov, minv_dege_minv, minv_cod_usua,
   minv_num_prdo, minv_cod_ejer, minv_fac_prov, minv_fec_ser, minv_est_minv, minv_tot_minv, minv_fec_valo,
   minv_cm1_minv, minv_cm2_minv, minv_sucu_clpv, minv_hor_minv, minv_sno_esta, minv_ani_minv, minv_mes_minv,
-  minv_aprob_sri, minv_user_web, minv_secu_sn, minv_elec_sn, minv_aprob_liqu, minv_firma_doc, minv_guia_sn
+  minv_aprob_sri, minv_user_web, minv_secu_sn, minv_elec_sn, minv_aprob_liqu, minv_firma_doc, minv_guia_sn,
+  minv_fec_entr, minv_fec_regc
 ) VALUES (
-  0, $1, 16, 1, NULL, $2, $3,
-  $4, 10, $5, 16, $6, 0, $7,
-  $8, $9, NULL, CURRENT_DATE, '1', $10, CURRENT_DATE,
+  $16, 0, $1, $17, 1, NULL, $2, $3,
+  $4, 10, $5, $18, $6, 0, $7,
+  $8, $9, NULL, CURRENT_DATE, '1', $10, $6,
   $11, $12, 1, to_char(now(), 'YYYY-MM-DD HH24:MI:SS'), 0, $13, $14,
-  'N', $15, 'S', 'S', 'N', 'N', 'N'
-) RETURNING minv_num_comp AS num_comp`.replace("VALUES (\n  0,", "VALUES (\n  $16, 0,");
+  'N', $15, 'S', 'S', 'N', 'N', 'N',
+  $6, CURRENT_DATE
+) RETURNING minv_num_comp AS num_comp`;
 
 export const MI_LINEA_SQL = `
 INSERT INTO public.saedmov (
   dmov_cod_dmov, dmov_cod_prod, dmov_cod_sucu, dmov_cod_empr, dmov_cod_bode, dmov_cod_ccos, dmov_cod_cuen, dmov_cod_unid,
   dmov_cod_ejer, dmov_num_comp, dmov_num_prdo, dmov_can_dmov, dmov_can_entr, dmov_cun_dmov, dmov_cto_dmov,
   dmov_pun_dmov, dmov_est_dmov, dmov_dis_dmov, dmov_hor_crea, dmov_cod_tran, dmov_det1_dmov, dmov_sald_ant,
-  dmov_nuev_sal, dmov_cost_pro, dmov_fmov, dmov_sn_noi, dmov_sn_exe, dmov_tip_prom
+  dmov_nuev_sal, dmov_cost_pro, dmov_fmov, dmov_sn_noi, dmov_sn_exe, dmov_tip_prom, dmov_det_dmov,
+  dmov_pto_dmov, dmov_ds1_dmov, dmov_ds2_dmov, dmov_ds3_dmov, dmov_ds4_dmov, dmov_des_tota, dmov_imp_dmov,
+  dmov_iva_dmov, dmov_iva_porc, dmov_ice_dmov, dmov_pto1_dmov
 ) VALUES (
-  $1, $2, $3, $4, $5, $6, $7,
+  $18, $1, $2, $3, $4, $5, $6, $7,
   $8, $9, $10, $11, 0, $12, $13,
-  $12, '1', 'N', LOCALTIME, $14, 'S', $15,
-  $16, $12, $17, 'N', 'N', 'V'
-)`.replace("VALUES (\n  $1,", "VALUES (\n  $18, $1,");
+  $12, '1', 'N', LOCALTIMESTAMP(0), $14, 'S', $15,
+  $16, $12, $17, 'N', 'N', 'V', $19,
+  0, 0, 0, 0, 0, 0, 0,
+  0, 0, 0, 0
+)`;
 
 /** Mensaje del ERP con la restricción y el detalle, para saber qué falló (p. ej. qué número se repitió). */
 export const errorTexto = (e) => [e?.message ?? String(e), e?.constraint && `restricción ${e.constraint}`, e?.detail]
@@ -125,7 +170,7 @@ export function siguienteSecuencial(actual, largo = 0) {
 /**
  * Revisa el pedido. Devuelve el texto del error o los datos listos:
  * { empresa, sucursal, modo, transaccion, referencia, fecha, bodega, cedula, observacion,
- *   lineas: [{ producto, cantidad, centro, cuenta }] }.
+ *   lineas: [{ producto, cantidad, centro, cuenta, detalle }] }.
  */
 export function movimientoParams(b) {
   const empresa = Number(b?.empresa);
@@ -153,12 +198,13 @@ export function movimientoParams(b) {
     const cantidad = num(l?.cantidad);
     const centro = limpio(l?.centro) || null;
     const cuenta = limpio(l?.cuenta);
+    const detalle = limpio(l?.detalle).slice(0, 255) || null;
     const n = i + 1;
     if (!producto || producto.length > 35) return `Línea ${n}: código de producto no válido`;
     if (!Number.isFinite(cantidad) || cantidad <= 0) return `Línea ${n}: la cantidad debe ser mayor que cero`;
     if (centro !== null && (centro.length > 35 || !/^1\.[\d.]+\d$/.test(centro))) return `Línea ${n}: centro de costo no válido`;
     if (!cuenta || cuenta.length > 35) return `Línea ${n} (${producto}): falta la cuenta contable del producto`;
-    lineas.push({ producto, cantidad: r6(cantidad), centro, cuenta });
+    lineas.push({ producto, cantidad: r6(cantidad), centro, cuenta, detalle });
   }
   return { empresa, sucursal, modo, transaccion, referencia, fecha, bodega, cedula, observacion, lineas };
 }
@@ -190,18 +236,24 @@ export async function movimientoInventario(client, p) {
     const mes = Number(p.fecha.slice(5, 7));
     const eje = (await client.query(MI_EJERCICIO_SQL, [p.empresa, anio])).rows[0];
     if (!eje) return await salir(falla(`El ERP no tiene ejercicio para ${anio}`));
+    // Periodo contable cerrado: el ERP tampoco deja grabar (ejercicio distinto de 'A' o mes en 'C').
+    if (limpio(eje.estado) !== "A") return await salir(falla(`El ejercicio ${anio} está cerrado en el ERP: no se puede grabar el egreso`));
+    const prdo = (await client.query(MI_PERIODO_SQL, [p.empresa, Number(eje.ejercicio), mes])).rows[0];
+    if (limpio(prdo?.estado) === "C") return await salir(falla(`El periodo ${String(mes).padStart(2, "0")}/${anio} está cerrado en el ERP: no se puede grabar el egreso`));
+    const tcam = (await client.query(MI_TCAMBIO_SQL, [p.empresa])).rows[0];
+    const tipoCambio = tcam?.codigo != null && Number.isFinite(Number(tcam.codigo)) ? Number(tcam.codigo) : 16;
 
-    const sec = (await client.query(MI_SECUENCIAL_SQL + (activo ? " FOR UPDATE" : ""), [p.empresa, p.transaccion])).rows;
+    const sec = (await client.query(MI_SECUENCIAL_SQL + (activo ? " FOR UPDATE" : ""), [p.empresa, p.sucursal, p.transaccion])).rows;
     if (sec.length !== 1) return await salir(falla(`El ERP no tiene secuencial para la transacción ${p.transaccion} (saedefi)`));
     const actual = limpio(sec[0].secuencial);
+    const forma = /^\d+$/.test(limpio(sec[0].formato)) ? limpio(sec[0].formato) : "16";
     const ultimo = limpio((await client.query(MI_ULTIMO_SEC_SQL, [p.empresa, p.transaccion])).rows[0]?.secuencial);
     const numSec = siguienteSecuencial(actual, /^\d+$/.test(ultimo) ? ultimo.length : 0);
     if (!numSec) return await salir(falla(`El secuencial de ${p.transaccion} en saedefi no es un número: «${actual}»`));
 
     const productos = [...new Set(p.lineas.map((l) => l.producto))];
-    // Sin FOR UPDATE: bloquear filas pide permiso de UPDATE en saeprbo, y la app solo la lee. Dos envíos de la
-    // app no se cruzan por el bloqueo MI_LOCK_SQL; el ERP no cambia el stock hasta contabilizar.
-    const stockRows = (await client.query(MI_STOCK_SQL, [p.empresa, p.sucursal, p.bodega, productos])).rows;
+    // Desde 1.8.0 el egreso descuenta el stock como el ERP: en modo activo se bloquean esas filas de saeprbo.
+    const stockRows = (await client.query(MI_STOCK_SQL + (activo ? " FOR UPDATE" : ""), [p.empresa, p.sucursal, p.bodega, productos])).rows;
     const stock = new Map(stockRows.map((r) => [limpio(r.producto), r]));
     const centros = [...new Set(p.lineas.map((l) => l.centro).filter(Boolean))];
     const hay = new Set(centros.length ? (await client.query(MI_CENTROS_SQL, [p.empresa, centros])).rows.map((r) => limpio(r.codigo)) : []);
@@ -240,7 +292,7 @@ export async function movimientoInventario(client, p) {
         await client.query(MI_CABECERA_SQL, [
           numSec, p.empresa, p.sucursal, p.transaccion, p.cedula, p.fecha, Number(usu.codigo_usuario),
           mes, Number(eje.ejercicio), total, p.observacion || null, p.referencia,
-          String(anio), String(mes).padStart(2, "0"), usu.usuario_web == null ? null : Number(usu.usuario_web), numComp,
+          String(anio), String(mes), usu.usuario_web == null ? null : Number(usu.usuario_web), numComp, tipoCambio, forma,
         ]);
         await client.query("RELEASE SAVEPOINT cabecera");
         break;
@@ -249,14 +301,23 @@ export async function movimientoInventario(client, p) {
         await client.query("ROLLBACK TO SAVEPOINT cabecera");
       }
     }
+    const kardex = new Map();
     for (const [i, l] of lineas.entries()) {
+      // Saldos en dinero, como el ERP: (stock − cantidad) × costo.
       await client.query(MI_LINEA_SQL, [
         l.producto, p.sucursal, p.empresa, p.bodega, l.centro, l.cuenta, l.unidad,
         Number(eje.ejercicio), numComp, mes, l.cantidad, l.costo, l.total,
-        p.transaccion, l.saldo_anterior, l.saldo_nuevo, p.fecha, i + 1,
+        p.transaccion, r6(l.saldo_anterior * l.costo), r6(l.saldo_nuevo * l.costo), p.fecha, i + 1, l.detalle ?? null,
+      ]);
+      await client.query(MI_STOCK_UPDATE_SQL, [p.empresa, p.sucursal, p.bodega, l.producto, l.cantidad]);
+      if (!kardex.has(l.producto)) kardex.set(l.producto, Number((await client.query(MI_KARDEX_MAX_SQL, [l.producto, p.empresa])).rows[0]?.maximo) || 0);
+      const id = kardex.get(l.producto) + 1;
+      kardex.set(l.producto, id);
+      await client.query(MI_KARDEX_SQL, [
+        id, l.producto, numComp, i + 1, p.bodega, p.sucursal, p.empresa, mes, Number(eje.ejercicio), p.fecha, l.saldo_nuevo, l.costo,
       ]);
     }
-    await client.query(MI_SECUENCIAL_UPDATE_SQL, [p.empresa, p.transaccion, numSec]);
+    await client.query(MI_SECUENCIAL_UPDATE_SQL, [p.empresa, p.sucursal, p.transaccion, numSec]);
     await client.query("COMMIT");
     return { ok: true, estado: "enviado", mensaje: `Grabado en el ERP: ${p.transaccion} comprobante ${numComp}, secuencial ${numSec}`,
       num_comp: numComp, num_sec: numSec, total, lineas };
@@ -279,6 +340,19 @@ WHERE minv_cod_empr = $1 AND minv_cod_tran = $2 AND minv_num_comp = $3 AND minv_
 export const MI_ANULAR_CABECERA_SQL = `
 UPDATE public.saeminv SET minv_est_minv = '0', minv_tot_minv = 0
 WHERE minv_cod_empr = $1 AND minv_cod_tran = $2 AND minv_num_comp = $3 AND minv_est_minv = '1'`;
+
+/** Líneas a devolver al stock: solo si el egreso descontó stock (1.8.0 en adelante, tiene kardex 'E' en saecost). */
+export const MI_ANULAR_STOCK_SQL = `
+SELECT d.dmov_cod_prod AS producto, d.dmov_cod_sucu AS sucursal, d.dmov_cod_bode AS bodega, d.dmov_can_dmov AS cantidad
+FROM public.saedmov d
+WHERE d.dmov_cod_empr = $1 AND d.dmov_num_comp = $2 AND d.dmov_est_dmov = '1'
+  AND EXISTS (SELECT 1 FROM public.saecost c
+              WHERE c.cost_cod_empr = $1 AND c.cost_num_comp = $2 AND c.cost_tip_cost = 'E' AND c.cost_cod_prod = d.dmov_cod_prod)
+ORDER BY d.dmov_cod_dmov`;
+
+export const MI_ANULAR_KARDEX_SQL = `
+UPDATE public.saecost SET cost_est_cost = 0
+WHERE cost_cod_empr = $1 AND cost_num_comp = $2 AND cost_tip_cost = 'E'`;
 
 export const MI_ANULAR_LINEAS_SQL = `
 UPDATE public.saedmov
@@ -316,9 +390,15 @@ export async function anularEgreso(client, p) {
     if (estado === "0") return await fin("ya_anulado", `El comprobante ${p.num_comp} ya estaba anulado en el ERP`);
     if (estado !== "1") return await fin("error", `El comprobante ${p.num_comp} ya está contabilizado en el ERP (estado ${estado || "vacío"}): no se puede anular desde la app`);
     if (!activo) return await fin("se_anularia", `Se anularía en el ERP el comprobante ${p.num_comp}, secuencial ${limpio(row.num_sec)}`);
+    // Antes de poner las cantidades en 0: qué devolver al stock (solo egresos que lo descontaron).
+    const devolver = (await client.query(MI_ANULAR_STOCK_SQL, [p.empresa, p.num_comp])).rows;
     const r = await client.query(MI_ANULAR_CABECERA_SQL, [p.empresa, p.transaccion, p.num_comp]);
     if (r.rowCount !== 1) return await fin("error", `El comprobante ${p.num_comp} cambió de estado en el ERP: vuelve a intentar`);
     await client.query(MI_ANULAR_LINEAS_SQL, [p.empresa, p.num_comp]);
+    for (const d of devolver) {
+      await client.query(MI_STOCK_UPDATE_SQL, [p.empresa, Number(d.sucursal), Number(d.bodega), limpio(d.producto), -Number(d.cantidad)]);
+    }
+    if (devolver.length) await client.query(MI_ANULAR_KARDEX_SQL, [p.empresa, p.num_comp]);
     return await fin("anulado", `Anulado en el ERP: comprobante ${p.num_comp}, secuencial ${limpio(row.num_sec)}`);
   } catch (e) {
     await client.query("ROLLBACK").catch(() => {});
