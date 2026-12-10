@@ -1,7 +1,7 @@
 // Service worker de Acuimachala: permite abrir sin señal Registrar (agua, muestreos, cosechas) y el
 // descargo de bodega. Solo guarda esas pantallas y los archivos estáticos de la app; los datos viajan
 // al servidor y nunca se guardan aquí.
-const CACHE = "zora-campo-v40";
+const CACHE = "zora-campo-v41";
 const CAMPO = "/registrar";
 const DESCARGO = "/bodega/descargo/nuevo";
 
