@@ -7,6 +7,12 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.39.1 — sin publicar
+
+- Prorrateo: al elegir **«Va a: Costos indirectos CIF»** (o cambiar la camaronera) la pantalla se actualiza sola y muestra enseguida los centros CIF de nivel 5 (por ejemplo CAM 12. MANTENIMIENTO, CAM 12. BOMBEO Y CANALES). Antes seguía mostrando las piscinas hasta pulsar «Ver reparto».
+
+Sin migración nueva (necesita 0046).
+
 ## 0.39.0 — sin publicar
 
 Costos › Prorrateo también reparte a los **centros de costos indirectos (CIF)** (Freddy, 2026-12-10).

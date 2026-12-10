@@ -6,6 +6,7 @@ import { fmt } from "@/lib/data";
 import { fmtDate } from "@/lib/format";
 import type { supabaseServer } from "@/lib/supabase/server";
 import { anularProrrateo, prorratearDescargos } from "../actions";
+import { AutoSelect } from "./AutoSelect";
 
 type SupabaseClient = Awaited<ReturnType<typeof supabaseServer>>;
 
@@ -101,7 +102,7 @@ export async function DescargosPorProrratear({ db, cid, sp, today, farms, here }
         {pend.length === 0 ? (
           <p className="panel-body empty">No hay descargos por prorratear.</p>
         ) : (
-          <form method="get" action="/costos/prorrateo" className="panel-body stack">
+          <form key={`${cif ? "cif" : "corridas"}-${cam}`} method="get" action="/costos/prorrateo" className="panel-body stack">
             <input type="hidden" name="pv" value="1" />
             <div className="table-wrap">
               <table className="data">
@@ -124,16 +125,16 @@ export async function DescargosPorProrratear({ db, cid, sp, today, farms, here }
             <div className="form-grid">
               <label>Fecha del prorrateo<input type="date" name="fecha" defaultValue={fecha} max={today} /></label>
               <label>Camaronera
-                <select name="cam" defaultValue={cam}>
+                <AutoSelect name="cam" defaultValue={cam}>
                   <option value="">Todas</option>
                   {farms.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-                </select>
+                </AutoSelect>
               </label>
               <label>Va a
-                <select name="destino" defaultValue={cif ? "cif" : "corridas"}>
+                <AutoSelect name="destino" defaultValue={cif ? "cif" : "corridas"}>
                   <option value="corridas">Corridas (piscinas)</option>
                   <option value="cif">Costos indirectos CIF (901 a 905)</option>
-                </select>
+                </AutoSelect>
               </label>
               {!cif && (
                 <>
