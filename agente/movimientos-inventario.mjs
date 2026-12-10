@@ -335,11 +335,11 @@ export async function movimientoInventario(client, p) {
 //  - Si el egreso tiene asiento contable (minv_comp_cont distinto de vacío y de 0), no se anula.
 //  - Copia tal cual la cabecera y las líneas a saeminv_an y saedmov_an, antes de poner en cero.
 //  - Pone en cero los mismos campos que el ERP en saedmov y saeminv (estado '0').
-//  - Registra la anulación en saeuminv_an (empresa, sucursal, ejercicio, asiento, comprobante, usuario, fecha, 'AN').
+//  - Registra la anulación en saeuminv_an (empresa, sucursal, ejercicio, asiento, comprobante, usuario web = usuario_id, fecha, 'AN').
 //  - Devuelve el stock a saeprbo y pone el kardex en 0 (desde 1.8.0, solo si el egreso descontó stock).
 export const MI_ANULAR_BUSCAR_SQL = `
 SELECT minv_num_comp AS num_comp, minv_num_sec AS num_sec, minv_est_minv AS estado, minv_comp_cont AS asiento,
-       minv_cod_sucu AS sucursal, minv_cod_ejer AS ejercicio, minv_cod_usua AS usuario
+       minv_cod_sucu AS sucursal, minv_cod_ejer AS ejercicio, minv_user_web AS usuario
 FROM public.saeminv
 WHERE minv_cod_empr = $1 AND minv_cod_tran = $2 AND minv_num_comp = $3 AND minv_cm2_minv = $4`;
 
@@ -471,9 +471,10 @@ export async function anularEgreso(client, p) {
       await client.query(MI_STOCK_UPDATE_SQL, [p.empresa, Number(d.sucursal), Number(d.bodega), limpio(d.producto), -Number(d.cantidad)]);
     }
     if (devolver.length) await client.query(MI_ANULAR_KARDEX_SQL, [p.empresa, p.num_comp]);
-    // Usuario del ERP de quien anula (por la cédula); si no tiene, el que grabó el egreso.
+    // Usuario de quien anula: el ERP guarda en uminv_usua_uminv el usuario_id de comercial.usuario (el del login web,
+    // Freddy 2026-12-10: con usua_cod_usua salía el nombre de otra persona). Si no hay cédula, el usuario web que grabó el egreso.
     const usu = p.cedula ? (await client.query(MI_USUARIO_SQL, [p.cedula])).rows[0] : null;
-    const usuario = usu?.codigo_usuario != null ? Number(usu.codigo_usuario) : row.usuario == null ? null : Number(row.usuario);
+    const usuario = usu?.usuario_web != null ? Number(usu.usuario_web) : row.usuario == null ? null : Number(row.usuario);
     const id = (await client.query(MI_ANULAR_ID_AUDITORIA_SQL)).rows[0];
     const auditoria = id && !id.automatico ? MI_ANULAR_AUDITORIA_ID_SQL : MI_ANULAR_AUDITORIA_SQL;
     await client.query(auditoria, [p.empresa, Number(row.sucursal), Number(row.ejercicio), p.num_comp, usuario]);

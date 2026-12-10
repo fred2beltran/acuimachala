@@ -7,6 +7,12 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.33.1 — sin publicar
+
+- La anulación en el ERP graba en `saeuminv_an.uminv_usua_uminv` el `usuario_id` de `comercial.usuario` de quien anula (el usuario web, como el ERP), no `usua_cod_usua`: con ese número el ERP mostraba el nombre de otra persona. Agente 1.9.1.
+
+Sin migración nueva.
+
 ## 0.33.0 — sin publicar
 
 Anular un descargo que ya está en el ERP lo hace igual que la anulación del propio ERP (Freddy, 2026-12-10, `eliminar_movimiento`).
