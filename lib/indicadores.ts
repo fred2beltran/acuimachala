@@ -79,6 +79,27 @@ export const INDICADORES = {
     ejemplo: "16.000 lb en 8 ha → 2.000 lb por hectárea.",
     tip: "Sirve para comparar piscinas de distinto tamaño.",
   },
+  talla: {
+    title: "Talla",
+    que: "Cuántos camarones enteros hacen una libra. Mientras más grande el camarón, menos entran.",
+    calculo: "453,6 g (una libra) ÷ peso promedio del último muestreo.",
+    ejemplo: "Camarón de 15 g → 453,6 ÷ 15 = 30 camarones por libra.",
+    tip: "Es como se negocia el precio con la empacadora: compara la talla con la tabla de precios.",
+  },
+  referencia: {
+    title: "Frente a la referencia",
+    que: "Si la piscina va más adelantada o atrasada que la curva de referencia, el mismo día de cultivo.",
+    calculo: "Peso del último muestreo − peso de la referencia ese día de cultivo. La referencia es la curva cargada en Ajustes o, si no hay, la mejor corrida anterior de la piscina o de la finca.",
+    ejemplo: "Día 60: la piscina pesa 9,2 g y la referencia 10,1 g → −0,9 g.",
+    tip: "Si se atrasa varias semanas seguidas, revisa alimento, agua y densidad.",
+  },
+  proyeccion: {
+    title: "Cosecha estimada",
+    que: "La fecha en que la piscina llegaría al peso objetivo de cosecha si sigue creciendo igual.",
+    calculo: "(Peso objetivo − peso actual) ÷ crecimiento semanal × 7 = días que faltan, contados desde el último muestreo. El peso objetivo se cambia en Ajustes (20 g si no se cargó).",
+    ejemplo: "Objetivo 20 g, pesa 12 g y crece 1,4 g por semana → 8 ÷ 1,4 × 7 = 40 días después del muestreo.",
+    tip: "Es una estimación: cambia con cada muestreo. Sirve para planificar la cosecha y la venta.",
+  },
   oxigeno: {
     title: "Oxígeno disuelto",
     que: "Cuánto oxígeno tiene el agua para que respire el camarón.",

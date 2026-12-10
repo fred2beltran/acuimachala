@@ -9,6 +9,7 @@ import { feedSignals, survivalSignals } from "@/lib/dashboard";
 import { bestReference, companyReference, growthPoints, weekStart, type Run } from "@/lib/crecimiento";
 import { rangesOf, waterSeries, weightSeries } from "@/lib/series";
 import { pondStatus, type Light } from "@/lib/pond-status";
+import { harvestProjection, harvestTarget } from "@/lib/proyeccion";
 
 export const metadata: Metadata = { title: "Inicio" };
 export const dynamic = "force-dynamic";
@@ -28,7 +29,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const now = new Date();
   const day = dayIn(now);
 
-  const [openRes, farmsRes, pondsRes, closedRes, refRes] = await Promise.all([
+  const [openRes, farmsRes, pondsRes, closedRes, refRes, targetRes] = await Promise.all([
     // Solo corridas sembradas: una corrida iniciada (en preparación) aún no tiene cultivo que controlar.
     supabase.from("cycles").select("id, pond_id, ponds(name)").eq("company_id", cid).is("closed_at", null).not("stocking_date", "is", null).order("stocking_date"),
     supabase.from("farms").select("id, code, name").eq("company_id", cid).order("code"),
@@ -37,7 +38,10 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     supabase.from("cycles").select("id, pond_id, stocking_date, closed_at, ponds(name)").eq("company_id", cid).not("closed_at", "is", null).not("stocking_date", "is", null).order("closed_at", { ascending: false }).limit(60),
     // Curva propia de la empresa (migración 0014); si no hay, se usa la mejor corrida anterior.
     supabase.from("growth_reference").select("day, weight_g").eq("company_id", cid).order("day"),
+    // Peso objetivo de cosecha (migración 0045); sin ella, 20 g.
+    supabase.from("companies").select("harvest_target_g").eq("id", cid).maybeSingle(),
   ]);
+  const targetG = harvestTarget(targetRes.error ? null : (targetRes.data as { harvest_target_g?: unknown } | null)?.harvest_target_g);
   const ownRef = companyReference(refRes.error ? [] : (refRes.data ?? []).map((x: any) => ({ d: Number(x.day), w: Number(x.weight_g) })));
   // Sin la migración 0009 no hay camaroneras: no se muestra ese filtro.
   const farmRows = (farmsRes.error ? [] : farmsRes.data ?? []) as Farm[];
@@ -60,6 +64,8 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     const signals = [...survivalSignals(data.samplings, Number(raw.cycle.larvae_stocked)), ...feedSignals(data.feedings, raw.cycle.stocking_date, day)];
     const status = pondStatus({ alerts, lastWaterAt: lastWater?.taken_at ?? null, lastSamplingDate: raw.samplings.find((s: { avg_weight_g: unknown }) => s.avg_weight_g != null)?.date ?? null, stockingDate: raw.cycle.stocking_date, now, signals });
     const stocking = raw.cycle.stocking_date as string;
+    // Último muestreo con peso (sin anulados), el mismo que usa el peso promedio de los indicadores.
+    const lastSampling = data.samplings.reduce<string | null>((a, s) => (s.avg_weight_g != null && (!a || s.date > a) ? s.date : a), null);
     return {
       id: c.id,
       pondId: c.pond_id,
@@ -78,6 +84,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
         sampledWeek: data.samplings.some((s) => s.avg_weight_g != null && s.date >= weekStart(day)),
       },
       reference: null,
+      projection: harvestProjection({ avgWeightG: k.avgWeightG, weeklyGrowthG: k.weeklyGrowthG, lastSamplingDate: lastSampling, targetG, today: day }),
       ej: ejemplosCiclo(data, k, { ...feedWeeks(data.feedings, day), lastWater, ranges }),
     };
   });

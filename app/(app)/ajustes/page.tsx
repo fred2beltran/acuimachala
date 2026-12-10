@@ -15,6 +15,7 @@ import { ConnectionForm, type ConnectionView } from "./ConnectionForm";
 import { deleteConnection, testSavedConnection } from "./conexiones-actions";
 import { DescargoBodegaAjustes } from "./DescargoBodegaAjustes";
 import { APP_COMMIT, APP_VERSION, migrationFiles, pendingMigrations } from "@/lib/version";
+import { DEFAULT_HARVEST_TARGET_G, HARVEST_TARGET_MAX_G, HARVEST_TARGET_MIN_G, harvestTarget } from "@/lib/proyeccion";
 
 const PLACEHOLDER = ["15 1,0", "30 3,2", "45 6,5", "60 10,1", "75 13,8", "90 17,5"].join(String.fromCharCode(10));
 
@@ -82,6 +83,23 @@ async function saveWaterLab(f: FormData) {
   redirect(`/ajustes?ok=${encodeURIComponent(on ? "Sección Laboratorio visible en el registro de agua" : "Sección Laboratorio oculta en el registro de agua")}#laboratorio`);
 }
 
+/** Peso objetivo de cosecha (g): con él, el Inicio estima la fecha de cosecha de cada piscina. */
+async function saveHarvestTarget(f: FormData) {
+  "use server";
+  const { supabase, membership } = await requireCompany();
+  if (membership.role !== "admin") redirect("/");
+  const g = Number(String(f.get("harvest_target_g") ?? "").trim().replace(",", "."));
+  if (!Number.isFinite(g) || g < HARVEST_TARGET_MIN_G || g > HARVEST_TARGET_MAX_G)
+    redirect("/ajustes?error=" + encodeURIComponent(`El peso objetivo debe estar entre ${HARVEST_TARGET_MIN_G} y ${HARVEST_TARGET_MAX_G} g`) + "#objetivo");
+  const { error } = await supabase.from("companies").update({ harvest_target_g: Math.round(g * 100) / 100 }).eq("id", membership.company_id);
+  if (error) {
+    const msg = error.code === "42703" || error.code === "PGRST204" || error.code === "42501" ? "Falta ejecutar la migración 0045_peso_objetivo_cosecha.sql en Supabase (completa, con el permiso del final)" : error.message;
+    redirect("/ajustes?error=" + encodeURIComponent(msg) + "#objetivo");
+  }
+  revalidatePath("/");
+  redirect(`/ajustes?ok=${encodeURIComponent(`Peso objetivo de cosecha: ${String(Math.round(g * 100) / 100).replace(".", ",")} g`)}#objetivo`);
+}
+
 /** Guarda la curva de referencia propia (reemplaza la anterior). Vacía, vuelve a la mejor corrida. */
 async function saveReference(f: FormData) {
   "use server";
@@ -142,6 +160,9 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const labRes = await supabase.from("companies").select("water_lab").eq("id", membership.company_id).maybeSingle();
   const labMissing = !!labRes.error;
   const waterLab = !labMissing && (labRes.data as { water_lab?: boolean } | null)?.water_lab === true;
+  const targetRes = await supabase.from("companies").select("harvest_target_g").eq("id", membership.company_id).maybeSingle();
+  const targetMissing = !!targetRes.error;
+  const targetG = harvestTarget((targetRes.data as { harvest_target_g?: unknown } | null)?.harvest_target_g);
   return (
     <>
       <header className="page-head">
@@ -267,6 +288,21 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
             </div>
           )}
           {!refRes.error && <div className="panel-actions"><SubmitButton>Guardar curva</SubmitButton></div>}
+        </section>
+      </form>
+
+      <form action={saveHarvestTarget} className="settings">
+        <section className="panel" aria-labelledby="objetivo-t" id="objetivo">
+          <header className="panel-head">
+            <h2 id="objetivo-t">Cosecha estimada</h2>
+            <span className="panel-meta">{String(targetG).replace(".", ",")} g</span>
+          </header>
+          <p className="panel-note">El Inicio estima, con el crecimiento semanal de cada piscina, la fecha en que llega a este peso. Vale para todas las piscinas de la camaronera.</p>
+          {targetMissing && <p className="panel-note">Para guardar este ajuste hay que ejecutar la migración <b>0045_peso_objetivo_cosecha.sql</b> en Supabase. Mientras tanto se usan {DEFAULT_HARVEST_TARGET_G} g.</p>}
+          <div className="panel-body">
+            <label className="field-narrow">Peso objetivo de cosecha (g)<input name="harvest_target_g" type="number" inputMode="decimal" step="0.1" min={HARVEST_TARGET_MIN_G} max={HARVEST_TARGET_MAX_G} defaultValue={targetG} required /></label>
+          </div>
+          <div className="panel-actions"><SubmitButton>Guardar</SubmitButton></div>
         </section>
       </form>
       <DescargoBodegaAjustes db={supabase} cid={membership.company_id} />

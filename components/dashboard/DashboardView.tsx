@@ -7,6 +7,7 @@ import { Sparkline } from "@/components/Sparkline";
 import { IconFeed, IconField, IconSample, IconWater } from "@/components/icons";
 import { accionHref, type Accion } from "@/lib/acciones";
 import { todayProgress, vsReference, type GrowthPoint, type Reference, type TodayFlags } from "@/lib/crecimiento";
+import { countPerLb, type Projection } from "@/lib/proyeccion";
 import { IndicatorInfo } from "@/components/IndicatorInfo";
 import { Delta, Metric } from "@/components/Metric";
 import { fmt } from "@/lib/data";
@@ -17,8 +18,10 @@ import type { CycleKpis, WaterRanges } from "@/lib/kpis";
 import { LIGHT_LABEL, todoFor, type Light, type PondStatus, type Todo } from "@/lib/pond-status";
 import type { Point } from "@/lib/series";
 
-// Vista del Inicio (gerencia): bento de indicadores, control de piscinas (con el semáforo de
-// cada una y su «Qué hacer» detrás de un «+») y panel lateral de detalle. Solo presenta: los datos llegan calculados desde la página.
+// Vista del Inicio (gerencia), en el orden de las plataformas del sector: primero lo que hay que
+// atender hoy (semáforo y registros que faltan), luego los indicadores de la finca y el control
+// de piscinas por camaronera (talla, referencia y cosecha estimada); la curva y el detalle van en
+// el panel lateral de cada piscina. Solo presenta: los datos llegan calculados desde la página.
 
 export type PondRow = {
   id: string;
@@ -39,6 +42,8 @@ export type PondRow = {
   today: TodayFlags;
   /** Mejor corrida anterior (de la piscina o de la finca), o null si no hay. */
   reference: Reference | null;
+  /** Cosecha estimada con el peso objetivo (lib/proyeccion.ts). */
+  projection: Projection;
   /** Ejemplos del «+» con los números de esta piscina (lib/ejemplos.ts). */
   ej: Ejemplos;
 };
@@ -93,9 +98,14 @@ export function DashboardView({ company, day, rows: allRows, farms, ranges, isAd
   const filter = FILTERS.some((f) => f.id === estado) ? (estado as "todas" | Light) : "todas";
   const visible = filter === "todas" ? rows : rows.filter((r) => r.status.light === filter);
   const selected = ver ? allRows.find((r) => r.id === ver) : undefined;
-  // La curva: la piscina filtrada, la abierta en el panel o la que más atención pide.
-  const focus = (pondId ? rows[0] : undefined) ?? (selected && rows.includes(selected) ? selected : undefined) ?? rows[0];
-  const focusVs = focus?.reference ? vsReference(focus.growth, focus.reference.points) : null;
+  const selectedVs = selected?.reference ? vsReference(selected.growth, selected.reference.points) : null;
+  // Control de piscinas agrupado por camaronera (P01 se repite entre fincas); con una sola, sin grupos.
+  const farmLabel = new Map(farms.map((f) => [f.id, f.label]));
+  const groupIds = [...farms.map((f) => f.id as string | null), null].filter((id) => visible.some((r) => r.farmId === id));
+  const groups = groupIds.length > 1
+    ? groupIds.map((id) => ({ id, label: id ? farmLabel.get(id) ?? "Camaronera" : "Sin camaronera", rows: visible.filter((r) => r.farmId === id) }))
+    : [{ id: "todas", label: "", rows: visible }];
+  const attention = count("rojo") + count("amarillo");
   const qs = (p: Record<string, string | undefined>) => {
     const u = new URLSearchParams();
     Object.entries({ camaronera: farmId, piscina: pondId, ...p }).forEach(([k, v]) => v && u.set(k, v));
@@ -139,39 +149,25 @@ export function DashboardView({ company, day, rows: allRows, farms, ranges, isAd
         </section>
       ) : (
         <>
-          <section className="bento" aria-label="Resumen de la finca">
-            <article className="tile tile-wide">
-              <p className="tile-label">Biomasa en pie<IndicatorInfo k="biomasa" scope="t" ejemplo={ejFinca.biomasa} /></p>
-              <p className="tile-value">{fmt(totals.biomassLb)}<span className="unit">lb</span></p>
-              <p className="tile-foot">Libras de camarón en las piscinas hoy · {fmt(totals.ha, 1)} ha en producción</p>
-            </article>
-            <article className="tile">
-              <p className="tile-label">FCR de la finca<IndicatorInfo k="fcr" scope="t" ejemplo={ejFinca.fcr} /></p>
-              <p className="tile-value">{fmt(totals.fcr, 2)}</p>
-              <p className="tile-foot">kg de alimento por cada kg de camarón (menos es mejor)</p>
-            </article>
-            <article className="tile">
-              <p className="tile-label">Supervivencia<IndicatorInfo k="supervivencia" scope="t" ejemplo={ejFinca.supervivencia} /></p>
-              <p className="tile-value">{totals.survivalPct == null ? "—" : <>{fmt(totals.survivalPct, 1)}<span className="unit">%</span></>}</p>
-              <p className="tile-foot">{totals.survivalPct == null ? "Falta un conteo de población" : "Camarones vivos de cada 100 sembrados"}</p>
-            </article>
-            <article className="tile tile-wide tile-full">
-              <div className="tile-row">
-                <div>
-                  <p className="tile-label">Alimento, últimos 7 días<IndicatorInfo k="alimento7" scope="t" ejemplo={ejFinca.alimento7} /></p>
-                  <p className="tile-value">{fmt(feed7)}<span className="unit">kg</span></p>
-                </div>
-                <Sparkline values={farmFeed.map((d) => d.y)} width={160} height={44} area className="spark-lg" />
+          <section className="panel hoy" aria-labelledby="hoy">
+            <header className="panel-head"><h2 id="hoy">Hoy</h2><span className="panel-meta">{progress.total} {progress.total === 1 ? "piscina sembrada" : "piscinas sembradas"}</span></header>
+              <div className="hoy-estado">
+                <p className="today-line"><b>Estado de las piscinas</b></p>
+                {attention === 0 ? (
+                  <p className="hoy-ok"><span className="status verde">{LIGHT_LABEL.verde}</span> Todas al día</p>
+                ) : (
+                  <ul className="hoy-luces">
+                    {(["rojo", "amarillo"] as const).filter((l) => count(l) > 0).map((l) => (
+                      <li key={l}>
+                        <Link href={`${qs({ estado: l })}#control`} scroll={false}>
+                          <span className={`status ${l}`}>{LIGHT_LABEL[l]}</span>
+                          <b>{count(l)}</b><span className="muted">{count(l) === 1 ? "piscina" : "piscinas"}</span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
-              <p className="tile-foot">
-                {feedDelta == null ? "Sin datos de la semana anterior" : <><Delta value={feedDelta} /> frente a los 7 días anteriores</>}
-              </p>
-            </article>
-          </section>
-
-          <div className="dash-pair">
-            <section className="panel" aria-labelledby="hoy">
-              <header className="panel-head"><h2 id="hoy">Registros de hoy</h2><span className="panel-meta">{progress.total} {progress.total === 1 ? "piscina sembrada" : "piscinas sembradas"}</span></header>
               <ul className="today-list">
                 {TODAY_ITEMS.map((it) => {
                   const done = progress[it.key];
@@ -192,31 +188,42 @@ export function DashboardView({ company, day, rows: allRows, farms, ranges, isAd
                   );
                 })}
               </ul>
-            </section>
+          </section>
 
-            {focus && (
-              <section className="panel" aria-labelledby="curva">
-                <header className="panel-head">
-                  <h2 id="curva">Curva de crecimiento · {focus.pond}</h2>
-                  {focusVs && (
-                    <span className={`status ${focusVs.diffPct <= -10 ? "amarillo" : "verde"}`}>
-                      {focusVs.diffG >= 0 ? "+" : "−"}{fmt(Math.abs(focusVs.diffG), 1)} g frente a la referencia
-                    </span>
-                  )}
-                </header>
-                <div className="panel-body">
-                  <GrowthChart title="Peso promedio (g) por día de cultivo" points={focus.growth} reference={focus.reference ? { label: refLabel(focus.reference), points: focus.reference.points } : null} />
+          <section className="bento bento-4" aria-label="Resumen de la finca">
+            <article className="tile">
+              <p className="tile-label">Biomasa en pie<IndicatorInfo k="biomasa" scope="t" ejemplo={ejFinca.biomasa} /></p>
+              <p className="tile-value">{fmt(totals.biomassLb)}<span className="unit">lb</span></p>
+              <p className="tile-foot">Libras de camarón en las piscinas hoy · {fmt(totals.ha, 1)} ha</p>
+            </article>
+            <article className="tile">
+              <p className="tile-label">FCR de la finca<IndicatorInfo k="fcr" scope="t" ejemplo={ejFinca.fcr} /></p>
+              <p className="tile-value">{fmt(totals.fcr, 2)}</p>
+              <p className="tile-foot">kg de alimento por kg de camarón (menos es mejor)</p>
+            </article>
+            <article className="tile">
+              <p className="tile-label">Supervivencia<IndicatorInfo k="supervivencia" scope="t" ejemplo={ejFinca.supervivencia} /></p>
+              <p className="tile-value">{totals.survivalPct == null ? "—" : <>{fmt(totals.survivalPct, 1)}<span className="unit">%</span></>}</p>
+              <p className="tile-foot">{totals.survivalPct == null ? "Falta un conteo de población" : "Vivos de cada 100 sembrados"}</p>
+            </article>
+            <article className="tile">
+              <p className="tile-label">Rendimiento<IndicatorInfo k="rendimiento" scope="t" /></p>
+              <p className="tile-value">{totals.lbHa == null ? "—" : <>{fmt(totals.lbHa)}<span className="unit">lb/ha</span></>}</p>
+              <p className="tile-foot">{totals.lbHa == null ? "Falta un muestreo con peso" : "Libras por hectárea, en pie y cosechadas"}</p>
+            </article>
+            <article className="tile tile-wide tile-full">
+              <div className="tile-row">
+                <div>
+                  <p className="tile-label">Alimento, últimos 7 días<IndicatorInfo k="alimento7" scope="t" ejemplo={ejFinca.alimento7} /></p>
+                  <p className="tile-value">{fmt(feed7)}<span className="unit">kg</span></p>
                 </div>
-                <p className="panel-foot">
-                  {focusVs
-                    ? `Al día ${focusVs.d}: ${fmt(Math.abs(focusVs.diffPct), 0)} % ${focusVs.diffG >= 0 ? "por encima" : "por debajo"} de la referencia. `
-                    : focus.reference ? "La referencia no llega a este día de cultivo. " : "Aún no hay una corrida cerrada con 3 muestreos o más para comparar; puedes cargar tu propia curva en Ajustes. "}
-                  {!pondId && rows.length > 1 && "Elige una piscina en el filtro para ver su curva."}
-                </p>
-              </section>
-            )}
-          </div>
-
+                <Sparkline values={farmFeed.map((d) => d.y)} width={160} height={44} area className="spark-lg" />
+              </div>
+              <p className="tile-foot">
+                {feedDelta == null ? "Sin datos de la semana anterior" : <><Delta value={feedDelta} /> frente a los 7 días anteriores</>}
+              </p>
+            </article>
+          </section>
 
           <section className="panel" aria-labelledby="control">
             <header className="panel-head">
@@ -238,31 +245,20 @@ export function DashboardView({ company, day, rows: allRows, farms, ranges, isAd
                     <th scope="col" className="num">Días</th>
                     <th scope="col" className="num">Peso</th>
                     <th scope="col" className="num hide-sm">g/sem</th>
+                    <th scope="col" className="num hide-sm">Vs. ref.</th>
                     <th scope="col" className="num hide-sm">Superv.</th>
                     <th scope="col" className="num">FCR</th>
                     <th scope="col" className="num hide-sm">Biomasa</th>
+                    <th scope="col" className="num">Cosecha<IndicatorInfo k="proyeccion" scope="th" /></th>
                   </tr>
                 </thead>
-                <tbody>
-                  {visible.map((r) => (
-                    <tr key={r.id} className={r.id === ver ? "is-selected" : undefined}>
-                      <th scope="row">
-                        <Link href={qs({ estado: estadoParam, ver: r.id })} scroll={false} className="row-link">{r.pond}</Link>
-                        <span className="cell-sub">{fmt(r.hectares, 1)} ha</span>
-                      </th>
-                      <td><span className="estado-cell"><span className={`status ${r.status.light}`}>{r.status.label}</span>{r.status.light !== "verde" && <StatusTodo row={r} />}</span></td>
-                      <td className="num">{r.k.daysOfCulture}</td>
-                      <td className="num">
-                        <span className="with-spark"><Sparkline values={r.weight.map((p) => p.y)} width={56} height={20} className="hide-sm" />{fmt(r.k.avgWeightG, 1)} g</span>
-                      </td>
-                      <td className="num hide-sm">{fmt(r.k.weeklyGrowthG, 2)}</td>
-                      <td className="num hide-sm">{r.k.survivalPct == null ? "sin conteo" : `${fmt(r.k.survivalPct, 1)} %`}</td>
-                      <td className="num">{fmt(r.k.fcr, 2)}</td>
-                      <td className="num hide-sm">{fmt(r.k.biomassLb)} lb</td>
-                    </tr>
-                  ))}
-                  {visible.length === 0 && <tr><td colSpan={8} className="muted">Ninguna piscina en este estado.</td></tr>}
-                </tbody>
+                {groups.map((g) => (
+                  <tbody key={g.id ?? "sin"}>
+                    {groups.length > 1 && <tr className="group-row"><th scope="rowgroup" colSpan={COLS}>{g.label} <span className="muted">· {g.rows.length} {g.rows.length === 1 ? "piscina" : "piscinas"}</span></th></tr>}
+                    {g.rows.map((r) => <PondTr key={r.id} r={r} selected={r.id === ver} href={qs({ estado: estadoParam, ver: r.id })} />)}
+                  </tbody>
+                ))}
+                {visible.length === 0 && <tbody><tr><td colSpan={COLS} className="muted">Ninguna piscina en este estado.</td></tr></tbody>}
               </table>
             </div>
           </section>
@@ -285,11 +281,14 @@ export function DashboardView({ company, day, rows: allRows, farms, ranges, isAd
           <h3 className="section-label">Producción</h3>
           <dl className="metric-grid">
             <Metric ej={selected.ej} info="peso" label="Peso promedio" value={`${fmt(selected.k.avgWeightG, 1)} g`} />
+            <Metric ej={selected.ej} info="talla" label="Talla" value={countPerLb(selected.k.avgWeightG) == null ? "—" : `${fmt(countPerLb(selected.k.avgWeightG))} cam/lb`} />
             <Metric ej={selected.ej} info="crecimiento" label="Crecimiento" value={`${fmt(selected.k.weeklyGrowthG, 2)} g/sem`} />
             <Metric ej={selected.ej} info="supervivencia" label="Supervivencia" value={selected.k.survivalPct == null ? "sin conteo" : `${fmt(selected.k.survivalPct, 1)} %`} />
             <Metric ej={selected.ej} info="biomasa" label="Biomasa" value={`${fmt(selected.k.biomassLb)} lb`} />
             <Metric ej={selected.ej} info="alimento" label="Alimento" value={`${fmt(selected.k.feedKg)} kg`} />
             <Metric ej={selected.ej} info="fcr" label="FCR" value={fmt(selected.k.fcr, 2)} />
+            <Metric ej={selected.ej} info="referencia" label="Frente a la referencia" value={selectedVs ? `${selectedVs.diffG >= 0 ? "+" : "−"}${fmt(Math.abs(selectedVs.diffG), 1)} g` : "—"} sub={selectedVs ? `Día ${selectedVs.d}` : undefined} />
+            <Metric ej={selected.ej} info="proyeccion" label="Cosecha estimada" value={projectionText(selected.projection)} sub={projectionSub(selected.projection)} />
           </dl>
           <GrowthChart title="Curva de crecimiento (g por día de cultivo)" points={selected.growth} reference={selected.reference ? { label: refLabel(selected.reference), points: selected.reference.points } : null} />
 
@@ -347,5 +346,49 @@ function StatusTodo({ row }: { row: PondRow }) {
         <Link href={accionHref(main.accion, row.id)} prefetch={false} className="btn btn-sm">Registrar {TODO_LABEL[main.accion]}</Link>
       </span>
     </>
+  );
+}
+
+const COLS = 10;
+
+/** Texto corto de la cosecha estimada. */
+function projectionText(p: Projection): string {
+  if (p.kind === "lista") return "Lista";
+  if (p.kind === "fecha") return fmtDate(p.date, { year: false });
+  return "—";
+}
+function projectionSub(p: Projection): string {
+  const obj = `objetivo ${fmt(p.targetG, 1)} g`;
+  if (p.kind === "lista") return `Llegó al ${obj}`;
+  if (p.kind === "fecha") return `${p.daysLeft === 0 ? "ya debería estar" : `en ${p.daysLeft} ${p.daysLeft === 1 ? "día" : "días"}`} · ${obj}`;
+  return p.reason;
+}
+
+/** Fila del control de piscinas: estado con su «+», talla bajo el peso, referencia y cosecha estimada. */
+function PondTr({ r, selected, href }: { r: PondRow; selected: boolean; href: string }) {
+  const vs = r.reference ? vsReference(r.growth, r.reference.points) : null;
+  const talla = countPerLb(r.k.avgWeightG);
+  const p = r.projection;
+  return (
+    <tr className={selected ? "is-selected" : undefined}>
+      <th scope="row">
+        <Link href={href} scroll={false} className="row-link">{r.pond}</Link>
+        <span className="cell-sub">{fmt(r.hectares, 1)} ha</span>
+      </th>
+      <td><span className="estado-cell"><span className={`status ${r.status.light}`}>{r.status.label}</span>{r.status.light !== "verde" && <StatusTodo row={r} />}</span></td>
+      <td className="num">{r.k.daysOfCulture}</td>
+      <td className="num">
+        <span className="with-spark"><Sparkline values={r.weight.map((x) => x.y)} width={56} height={20} className="hide-sm" />{fmt(r.k.avgWeightG, 1)} g</span>
+        {talla != null && <span className="cell-sub">{fmt(talla)} cam/lb</span>}
+      </td>
+      <td className="num hide-sm">{fmt(r.k.weeklyGrowthG, 2)}</td>
+      <td className="num hide-sm">{vs ? <span className="delta" title={`Día ${vs.d}, frente a la referencia`}><span aria-hidden="true">{vs.diffG >= 0 ? "▲" : "▼"}</span> {vs.diffG >= 0 ? "+" : "−"}{fmt(Math.abs(vs.diffG), 1)} g</span> : <span className="muted">—</span>}</td>
+      <td className="num hide-sm">{r.k.survivalPct == null ? "sin conteo" : `${fmt(r.k.survivalPct, 1)} %`}</td>
+      <td className="num">{fmt(r.k.fcr, 2)}</td>
+      <td className="num hide-sm">{fmt(r.k.biomassLb)} lb</td>
+      <td className="num">
+        {p.kind === "lista" ? <span className="status verde">Lista</span> : p.kind === "fecha" ? <>{fmtDate(p.date, { year: false })}<span className="cell-sub">{p.daysLeft === 0 ? "ya" : `en ${p.daysLeft} d`}</span></> : <span className="muted" title={p.reason}>—</span>}
+      </td>
+    </tr>
   );
 }

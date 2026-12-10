@@ -44,6 +44,15 @@ describe("farmTotals", () => {
     // por larvas sembradas: (800.000 + 1.500.000) / 4.000.000
     expect(t.survivalPct).toBeCloseTo(57.5, 5);
   });
+  it("libras por hectárea ponderadas por área, sin las piscinas sin dato", () => {
+    const t = farmTotals([
+      { k: k({ yieldLbHa: 2000 }), hectares: 10 },
+      { k: k({ yieldLbHa: 500 }), hectares: 5 },
+      { k: k({ yieldLbHa: null }), hectares: 8 },
+    ]);
+    expect(t.lbHa).toBeCloseTo((20_000 + 2_500) / 15, 5);
+    expect(farmTotals([{ k: k({}), hectares: 3 }]).lbHa).toBeNull();
+  });
   it("pctChange", () => { expect(pctChange(110, 100)).toBeCloseTo(10); expect(pctChange(5, 0)).toBeNull(); });
 });
 
