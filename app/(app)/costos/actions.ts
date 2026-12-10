@@ -434,12 +434,16 @@ export async function prorratearDescargos(f: FormData) {
     cycle_ids: f.getAll("pis").map(String).filter(Boolean),
     stage: str(f, "etapa") ?? "30",
     note: str(f, "nota"),
+    // Destino «cif»: centros de costos indirectos 901–905 en vez de corridas (migración 0046).
+    destino: str(f, "destino") === "cif" ? "cif" : "corridas",
+    center_ids: f.getAll("cc").map(String).filter(Boolean),
   };
   if (p.line_ids.length === 0) fail(volver, "Elige al menos un descargo por prorratear.");
+  if (p.destino === "cif" && p.center_ids.length === 0) fail(volver, "Elige al menos un centro de costos indirectos (901 a 905).");
   const { error } = await db.rpc("prorratear", { cid, p });
   if (error) fail(volver, proFriendly(error));
   revalidatePath("/diarios");
-  done(PRO_PATH, "Prorrateo aplicado: el costo quedó en las corridas y su diario de tipo Prorrateo está en Diarios");
+  done(PRO_PATH, `Prorrateo aplicado: el costo quedó en ${p.destino === "cif" ? "los centros de costos indirectos" : "las corridas"} y su diario de tipo Prorrateo está en Diarios`);
 }
 
 export async function anularProrrateo(f: FormData) {

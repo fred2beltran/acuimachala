@@ -28,7 +28,7 @@ export default async function ProrrateoPage({ searchParams }: { searchParams: Pr
 
   return (
     <>
-      <CostosHead active="/costos/prorrateo" title="Prorrateo" sub="Reparte entre las corridas los descargos de bodega sin centro de costo" period={period} status={status} today={day} />
+      <CostosHead active="/costos/prorrateo" title="Prorrateo" sub="Reparte los descargos de bodega sin centro de costo entre las corridas o a los centros CIF" period={period} status={status} today={day} />
       <Flash ok={sp.ok} error={sp.error} />
       <DescargosPorProrratear db={db} cid={cid} sp={sp} today={day} farms={(farmsRes.data ?? []) as { id: string; name: string }[]} here={here} />
     </>
