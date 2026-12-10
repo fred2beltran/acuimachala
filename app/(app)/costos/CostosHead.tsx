@@ -9,7 +9,6 @@ const TABS = [
   { href: "/cuentas-contables", label: "Cuentas contables" },
   { href: "/diarios", label: "Diarios" },
   { href: "/centros-erp", label: "Centros en el ERP" },
-  { href: "/costos/registros", label: "Costos manuales (histórico)" },
 ] as const;
 type TabHref = (typeof TABS)[number]["href"];
 

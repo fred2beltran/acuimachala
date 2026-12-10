@@ -7,6 +7,15 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.38.0 — sin publicar
+
+Se quita la pestaña **Costos manuales (histórico)** de Costos y contabilidad (Freddy, 2026-12-10): los costos entran solo por el ERP (descargo de bodega, siembra).
+
+- Se eliminan la pantalla `/costos/registros`, sus acciones (registrar, editar, anular, copiar recurrentes, agregar categoría o proveedor) y el formulario `CostForm`, que ya no usaba ninguna otra pantalla.
+- No se borra ningún dato: los costos manuales antiguos siguen en el libro de costos, en los totales de cada centro y corrida, en el Historial de cada ciclo y en los diarios ya generados.
+
+Sin migración nueva.
+
 ## 0.37.0 — sin publicar
 
 Costos › Centros de costos queda solo con el reporte (Freddy, 2026-12-10).
