@@ -14,7 +14,7 @@
 --   Diario: Debe 5.1.03.01.001 CAPACIDAD NO UTILIZADA Y MORTALIDAD ANORMAL con el centro .90 / Haber 1.2.03.01.001
 --   por etapa.
 -- - Cierre de la corrida (.50): lo que quede en 1.2.03.01.001 (costos llegados después de la final) va en un
---   ajuste de cierre: Debe la cuenta de costo de ventas del camarón (con cosecha final) o la de mortalidad
+--   ajuste de cierre: Debe 5.1.01.01.001 COSTO DE VENTAS CAMARÓN ENTERO (con cosecha final) o la de mortalidad
 --   anormal (corrida sin cosecha) con el centro .50 / Haber 1.2.03.01.001 por etapa. Al reabrir, se anula.
 -- - El costo de una cosecha queda fijo cuando su diario se exporta. Mientras no, cambia si se corrige la cosecha,
 --   se anula o se registra antes otra cosecha o una mortalidad.
@@ -57,8 +57,8 @@ alter table public.inventory_settings
   add column if not exists animals_name           text default 'ANIMALES VIVOS EN CRECIMIENTO',
   add column if not exists mortality_account      text default '5.1.03.01.001',
   add column if not exists mortality_name         text default 'CAPACIDAD NO UTILIZADA Y MORTALIDAD ANORMAL',
-  add column if not exists close_account          text,
-  add column if not exists close_name             text;
+  add column if not exists close_account          text default '5.1.01.01.001',
+  add column if not exists close_name             text default 'COSTO DE VENTAS CAMARÓN ENTERO';
 
 -- 2. Tablas -----------------------------------------------------------------------------------------------------
 
@@ -212,7 +212,8 @@ language sql stable security definer set search_path = public as $$
          coalesce(nullif(trim(s.harvest_cola_account), ''), '1.1.07.01.002'),   coalesce(s.harvest_cola_name, 'CAMARÓN COLA COSECHADO'),
          coalesce(nullif(trim(s.animals_account), ''), '1.2.03.01.001'),        coalesce(s.animals_name, 'ANIMALES VIVOS EN CRECIMIENTO'),
          coalesce(nullif(trim(s.mortality_account), ''), '5.1.03.01.001'),      coalesce(s.mortality_name, 'CAPACIDAD NO UTILIZADA Y MORTALIDAD ANORMAL'),
-         nullif(trim(s.close_account), ''), s.close_name
+         case when s.company_id is null then '5.1.01.01.001' else nullif(trim(s.close_account), '') end,
+         coalesce(s.close_name, case when s.company_id is null then 'COSTO DE VENTAS CAMARÓN ENTERO' end)
     from (select 1) one left join public.inventory_settings s on s.company_id = cid
 $$;
 

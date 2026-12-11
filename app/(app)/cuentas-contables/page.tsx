@@ -157,8 +157,8 @@ export default async function CuentasContablesPage({ searchParams }: { searchPar
                 <label>Nombre<input name="animals_name" defaultValue={inv.animals_name ?? "ANIMALES VIVOS EN CRECIMIENTO"} /></label>
                 <label>Mortalidad anormal<input name="mortality_account" defaultValue={inv.mortality_account ?? "5.1.03.01.001"} required pattern="[0-9]+(\.[0-9]+)*" inputMode="decimal" /></label>
                 <label>Nombre<input name="mortality_name" defaultValue={inv.mortality_name ?? "CAPACIDAD NO UTILIZADA Y MORTALIDAD ANORMAL"} /></label>
-                <label>Costo de ventas (ajuste de cierre)<input name="close_account" defaultValue={inv.close_account ?? ""} placeholder="Ej. 5.1.01.01.001" pattern="[0-9]+(\.[0-9]+)*" inputMode="decimal" /></label>
-                <label>Nombre<input name="close_name" defaultValue={inv.close_name ?? ""} /></label>
+                <label>Costo de ventas (ajuste de cierre)<input name="close_account" defaultValue={inv.close_account ?? "5.1.01.01.001"} placeholder="5.1.01.01.001" pattern="[0-9]+(\.[0-9]+)*" inputMode="decimal" /></label>
+                <label>Nombre<input name="close_name" defaultValue={inv.close_name ?? "COSTO DE VENTAS CAMARÓN ENTERO"} /></label>
                 <div className="form-end"><SubmitButton>Guardar cuentas</SubmitButton></div>
               </form>
             </section>

@@ -137,15 +137,20 @@ select (save_feed_issue(jsonb_build_object('company_id', :'company_a', 'warehous
   'lines', jsonb_build_array(jsonb_build_object('item_code', 'CAL', 'item_name', 'Cal', 'unit', 'kg', 'unit_name', 'KG', 'kind', 'insumo',
                                                 'cycle_id', :'cy', 'phase_code', '30', 'qty', 10, 'unit_cost', 10)))))->>'id' as d5 \gset
 select confirm_feed_issue(:'d5', '{"CAL": 100000}') is not null as ok;
-update cycles set closed_at = '2026-12-10' where id = :'cy';
 reset role;
+-- Sin cuenta de costo de ventas el ajuste queda incompleto (la cuenta por defecto es 5.1.01.01.001).
+update inventory_settings set close_account = null, close_name = null where company_id = :'company_a';
+update cycles set closed_at = '2026-12-10' where id = :'cy';
 do $$ declare a record; e record; begin
   select * into a from corrida_ajustes where cycle_id = current_setting('t.cy')::uuid and kind = 'cierre' and status = 'activo';
   if a.amount <> 100 then raise exception 'FALLO: ajuste de cierre (%)', a.amount; end if;
   select * into e from accounting_entries where source = 'ajuste_corrida' and source_id = a.id;
   if e.status <> 'incompleto' or e.missing not like 'Elige la cuenta de costo de ventas%' then raise exception 'FALLO: cierre sin cuenta (% %)', e.status, e.missing; end if;
 end $$;
-update inventory_settings set close_account = '5.1.01.01.001', close_name = 'COSTO DE VENTAS CAMARON' where company_id = :'company_a';
+update inventory_settings set close_account = '5.1.01.01.001', close_name = 'COSTO DE VENTAS CAMARÓN ENTERO' where company_id = :'company_a';
+do $$ begin
+  if (select h.close from harvest_accounts((select id from companies where name = 'Camaronera B')) h) <> '5.1.01.01.001' then raise exception 'FALLO: cuenta de cierre por defecto'; end if;
+end $$;
 set role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
 select accounting_rebuild(:'company_a', '2026-12-01', '2026-12-31') > 0 as ok;
