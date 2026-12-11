@@ -65,6 +65,26 @@ export async function saveProrrateoAccount(f: FormData) {
   done("Cuenta del prorrateo guardada");
 }
 
+/** Cuentas del diario de la cosecha, la mortalidad anormal y el ajuste de cierre (migración 0048). */
+export async function saveHarvestAccounts(f: FormData) {
+  const { db, cid } = await admin();
+  const keys = ["harvest_entero", "harvest_cola", "animals", "mortality", "close"] as const;
+  const row: Record<string, string | null> = {};
+  for (const k of keys) {
+    const account = str(f, `${k}_account`);
+    if (account && !isAccount(account)) fail(`La cuenta ${account} debe ser un código como 1.2.03.01.001.`);
+    if (!account && k !== "close") fail("Las cuentas de la cosecha y de la mortalidad son obligatorias; solo la del ajuste de cierre puede quedar vacía.");
+    row[`${k}_account`] = account;
+    row[`${k}_name`] = str(f, `${k}_name`);
+  }
+  const { error } = await db.from("inventory_settings").upsert({ company_id: cid, ...row }, { onConflict: "company_id" });
+  if (error) fail(error.code === "42703" || error.code === "PGRST204" ? "Falta ejecutar la migración 0048_cosecha_costeo.sql en Supabase." : error);
+  // Los diarios de cosechas, mortalidades y cierres no exportados se vuelven a armar con las cuentas nuevas.
+  await db.rpc("accounting_rebuild", { cid, d1: "2000-01-01", d2: "2999-12-31" });
+  revalidatePath("/diarios");
+  done("Cuentas de la cosecha guardadas");
+}
+
 /** Crea o cambia las cuentas de un producto. */
 export async function saveAccount(f: FormData) {
   const { db, cid } = await admin();

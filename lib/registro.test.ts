@@ -67,8 +67,20 @@ describe("muestreo (grameo y población)", () => {
 
 describe("cosecha", () => {
   it("avisa libras por hectárea fuera de lo normal", () => {
-    expect(buildRecord("harvests", { date: "2026-12-03", pounds: "400000", avg_weight_g: "22", price_per_lb: "2" }, ctx).warnings[0]).toMatch(/lb por hectárea/);
-    expect(buildRecord("harvests", { date: "2026-12-03", pounds: "40000", avg_weight_g: "22", price_per_lb: "2" }, ctx).warnings).toEqual([]);
+    const fin = { harvest_type: "final", presentation: "entero" };
+    expect(buildRecord("harvests", { date: "2026-12-03", pounds: "400000", avg_weight_g: "22", price_per_lb: "2", ...fin }, ctx).warnings[0]).toMatch(/lb por hectárea/);
+    expect(buildRecord("harvests", { date: "2026-12-03", pounds: "40000", avg_weight_g: "22", price_per_lb: "2", ...fin }, ctx).warnings).toEqual([]);
+  });
+  it("pide tipo y presentación (0048)", () => {
+    expect(buildRecord("harvests", { date: "2026-12-03", pounds: "4000", presentation: "entero" }, ctx).error).toMatch(/tipo de cosecha/);
+    expect(buildRecord("harvests", { date: "2026-12-03", pounds: "4000", harvest_type: "final" }, ctx).error).toMatch(/presentación/);
+  });
+  it("raleo: población solo en raleo y no más que la biomasa", () => {
+    const r = buildRecord("harvests", { date: "2026-12-03", pounds: "9000", avg_weight_g: "15", harvest_type: "raleo", presentation: "cola", population_est: "950000", emergency: "on" }, ctx);
+    expect(r.error).toBeUndefined();
+    expect(r.row).toMatchObject({ population_est: 950000, emergency: true, presentation: "cola" });
+    expect(buildRecord("harvests", { date: "2026-12-03", pounds: "9000", avg_weight_g: "15", harvest_type: "final", presentation: "entero", population_est: "950000" }, ctx).row?.population_est).toBeUndefined();
+    expect(buildRecord("harvests", { date: "2026-12-03", pounds: "40000", avg_weight_g: "15", harvest_type: "raleo", presentation: "entero", population_est: "950000" }, ctx).error).toMatch(/biomasa/);
   });
 });
 

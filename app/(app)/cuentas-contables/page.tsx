@@ -8,7 +8,7 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { requireCompany } from "@/lib/data";
 import { CostosTabs } from "../costos/CostosHead";
 import { MOVEMENTS, type Movement } from "@/lib/cuentas-contables";
-import { deleteAccount, importAccounts, saveAccount, saveProrrateoAccount, saveTransferAccounts } from "./actions";
+import { deleteAccount, importAccounts, saveAccount, saveProrrateoAccount, saveHarvestAccounts, saveTransferAccounts } from "./actions";
 
 export const metadata: Metadata = { title: "Cuentas contables" };
 export const dynamic = "force-dynamic";
@@ -44,6 +44,8 @@ export default async function CuentasContablesPage({ searchParams }: { searchPar
   const hasTransfer = !invRes.error && (invRes.data == null || "transfer_debit_account" in inv);
   // Contrapartida del prorrateo de descargos (migración 0038).
   const hasProrrateoAcc = !invRes.error && (invRes.data == null || "prorrateo_account" in inv);
+  // Cuentas de la cosecha (migración 0048).
+  const hasHarvestAcc = !invRes.error && invRes.data != null && "harvest_entero_account" in inv;
   const missingTable = accRes.error && ["42P01", "PGRST205"].includes(accRes.error.code ?? "");
   const all = (accRes.data ?? []) as unknown as Row[];
 
@@ -137,6 +139,27 @@ export default async function CuentasContablesPage({ searchParams }: { searchPar
                 <label>Contrapartida (debe)<input name="prorrateo_account" defaultValue={inv.prorrateo_account ?? "1.2.03.01.001"} required pattern="[0-9]+(\.[0-9]+)*" inputMode="decimal" /></label>
                 <label>Nombre<input name="prorrateo_account_name" defaultValue={inv.prorrateo_account_name ?? "ANIMALES VIVOS EN CRECIMIENTO"} /></label>
                 <div className="form-end"><SubmitButton>Guardar cuenta</SubmitButton></div>
+              </form>
+            </section>
+          )}
+
+          {hasHarvestAcc && (
+            <section className="panel" aria-labelledby="cosecha-acc">
+              <header className="panel-head"><h2 id="cosecha-acc">Cosecha y cierre de la corrida</h2></header>
+              <p className="panel-note">Cosecha: Debe inventario de camarón (entero o cola) con el centro .40 / Haber animales vivos con el centro de cada etapa.
+                Mortalidad anormal: Debe la cuenta de mortalidad con el centro .90. Ajuste de cierre: Debe costo de ventas con el centro .50 (si la corrida no tuvo cosecha final, va a mortalidad).</p>
+              <form action={saveHarvestAccounts} className="panel-body form-grid">
+                <label>Camarón entero cosechado<input name="harvest_entero_account" defaultValue={inv.harvest_entero_account ?? "1.1.07.01.001"} required pattern="[0-9]+(\.[0-9]+)*" inputMode="decimal" /></label>
+                <label>Nombre<input name="harvest_entero_name" defaultValue={inv.harvest_entero_name ?? "CAMARÓN ENTERO COSECHADO"} /></label>
+                <label>Camarón cola cosechado<input name="harvest_cola_account" defaultValue={inv.harvest_cola_account ?? "1.1.07.01.002"} required pattern="[0-9]+(\.[0-9]+)*" inputMode="decimal" /></label>
+                <label>Nombre<input name="harvest_cola_name" defaultValue={inv.harvest_cola_name ?? "CAMARÓN COLA COSECHADO"} /></label>
+                <label>Animales vivos (haber)<input name="animals_account" defaultValue={inv.animals_account ?? "1.2.03.01.001"} required pattern="[0-9]+(\.[0-9]+)*" inputMode="decimal" /></label>
+                <label>Nombre<input name="animals_name" defaultValue={inv.animals_name ?? "ANIMALES VIVOS EN CRECIMIENTO"} /></label>
+                <label>Mortalidad anormal<input name="mortality_account" defaultValue={inv.mortality_account ?? "5.1.03.01.001"} required pattern="[0-9]+(\.[0-9]+)*" inputMode="decimal" /></label>
+                <label>Nombre<input name="mortality_name" defaultValue={inv.mortality_name ?? "CAPACIDAD NO UTILIZADA Y MORTALIDAD ANORMAL"} /></label>
+                <label>Costo de ventas (ajuste de cierre)<input name="close_account" defaultValue={inv.close_account ?? ""} placeholder="Ej. 5.1.01.01.001" pattern="[0-9]+(\.[0-9]+)*" inputMode="decimal" /></label>
+                <label>Nombre<input name="close_name" defaultValue={inv.close_name ?? ""} /></label>
+                <div className="form-end"><SubmitButton>Guardar cuentas</SubmitButton></div>
               </form>
             </section>
           )}

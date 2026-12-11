@@ -1,6 +1,6 @@
 // Diarios contables por movimiento (migración 0024): utilidades sin acceso a datos.
 
-export const SOURCES = { descargo: "Descargo de bodega", siembra: "Siembra", cosecha: "Cosecha", transferencia: "Transferencia de juveniles", prorrateo: "Prorrateo" } as const;
+export const SOURCES = { descargo: "Descargo de bodega", siembra: "Siembra", cosecha: "Cosecha", transferencia: "Transferencia de juveniles", prorrateo: "Prorrateo", ajuste_corrida: "Mortalidad y cierre de corrida" } as const;
 export type Source = keyof typeof SOURCES;
 
 export const ENTRY_STATUS: Record<string, { text: string; cls: string }> = {

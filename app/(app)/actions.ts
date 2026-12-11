@@ -269,6 +269,34 @@ export async function closeCycle(cycleId: string, f: FormData) {
   redirect(`/ciclos/${cycleId}?ok=${encodeURIComponent("Ciclo cerrado")}`);
 }
 
+/** Mortalidad anormal de la corrida (solo administración, migración 0048): saca su parte del costo a gasto. */
+export async function registerMortality(cycleId: string, f: FormData) {
+  const { supabase } = await requireCompany();
+  const path = `/ciclos/${cycleId}`;
+  const where = "&tab=registrar&form=mortalidad";
+  const animals = Number(String(f.get("animals") ?? "").replace(/\s|\./g, ""));
+  if (!Number.isInteger(animals) || animals <= 0) fail(path, "Escribe los animales perdidos (número entero)", where);
+  const { error } = await supabase.rpc("corrida_mortalidad", {
+    cyid: cycleId, p: { date: str(f, "date"), animals, reason: str(f, "reason") },
+  });
+  if (error) fail(path, /corrida_mortalidad/.test(error.message) ? "Falta ejecutar la migración 0048 en Supabase." : friendly(error), where);
+  revalidatePath(path);
+  revalidatePath("/diarios");
+  redirect(`${path}?tab=registrar&form=mortalidad&ok=${encodeURIComponent("Mortalidad anormal registrada y su diario generado")}`);
+}
+
+/** Anula una mortalidad anormal (su diario queda anulado y las cosechas sin exportar se vuelven a valorar). */
+export async function voidAdjustment(cycleId: string, f: FormData) {
+  const { supabase } = await requireCompany();
+  const path = `/ciclos/${cycleId}`;
+  const where = "&tab=registrar&form=mortalidad";
+  const { error } = await supabase.rpc("corrida_ajuste_anular", { aid: str(f, "id"), reason: str(f, "void_reason") });
+  if (error) fail(path, friendly(error), where);
+  revalidatePath(path);
+  revalidatePath("/diarios");
+  redirect(`${path}?tab=registrar&form=mortalidad&ok=${encodeURIComponent("Mortalidad anulada")}`);
+}
+
 /** Cambia la empresa activa (para quien pertenece a varias). */
 export async function switchCompany(f: FormData) {
   const { memberships } = await requireCompany();
