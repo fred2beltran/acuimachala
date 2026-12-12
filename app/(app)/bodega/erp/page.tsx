@@ -5,7 +5,7 @@ import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { requireCompany } from "@/lib/data";
 import { fmtDate } from "@/lib/format";
-import { checkErpCosts, costoDistinto, INV_MODE_LABEL, INV_STATUS_LABEL, invSettings, SOURCE_LABEL, syncIssues, type InvSource, type InvStatus } from "@/lib/descargos-erp";
+import { checkErpCosts, costoDistinto, ING_MODE_LABEL, INV_MODE_LABEL, INV_STATUS_LABEL, invSettings, modeFor, SOURCE_LABEL, syncIssues, type InvSource, type InvStatus } from "@/lib/descargos-erp";
 import { BodegaTabs } from "../BodegaTabs";
 import { checkCostsNow, sendPendingMoves } from "./actions";
 
@@ -15,7 +15,7 @@ export const maxDuration = 60;
 
 type Search = { estado?: string; vista?: string; ok?: string; error?: string };
 type Row = {
-  id: string; source: InvSource; issue_id: string | null; cycle_id: string | null; reference: string | null; status: InvStatus; message: string | null;
+  id: string; source: InvSource; issue_id: string | null; cycle_id: string | null; harvest_id?: string | null; reference: string | null; status: InvStatus; message: string | null;
   created_cedula: string | null; created_at: string; attempts: number; last_try_at: string | null; erp_tran: string | null;
   erp_num_comp: number | null; erp_num_sec: string | null; erp_total: number | null;
   cost_changed_at?: string | null; cost_alert?: string | null;
@@ -49,7 +49,8 @@ export default async function EgresosErpPage({ searchParams }: { searchParams: P
   const costs = pre && pre.mode !== "apagado" ? await checkErpCosts(db, cid) : null;
   const cols = "id, source, issue_id, cycle_id, reference, status, message, created_cedula, created_at, attempts, last_try_at, erp_tran, erp_num_comp, erp_num_sec, erp_total";
   const list = (c: string) => db.from("erp_inventory_sync").select(c).eq("company_id", cid).order("created_at", { ascending: false }).range(0, 1999);
-  let res: { data: unknown[] | null; error: { code?: string } | null } = await list(`${cols}, cost_changed_at, cost_alert`);
+  let res: { data: unknown[] | null; error: { code?: string } | null } = await list(`${cols}, cost_changed_at, cost_alert, harvest_id`);
+  if (res.error) res = await list(`${cols}, cost_changed_at, cost_alert`);
   const has0044 = !res.error;
   if (res.error) res = await list(cols);
   const missing = res.error && ["42P01", "PGRST205"].includes(res.error.code ?? "");
@@ -66,19 +67,29 @@ export default async function EgresosErpPage({ searchParams }: { searchParams: P
   const checkedAt = (checkedRes?.data?.erp_cost_checked_at as string | null | undefined) ?? null;
   const alerts = rows.filter((r) => r.cost_alert && (r.status === "enviado" || r.status === "existia")).length;
 
+  // Cosechas (0049): la corrida de cada una, para el enlace.
+  const harvestIds = rows.map((r) => r.harvest_id).filter((x): x is string => !!x);
+  const harvestCycle = new Map(harvestIds.length
+    ? (((await db.from("harvests").select("id, cycle_id").in("id", harvestIds)).data ?? []) as { id: string; cycle_id: string }[]).map((h) => [h.id, h.cycle_id])
+    : []);
+  const rowMode = (r: Row) => (settings ? modeFor(settings, r.source) : "apagado");
+
   const filter = FILTERS.find((f) => f.key === sp.estado) ?? FILTERS[0];
   const shown = rows.filter((r) => filter.match(r.status));
-  const pending = rows.filter((r) => r.status === "pendiente" || r.status === "error").length;
-  const preview = sp.vista === "1" && pending > 0 && settings?.mode !== "apagado" ? await syncIssues(db, cid, { preview: true }) : null;
+  const pendRows = rows.filter((r) => (r.status === "pendiente" || r.status === "error") && rowMode(r) !== "apagado");
+  const pending = pendRows.length;
+  const sendable = pendRows.filter((r) => rowMode(r) === "activo").length;
+  const preview = sp.vista === "1" && pending > 0 ? await syncIssues(db, cid, { preview: true }) : null;
   const base = `/bodega/erp${sp.estado ? `?estado=${sp.estado}` : ""}`;
-  const href = (r: Row) => (r.issue_id ? `/bodega/descargo/${r.issue_id}` : r.cycle_id ? `/ciclos/${r.cycle_id}` : null);
+  const href = (r: Row) => (r.issue_id ? `/bodega/descargo/${r.issue_id}` : r.cycle_id ? `/ciclos/${r.cycle_id}`
+    : r.harvest_id && harvestCycle.get(r.harvest_id) ? `/ciclos/${harvestCycle.get(r.harvest_id)}` : null);
 
   return (
     <>
       <div className="page-head">
         <div>
           <h1>Bodega</h1>
-          <p className="page-sub">Descargos y siembras grabados en el ERP como egreso de bodega, uno por uno en el momento de grabarlos. Lo que falla queda aquí con su motivo.</p>
+          <p className="page-sub">Descargos y siembras grabados en el ERP como egreso de bodega, y cosechas como ingreso de producción, uno por uno en el momento de grabarlos. Lo que falla queda aquí con su motivo.</p>
         </div>
       </div>
       <BodegaTabs active="erp" isAdmin />
@@ -93,12 +104,15 @@ export default async function EgresosErpPage({ searchParams }: { searchParams: P
               <h2 id="envio">Envío al ERP</h2>
               <span className={`status ${settings.mode === "activo" ? "verde" : settings.mode === "vista_previa" ? "amarillo" : "neutral"}`}>{INV_MODE_LABEL[settings.mode]}</span>
             </header>
-            <p className="panel-body muted">Transacción {settings.tran} · tablas <code>saeminv</code> y <code>saedmov</code>. El modo y la transacción se cambian en <Link href="/ajustes#egresos-erp">Ajustes › Descargos en el ERP</Link>.</p>
+            <p className="panel-body muted">Descargos y siembras: egreso {settings.tran} · tablas <code>saeminv</code> y <code>saedmov</code>. El modo y la transacción se cambian en <Link href="/ajustes#egresos-erp">Ajustes › Descargos en el ERP</Link>.</p>
+            {settings.ingMode && (
+              <p className="panel-body muted">Cosechas: ingreso {settings.ingTran} a la bodega {settings.ingBodega} · <span className={`status ${settings.ingMode === "activo" ? "verde" : settings.ingMode === "vista_previa" ? "amarillo" : "neutral"}`}>{ING_MODE_LABEL[settings.ingMode]}</span>. Se cambia en <Link href="/ajustes#cosecha-erp">Ajustes › Cosecha en el ERP</Link>.</p>
+            )}
             <div className="panel-actions">
-              {pending > 0 && settings.mode !== "apagado" && <Link className="btn btn-ghost" href={`${base}${base.includes("?") ? "&" : "?"}vista=1`} scroll={false}>Ver vista previa</Link>}
-              {pending > 0 && settings.mode === "activo" && (
+              {pending > 0 && <Link className="btn btn-ghost" href={`${base}${base.includes("?") ? "&" : "?"}vista=1`} scroll={false}>Ver vista previa</Link>}
+              {sendable > 0 && (
                 <form action={sendPendingMoves}>
-                  <SubmitButton pending="Enviando…" confirm={`¿Grabar en el ERP ${pending} ${pending === 1 ? "movimiento pendiente" : "movimientos pendientes"}?`}>Enviar pendientes ({pending})</SubmitButton>
+                  <SubmitButton pending="Enviando…" confirm={`¿Grabar en el ERP ${sendable} ${sendable === 1 ? "movimiento pendiente" : "movimientos pendientes"}?`}>Enviar pendientes ({sendable})</SubmitButton>
                 </form>
               )}
             </div>
@@ -117,7 +131,7 @@ export default async function EgresosErpPage({ searchParams }: { searchParams: P
                     <thead>
                       <tr>
                         <th scope="col">Movimiento</th><th scope="col">Producto</th><th scope="col">Centro de costo</th><th scope="col" className="hide-sm">Cuenta</th>
-                        <th scope="col" className="num">Cantidad</th><th scope="col" className="num">Costo ERP</th><th scope="col" className="num">Total</th>
+                        <th scope="col" className="num">Cantidad</th><th scope="col" className="num">Costo</th><th scope="col" className="num">Total</th>
                         <th scope="col" className="num hide-sm">Saldo antes</th><th scope="col" className="num hide-sm">Saldo después</th>
                       </tr>
                     </thead>
@@ -223,7 +237,7 @@ export default async function EgresosErpPage({ searchParams }: { searchParams: P
                       const h = href(r);
                       return (
                         <tr key={r.id}>
-                          <td>{SOURCE_LABEL[r.source]}{h ? <> · <Link href={h}>{r.reference?.replace(/^ACUIMACHALA (SIEMBRA )?/, "") ?? "ver"}</Link></> : <span className="cell-sub">{r.reference}</span>}</td>
+                          <td>{SOURCE_LABEL[r.source] ?? r.source}{h ? <> · <Link href={h}>{r.reference?.replace(/^ACUIMACHALA (SIEMBRA )?/, "") ?? "ver"}</Link></> : <span className="cell-sub">{r.reference}</span>}</td>
                           <td className="hide-sm">{fmtDate(r.created_at.slice(0, 10))}{r.created_cedula && <span className="cell-sub">Cédula {r.created_cedula}</span>}</td>
                           <td>
                             <Status s={r.status} />{r.message && <span className="cell-sub">{r.message}</span>}
@@ -233,7 +247,7 @@ export default async function EgresosErpPage({ searchParams }: { searchParams: P
                           <td>{r.erp_num_comp != null ? <>{r.erp_tran} {r.erp_num_sec}<span className="cell-sub">Comprobante {r.erp_num_comp}{r.erp_total != null ? ` · USD ${n2(Number(r.erp_total))}` : ""}</span></> : ""}</td>
                           <td className="hide-sm">{r.last_try_at ? fmtDate(r.last_try_at.slice(0, 10)) : ""}{r.attempts > 0 && <span className="cell-sub">{r.attempts} {r.attempts === 1 ? "intento" : "intentos"}</span>}</td>
                           <td className="row-actions">
-                            {(r.status === "pendiente" || r.status === "error") && settings.mode === "activo" && (
+                            {(r.status === "pendiente" || r.status === "error") && rowMode(r) === "activo" && (
                               <form action={sendPendingMoves}>
                                 <input type="hidden" name="sync_id" value={r.id} />
                                 <SubmitButton className="secondary small" pending="Enviando…">{r.status === "error" ? "Reintentar" : "Enviar"}</SubmitButton>

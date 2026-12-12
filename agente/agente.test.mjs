@@ -258,6 +258,26 @@ describe("descargos al ERP (egreso)", () => {
     const pedido = toPedido({ erp_company: "1", erp_branch: "1" }, { mode: "activo", tran: "C001" }, payload, false);
     expect(await sendEgreso(conn("https://agente.example"), pedido, fakeFetch)).toEqual({ ok: false, message: expect.stringMatching(/1\.6/) });
   });
+
+  it("la cosecha va como ingreso por su propia ruta (1.10); un agente anterior pide actualizar y no graba", async () => {
+    const S = { mode: "activo", tran: "C001", ingMode: "activo", ingTran: "005", ingBodega: "4" };
+    const ing = { ...payload, source: "cosecha", tipo: "ingreso", transaccion: "005", bodega: "4", lineas: [{ ...payload.lineas[0], producto: "001-VTA-CAM-CAM-0001", cantidad: 100, total: 135 }] };
+    const pedido = toPedido({ erp_company: "1", erp_branch: "1" }, S, ing, true);
+    const r = await sendEgreso(conn(url), pedido);
+    expect(r.ok).toBe(true);
+    expect(miSeen.at(-1).p).toMatchObject({ tipo: "ingreso", transaccion: "005", bodega: 4, lineas: [{ total: 135 }] });
+    // Por la ruta del egreso, el agente lo trata siempre como egreso.
+    const res = await fetch(`${url}/v1/movimiento-inventario`, {
+      method: "POST", headers: { authorization: `Bearer ${CLAVE}`, "content-type": "application/json" },
+      body: JSON.stringify({ host: "10.100.46.32", port: 54320, database: "m", user: "u", password: "p", ...pedido }),
+    });
+    expect(res.status).toBe(200);
+    expect(miSeen.at(-1).p.tipo).toBe("egreso");
+    const paths = [];
+    const old = async (u) => { paths.push(String(u)); return new Response(JSON.stringify({ ok: false, error: "ruta", message: "Ruta desconocida" }), { status: 404 }); };
+    expect(await sendEgreso(conn("https://agente.example"), pedido, old)).toEqual({ ok: false, message: expect.stringMatching(/1\.10/) });
+    expect(paths).toEqual(["https://agente.example/v1/ingreso-inventario"]);
+  });
 });
 
 describe("costo recalculado por el ERP (agente 1.7)", () => {

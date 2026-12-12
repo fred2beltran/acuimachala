@@ -1,6 +1,6 @@
 {
   "name": "acuimachala-agente",
-  "version": "1.9.1",
+  "version": "1.10.0",
   "private": true,
   "description": "Agente de conexiones de Acuimachala: puente HTTPS entre la app y el PostgreSQL de la red interna",
   "type": "module",

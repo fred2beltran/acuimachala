@@ -5,6 +5,7 @@ import {
   MI_CABECERA_SQL, MI_MAX_COMP_SQL, MI_CENTROS_SQL, MI_EJERCICIO_SQL, MI_LINEA_SQL, MI_SECUENCIAL_SQL, MI_SECUENCIAL_UPDATE_SQL, MI_STOCK_SQL,
   MI_PERIODO_SQL, MI_TCAMBIO_SQL, MI_STOCK_UPDATE_SQL, MI_KARDEX_MAX_SQL, MI_KARDEX_SQL, MI_ANULAR_STOCK_SQL, MI_ANULAR_KARDEX_SQL, MI_ANULAR_COLUMNAS_SQL, copiaSql, MI_ANULAR_AUDITORIA_SQL, MI_ANULAR_AUDITORIA_ID_SQL, MI_ANULAR_ID_AUDITORIA_SQL, MI_USUARIO_SQL, tieneAsiento,
   MI_ULTIMO_SEC_SQL, MI_USUARIO_SQL, MI_YA_SQL, movimientoInventario, movimientoParams, siguienteSecuencial,
+  MI_SECUENCIAL_INGRESO_SQL, MI_SECUENCIAL_INGRESO_UPDATE_SQL, MI_INGRESO_STOCK_UPDATE_SQL, MI_UNIDAD_SQL, MI_KARDEX_INGRESO_SQL, MI_ANULAR_STOCK_INGRESO_SQL, MI_ANULAR_KARDEX_INGRESO_SQL,
 } from "./movimientos-inventario.mjs";
 
 const PEDIDO = {
@@ -341,5 +342,96 @@ describe("costosEgresos (1.7)", () => {
     const client = { async query(sql) { if (sql === MI_COSTOS_CABECERA_SQL) throw Object.assign(new Error("permiso denegado"), { code: "42501" }); return { rows: [] }; } };
     const r = await costosEgresos(client, costosParams({ empresa: 1, transaccion: "C001", egresos: [{ num_comp: 1, referencia: "r" }] }));
     expect(r).toMatchObject({ ok: false, code: "42501" });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------
+// Ingreso de producción (1.10.0): la cosecha entra a la bodega 4 como ingreso 005.
+describe("ingreso de producción (cosecha)", () => {
+  const ING = {
+    empresa: "1", sucursal: "1", bodega: "4", modo: "activo", tipo: "ingreso", transaccion: "005", referencia: "ACUIMACHALA COS-000007",
+    fecha: "2026-12-12", cedula: "0924973191", observacion: "Cosecha final P01",
+    lineas: [{ producto: "001-VTA-CAM-CAM-0001", cantidad: 30000, total: 40500, centro: "1.12.001.2612.40", cuenta: "1.1.07.01.001", detalle: "COS-000007 · 1.12.001.2612.40" }],
+  };
+  const cli = ({ fila = { stock: "1000", costo: "1.5", unidad: 73 }, unidadOtra = 73 } = {}) => {
+    const log = [];
+    const base = (sql) => sql.replace(/ FOR UPDATE$/, "");
+    return { log, async query(sql, values) {
+      log.push({ sql, values });
+      const s = base(sql);
+      if (s === MI_USUARIO_SQL) return { rows: [{ codigo_usuario: 45, usuario_web: 7 }] };
+      if (s === MI_EJERCICIO_SQL) return { rows: [{ ejercicio: 9, estado: "A" }] };
+      if (s === MI_PERIODO_SQL) return { rows: [{ estado: "A" }] };
+      if (s === MI_TCAMBIO_SQL) return { rows: [{ codigo: 34 }] };
+      if (s === MI_SECUENCIAL_INGRESO_SQL) return { rows: [{ secuencial: "00000009", formato: "22" }] };
+      if (s === MI_STOCK_SQL) return { rows: fila ? [{ producto: "001-VTA-CAM-CAM-0001", ...fila }] : [] };
+      if (s === MI_UNIDAD_SQL) return { rows: unidadOtra == null ? [] : [{ unidad: unidadOtra }] };
+      if (s === MI_CENTROS_SQL) return { rows: [{ codigo: "1.12.001.2612.40" }] };
+      if (s === MI_MAX_COMP_SQL) return { rows: [{ num_comp: 5000 }] };
+      if (s === MI_KARDEX_MAX_SQL) return { rows: [{ maximo: 10 }] };
+      if (s === MI_CABECERA_SQL) return { rows: [], rowCount: 1 };
+      return { rows: [] };
+    } };
+  };
+
+  it("valida el tipo y exige el valor de cada línea", () => {
+    expect(movimientoParams(ING)).toMatchObject({ tipo: "ingreso", transaccion: "005", bodega: 4, lineas: [{ total: 40500 }] });
+    expect(movimientoParams({ ...ING, tipo: "otro" })).toMatch(/egreso o ingreso/);
+    expect(movimientoParams({ ...ING, lineas: [{ ...ING.lineas[0], total: undefined }] })).toMatch(/valor del ingreso/);
+    expect(movimientoParams({ ...ING, tipo: undefined }).tipo).toBe("egreso");
+    expect(MI_SECUENCIAL_INGRESO_SQL).toMatch(/defi_tip_defi = '0'/);
+    expect(MI_KARDEX_INGRESO_SQL).toMatch(/1, 'I'\)/);
+  });
+
+  it("suma el stock, recalcula el costo promedio y graba kardex I con el secuencial de tipo 0", async () => {
+    const c = cli();
+    const r = await movimientoInventario(c, movimientoParams(ING));
+    expect(r).toMatchObject({ ok: true, estado: "enviado", num_comp: 5000, num_sec: "00000010", total: 40500 });
+    const l = r.lineas[0];
+    expect([l.costo, l.saldo_anterior, l.saldo_nuevo, l.costo_promedio]).toEqual([1.35, 1000, 31000, 1.354839]);
+    expect(c.log.find((x) => x.sql === MI_INGRESO_STOCK_UPDATE_SQL).values).toEqual([1, 1, 4, "001-VTA-CAM-CAM-0001", 30000, 1.354839]);
+    expect(c.log.some((x) => x.sql === MI_STOCK_UPDATE_SQL)).toBe(false);
+    const kx = c.log.find((x) => x.sql === MI_KARDEX_INGRESO_SQL).values;
+    expect([kx[0], kx[10], kx[11]]).toEqual([11, 31000, 1.35]);
+    expect(c.log.find((x) => x.sql === MI_SECUENCIAL_INGRESO_UPDATE_SQL).values).toEqual([1, 1, "005", "00000010"]);
+    const lin = c.log.find((x) => x.sql === MI_LINEA_SQL).values;
+    expect([lin[5], lin[6], lin[11], lin[12], lin[14], lin[15]]).toEqual(["1.1.07.01.001", 73, 1.35, 40500, 1500, 42000.009]);
+    expect(c.log.find((x) => x.sql === MI_CABECERA_SQL).values.slice(16, 18)).toEqual([34, "22"]);
+  });
+
+  it("bodega sin saldo o en negativo: el costo promedio es el del ingreso; unidad de otra bodega", async () => {
+    const c = cli({ fila: { stock: null, costo: null, unidad: null } });
+    const r = await movimientoInventario(c, movimientoParams({ ...ING, modo: "vista_previa" }));
+    expect(r).toMatchObject({ estado: "se_enviaria", mensaje: expect.stringMatching(/ingreso 005/) });
+    expect(r.lineas[0]).toMatchObject({ unidad: 73, saldo_anterior: 0, saldo_nuevo: 30000, costo_promedio: 1.35 });
+    expect(c.log.at(-1).sql).toBe("ROLLBACK");
+  });
+
+  it("producto sin fila en la bodega del ERP: no graba y lo dice", async () => {
+    const r = await movimientoInventario(cli({ fila: null }), movimientoParams(ING));
+    expect(r).toMatchObject({ estado: "error", mensaje: expect.stringMatching(/no está creado en la bodega 4/) });
+  });
+
+  it("anular un ingreso resta el stock si aún está en la bodega; si ya salió, no anula", async () => {
+    const p = anularParams({ empresa: "1", modo: "activo", tipo: "ingreso", transaccion: "005", num_comp: 5000, referencia: "ACUIMACHALA COS-000007" });
+    const anul = (stock) => {
+      const log = [];
+      return { log, async query(sql, values) {
+        log.push({ sql, values });
+        if (sql.startsWith(MI_ANULAR_BUSCAR_SQL)) return { rows: [{ num_comp: 5000, num_sec: "00000010", estado: "1", asiento: null, sucursal: "1", ejercicio: 9, usuario: 7 }] };
+        if (sql === MI_ANULAR_STOCK_INGRESO_SQL) return { rows: [{ producto: "001-VTA-CAM-CAM-0001", sucursal: "1", bodega: "4", cantidad: "30000", stock }] };
+        if (sql === MI_ANULAR_COLUMNAS_SQL) return { rows: (values[0] === "saeminv" ? ["minv_num_comp"] : ["dmov_num_comp"]).map((columna) => ({ columna })) };
+        if (sql === MI_ANULAR_CABECERA_SQL) return { rows: [], rowCount: 1 };
+        return { rows: [], rowCount: 0 };
+      } };
+    };
+    const ok = anul("31000");
+    expect(await anularEgreso(ok, p)).toMatchObject({ estado: "anulado" });
+    expect(ok.log.find((x) => x.sql === MI_STOCK_UPDATE_SQL).values).toEqual([1, 1, 4, "001-VTA-CAM-CAM-0001", 30000]);
+    expect(ok.log.some((x) => x.sql === MI_ANULAR_KARDEX_INGRESO_SQL)).toBe(true);
+    const vendido = anul("12000");
+    expect(await anularEgreso(vendido, p)).toMatchObject({ estado: "error", mensaje: expect.stringMatching(/ya salió camarón/) });
+    expect(vendido.log.some((x) => x.sql === MI_ANULAR_CABECERA_SQL)).toBe(false);
+    expect(vendido.log.at(-1).sql).toBe("ROLLBACK");
   });
 });

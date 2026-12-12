@@ -35,6 +35,10 @@ Acuimachala (Vercel) ──HTTPS──► Cloudflare ──túnel──► cloud
   GRANT UPDATE (dmov_can_entr, dmov_con_dmov, dmov_pto_dmov, dmov_ds1_dmov, dmov_ds2_dmov, dmov_ds3_dmov, dmov_ds4_dmov, dmov_des_tota,
                 dmov_imp_dmov, dmov_iva_dmov, dmov_ice_dmov, dmov_pto1_dmov, dmov_cod_lote) ON public.saedmov TO <usuario_del_agente>;
   ```
+- `POST /v1/ingreso-inventario` (versión 1.10): graba la cosecha como ingreso de bodega (transacción 005 «Ingresos de producción», bodega 4 Productos terminados): secuencial de `saedefi` con `defi_tip_defi = '0'`, kardex tipo `I`, suma el stock en `saeprbo` y deja allí el costo promedio nuevo de la bodega. El valor lo pone la app (costo de la corrida que se lleva la cosecha). El producto debe estar creado en esa bodega del ERP. `POST /v1/anular-ingreso` resta el stock (si aún está en la bodega) y pone su kardex en 0. Permiso nuevo:
+  ```sql
+  GRANT UPDATE (prbo_dis_prod, prbo_uco_prod) ON public.saeprbo TO <usuario_del_agente>;
+  ```
 - `POST /v1/inventario` (versión 1.3): productos de una bodega con código de barras, unidad, stock disponible y costo promedio, para el descargo de alimento. Es la **consulta de la empresa, fija y de solo lectura** (`INVENTARIO_SQL` en `agente.mjs`, transacción `READ ONLY`) sobre `saeprbo`, `saeprod`, `saeunid`, `saelinp`, `saegrpr`, `saecate` y `saemarc`. La app solo manda empresa, sucursal, bodega y, si hace falta, códigos de producto; nunca SQL. Para actualizar un agente instalado: `actualizar.ps1` en PowerShell como administrador.
 
 Para actualizar: copia `agente.mjs`, `centros-costo.mjs`, `movimientos-inventario.mjs` y `package.json` encima de los anteriores y reinicia el servicio (tarea programada: `Stop-ScheduledTask AcuimachalaAgente; Start-ScheduledTask AcuimachalaAgente`; con NSSM: `nssm restart AcuimachalaAgente`; con Docker, vuelve a construir la imagen).

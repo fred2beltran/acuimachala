@@ -7,6 +7,16 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.42.0 — sin publicar
+
+La **cosecha entra al ERP** como ingreso de producción (pedido de Freddy, 2026-12-12). Requiere el agente **1.10**.
+
+- Cada cosecha nueva, ya valorada, se graba en el ERP como **ingreso 005 «Ingresos de producción»** a la **bodega 4 Productos terminados**: cabecera en `saeminv` y una línea en `saedmov` con las libras de la pesca, el costo de la corrida que se lleva la cosecha, el centro de costo **.40** y la cuenta de inventario (**1.1.07.01.001** entero / **1.1.07.01.002** cola). Producto **001-VTA-CAM-CAM-0001** (entero) o **001-VTA-CAM-CAM-0002** (cola). Secuencial de `saedefi` tipo 0, kardex tipo **I**, suma el stock en `saeprbo` y recalcula su costo promedio. El ERP no genera el asiento: el diario sigue en la app.
+- Una vez en el ERP la cosecha no se cambia y su costo queda fijo (no se vuelve a valorar). Anularla la anula primero en el ERP, solo si sigue pendiente de contabilizar allá y el camarón aún está en la bodega.
+- **Ajustes › Cosecha en el ERP**: modo propio (empieza en **vista previa**), transacción, bodega y productos entero y cola (el producto camarón sale de Descargo de bodega). Bodega › En el ERP muestra las cosechas en la bitácora y su vista previa; la ficha de la corrida, el estado del ingreso de cada cosecha.
+- El costo de las cosechas no se relee del ERP (lo pone la app).
+- Migración: `0049_cosecha_ingreso_erp.sql` (después de la 0048). Agente: `1.10.0` (rutas `/v1/ingreso-inventario` y `/v1/anular-ingreso`; permiso `UPDATE (prbo_dis_prod, prbo_uco_prod)` en `saeprbo`).
+
 ## 0.41.0 — sin publicar
 
 Costeo de la **cosecha** y su diario contable, según la propuesta que aprobó Freddy el 2026-12-11.

@@ -2,9 +2,11 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
+import { after } from "next/server";
 import { COMPANY_COOKIE, requireCompany } from "@/lib/data";
 import { dayIn } from "@/lib/acciones";
 import { pushCostCentersAfterChange } from "@/lib/centros-erp";
+import { pushAfterSave, voidHarvestInErp } from "@/lib/descargos-erp";
 import { buildRecord, docLabel, isMissingColumn, needsSamplingMigration, RECORD_LABEL, SAMPLING_MIGRATION_MSG, withoutDetail, type RecordKind } from "@/lib/registro";
 
 const str = (f: FormData, k: string) => {
@@ -167,6 +169,9 @@ export async function addRecord(kind: Kind, cycleId: string, f: FormData) {
   // Si las migraciones 0010/0011 aún no se ejecutaron, se guarda sin las columnas nuevas.
   if (error && isMissingColumn(error)) ({ data, error } = await insert(withoutDetail(built.row, kind)));
   if (error) fail(path, friendly(error), where);
+  // Cosecha (0049): entra al ERP como ingreso de producción en ese momento, si el envío está activo.
+  const newId = (data as { id?: string } | null)?.id;
+  if (kind === "harvests" && newId) after(() => pushAfterSave(supabase, cycle.company_id, { harvestId: newId }));
   revalidatePath(path);
   revalidatePath("/");
   const num = docLabel(kind, (data as { doc_number?: number } | null)?.doc_number);
@@ -191,6 +196,8 @@ export async function updateRecord(kind: Kind, cycleId: string, f: FormData) {
   if (error) fail(path, friendly(error), where);
   // Sin fila actualizada: RLS no lo permitió (pasaron los 2 días o no es suyo).
   if (!data) fail(path, "No puedes editar este registro: solo quien lo registró, durante 2 días, o la administración.", where);
+  // Cosecha corregida antes de enviarse (o que dio error): se intenta otra vez.
+  if (kind === "harvests") after(() => pushAfterSave(supabase, cycle.company_id, { harvestId: id }));
   revalidatePath(path);
   revalidatePath("/");
   const num = docLabel(kind, (data as { doc_number?: number }).doc_number);
@@ -199,13 +206,20 @@ export async function updateRecord(kind: Kind, cycleId: string, f: FormData) {
 
 /** Anula un registro (no se borra: conserva su número y queda en el historial). */
 export async function voidRecord(kind: Kind, cycleId: string, f: FormData) {
-  const { supabase } = await requireCompany();
+  const { supabase, membership, user } = await requireCompany();
   const id = str(f, "id") ?? "";
   const reason = str(f, "void_reason");
   const path = `/ciclos/${cycleId}`;
   const where = `&tab=historial&editar=${kind}.${id}`;
   if (!isKind(kind)) fail(path, "Tipo de registro desconocido", where);
   if (!reason) fail(path, "Escribe el motivo de la anulación", where);
+  if (kind === "harvests") {
+    // Cosecha ya en el ERP (ingreso 005): se anula primero allá; si se contabilizó o el camarón ya salió, no se anula.
+    const cycle = await cycleFor(supabase, cycleId);
+    const { data: me } = await supabase.from("memberships").select("cedula").eq("company_id", membership.company_id).eq("user_id", user.id).maybeSingle();
+    const erp = await voidHarvestInErp(supabase, cycle?.company_id ?? membership.company_id, id, reason, fetch, (me as { cedula?: string | null } | null)?.cedula ?? null);
+    if (erp) fail(path, erp, where);
+  }
   const { data, error } = await supabase
     .from(kind)
     .update({ voided_at: new Date().toISOString(), void_reason: reason })

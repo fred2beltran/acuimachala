@@ -30,8 +30,6 @@ export async function saveSettings(f: FormData) {
     erp_company: s(f, "erp_company") || "1",
     erp_branch: s(f, "erp_branch") || "1",
     confirm_limit_usd: limit ? num(limit) : null,
-    // Producto camarón del ERP: sus cuentas (movimiento cosecha) arman el diario de cada cosecha (0030).
-    harvest_item_code: s(f, "harvest_item_code") || null,
     updated_at: new Date().toISOString(),
   });
   if (error) back("error", dbError(error), "#descargo-bodega");
@@ -51,6 +49,28 @@ export async function saveInvErp(f: FormData) {
   if (!data?.length) back("error", "Primero guarda la conexión del ERP en Descargo de bodega", "#egresos-erp");
   revalidatePath("/bodega");
   back("ok", mode === "activo" ? `Envío activo: cada descargo grabado se graba en el ERP como ${tran}` : mode === "apagado" ? "Envío de descargos al ERP apagado" : "Modo vista previa: no se escribe en el ERP", "#egresos-erp");
+}
+
+/** Cosecha al ERP como ingreso de producción (0049): modo, transacción (005), bodega (4) y productos entero y cola. */
+export async function saveIngErp(f: FormData) {
+  const { db, cid } = await admin();
+  const mode = s(f, "erp_ing_mode");
+  const tran = s(f, "erp_ing_tran").toUpperCase();
+  const bodega = s(f, "harvest_warehouse_code");
+  const entero = s(f, "harvest_item_code");
+  const cola = s(f, "harvest_item_code_cola");
+  const H = "#cosecha-erp";
+  if (!["apagado", "vista_previa", "activo"].includes(mode)) back("error", "Elige un modo", H);
+  if (!/^[A-Z0-9]{1,5}$/.test(tran)) back("error", "La transacción del ERP es un código de hasta 5 letras o números (por ejemplo 005)", H);
+  if (!/^\d{1,10}$/.test(bodega)) back("error", "La bodega del ERP es un código numérico (por ejemplo 4)", H);
+  if (!entero || !cola || entero.length > 40 || cola.length > 40) back("error", "Escribe los códigos del ERP del camarón entero y del camarón cola", H);
+  const { data, error } = await db.from("inventory_settings")
+    .update({ erp_ing_mode: mode, erp_ing_tran: tran, harvest_warehouse_code: bodega, harvest_item_code: entero, harvest_item_code_cola: cola })
+    .eq("company_id", cid).select("company_id");
+  if (error) back("error", ["42703", "PGRST204"].includes(error.code ?? "") ? "Falta ejecutar la migración 0049_cosecha_ingreso_erp.sql en Supabase" : dbError(error), H);
+  if (!data?.length) back("error", "Primero guarda la conexión del ERP en Descargo de bodega", H);
+  revalidatePath("/bodega");
+  back("ok", mode === "activo" ? `Envío activo: cada cosecha registrada entra al ERP como ${tran} en la bodega ${bodega}` : mode === "apagado" ? "Envío de la cosecha al ERP apagado" : "Cosecha en vista previa: no se escribe en el ERP", H);
 }
 
 export async function saveWarehouse(f: FormData) {

@@ -28,6 +28,15 @@
 //  - Para no grabar dos veces el mismo descargo: la referencia de la app va en minv_cm2_minv y, si ya
 //    existe un egreso con esa referencia, se devuelve ese y no se inserta nada.
 //  - "vista_previa" corre en una transacción READ ONLY y no escribe nada.
+//
+// Ingreso de producción (1.10.0, Freddy 2026-12-12): la cosecha entra al ERP como ingreso 005 «Ingresos de producción»
+// a la bodega de productos terminados (4). Mismo formato que el egreso, con estas diferencias:
+//  - tipo "ingreso": secuencial de saedefi con defi_tip_defi '0' (el 005 de Freddy), kardex tipo 'I'.
+//  - El costo lo pone la app (costo de la corrida que se lleva la cosecha), no el ERP: cada línea trae su total.
+//  - Suma el stock en saeprbo y recalcula el costo promedio de la bodega (saldo × costo + ingreso) ÷ (saldo + cantidad);
+//    con saldo en cero o negativo, el costo promedio pasa a ser el del ingreso.
+//  - El producto debe existir en la bodega (fila en saeprbo); la app no crea productos ni bodegas en el ERP.
+//  - Al anular, resta el stock (si aún está en la bodega) y pone su kardex en 0; el costo promedio no se toca.
 
 export const MI_LOCK_SQL = `SELECT pg_advisory_xact_lock(hashtext('acuimachala.saeminv'))`;
 
@@ -80,6 +89,10 @@ export const MI_SECUENCIAL_UPDATE_SQL = `
 UPDATE public.saedefi SET defi_trs_defi = $4
 WHERE defi_cod_empr = $1 AND defi_cod_sucu = $2 AND defi_cod_modu = 10 AND defi_tip_defi = '1' AND defi_cod_tran = $3`;
 
+/** Ingreso (005 de Freddy): en saedefi la transacción de ingreso tiene defi_tip_defi = '0'. */
+export const MI_SECUENCIAL_INGRESO_SQL = MI_SECUENCIAL_SQL.replace("defi_tip_defi = '1'", "defi_tip_defi = '0'");
+export const MI_SECUENCIAL_INGRESO_UPDATE_SQL = MI_SECUENCIAL_UPDATE_SQL.replace("defi_tip_defi = '1'", "defi_tip_defi = '0'");
+
 export const MI_STOCK_SQL = `
 SELECT prbo_cod_prod AS producto, prbo_dis_prod AS stock, prbo_uco_prod AS costo, prbo_cod_unid AS unidad
 FROM public.saeprbo
@@ -89,6 +102,18 @@ WHERE prbo_cod_empr = $1 AND prbo_cod_sucu = $2 AND prbo_cod_bode = $3 AND prbo_
 export const MI_STOCK_UPDATE_SQL = `
 UPDATE public.saeprbo SET prbo_dis_prod = prbo_dis_prod - $5
 WHERE prbo_cod_empr = $1 AND prbo_cod_sucu = $2 AND prbo_cod_bode = $3 AND prbo_cod_prod = $4`;
+
+/** Ingreso: suma la cantidad y deja el costo promedio nuevo de la bodega. */
+export const MI_INGRESO_STOCK_UPDATE_SQL = `
+UPDATE public.saeprbo SET prbo_dis_prod = COALESCE(prbo_dis_prod, 0) + $5, prbo_uco_prod = $6
+WHERE prbo_cod_empr = $1 AND prbo_cod_sucu = $2 AND prbo_cod_bode = $3 AND prbo_cod_prod = $4`;
+
+/** Unidad del producto en otra bodega, si la fila de la bodega del ingreso no la tiene. */
+export const MI_UNIDAD_SQL = `
+SELECT prbo_cod_unid AS unidad
+FROM public.saeprbo
+WHERE prbo_cod_empr = $1 AND prbo_cod_prod = $2 AND prbo_cod_unid IS NOT NULL
+LIMIT 1`;
 
 /** Kardex del ERP: id = el mayor del producto en la empresa + 1. */
 export const MI_KARDEX_MAX_SQL = `
@@ -101,6 +126,8 @@ INSERT INTO public.saecost (
   cost_cod_cost, cost_cod_prod, cost_num_comp, cost_cod_dmov, cost_cod_bode, cost_cod_sucu, cost_cod_empr,
   cost_num_prdo, cost_cod_ejer, cost_fec_cost, cost_can_cost, cost_val_unit, cost_est_cost, cost_tip_cost
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 1, 'E')`;
+
+export const MI_KARDEX_INGRESO_SQL = MI_KARDEX_SQL.replace("1, 'E')", "1, 'I')");
 
 export const MI_CENTROS_SQL = `
 SELECT ccosn_cod_ccosn AS codigo
@@ -181,6 +208,8 @@ export function movimientoParams(b) {
   if (!Number.isInteger(bodega) || bodega < 0) return "La bodega del descargo no tiene un código numérico del ERP";
   const modo = b?.modo === "activo" ? "activo" : b?.modo === "vista_previa" ? "vista_previa" : null;
   if (!modo) return "El modo es vista_previa o activo";
+  const tipo = b?.tipo == null || b.tipo === "egreso" ? "egreso" : b.tipo === "ingreso" ? "ingreso" : null;
+  if (!tipo) return "El tipo es egreso o ingreso";
   const transaccion = limpio(b?.transaccion).toUpperCase();
   if (!TRAN.test(transaccion)) return "Código de transacción del ERP no válido (por ejemplo C001)";
   const referencia = limpio(b?.referencia);
@@ -204,9 +233,16 @@ export function movimientoParams(b) {
     if (!Number.isFinite(cantidad) || cantidad <= 0) return `Línea ${n}: la cantidad debe ser mayor que cero`;
     if (centro !== null && (centro.length > 35 || !/^1\.[\d.]+\d$/.test(centro))) return `Línea ${n}: centro de costo no válido`;
     if (!cuenta || cuenta.length > 35) return `Línea ${n} (${producto}): falta la cuenta contable del producto`;
+    if (tipo === "ingreso") {
+      // El valor del ingreso es el de la app (costo de la corrida); el costo unitario sale de él.
+      const total = num(l?.total);
+      if (!Number.isFinite(total) || total < 0) return `Línea ${n} (${producto}): falta el valor del ingreso`;
+      lineas.push({ producto, cantidad: r6(cantidad), centro, cuenta, detalle, total: r2(total) });
+      continue;
+    }
     lineas.push({ producto, cantidad: r6(cantidad), centro, cuenta, detalle });
   }
-  return { empresa, sucursal, modo, transaccion, referencia, fecha, bodega, cedula, observacion, lineas };
+  return { empresa, sucursal, modo, tipo, transaccion, referencia, fecha, bodega, cedula, observacion, lineas };
 }
 
 const falla = (message) => ({ ok: true, estado: "error", mensaje: message, num_comp: null, num_sec: null, total: 0, lineas: [] });
@@ -219,6 +255,9 @@ const falla = (message) => ({ ok: true, estado: "error", mensaje: message, num_c
  */
 export async function movimientoInventario(client, p) {
   const activo = p.modo === "activo";
+  const ingreso = p.tipo === "ingreso";
+  const nombre = ingreso ? "ingreso" : "egreso";
+  const secSql = ingreso ? MI_SECUENCIAL_INGRESO_SQL : MI_SECUENCIAL_SQL;
   const salir = async (r) => { await client.query("ROLLBACK"); return r; };
   try {
     await client.query(activo ? "BEGIN" : "BEGIN READ ONLY");
@@ -237,14 +276,14 @@ export async function movimientoInventario(client, p) {
     const eje = (await client.query(MI_EJERCICIO_SQL, [p.empresa, anio])).rows[0];
     if (!eje) return await salir(falla(`El ERP no tiene ejercicio para ${anio}`));
     // Periodo contable cerrado: el ERP tampoco deja grabar (ejercicio distinto de 'A' o mes en 'C').
-    if (limpio(eje.estado) !== "A") return await salir(falla(`El ejercicio ${anio} está cerrado en el ERP: no se puede grabar el egreso`));
+    if (limpio(eje.estado) !== "A") return await salir(falla(`El ejercicio ${anio} está cerrado en el ERP: no se puede grabar el ${nombre}`));
     const prdo = (await client.query(MI_PERIODO_SQL, [p.empresa, Number(eje.ejercicio), mes])).rows[0];
-    if (limpio(prdo?.estado) === "C") return await salir(falla(`El periodo ${String(mes).padStart(2, "0")}/${anio} está cerrado en el ERP: no se puede grabar el egreso`));
+    if (limpio(prdo?.estado) === "C") return await salir(falla(`El periodo ${String(mes).padStart(2, "0")}/${anio} está cerrado en el ERP: no se puede grabar el ${nombre}`));
     const tcam = (await client.query(MI_TCAMBIO_SQL, [p.empresa])).rows[0];
     const tipoCambio = tcam?.codigo != null && Number.isFinite(Number(tcam.codigo)) ? Number(tcam.codigo) : 16;
 
-    const sec = (await client.query(MI_SECUENCIAL_SQL + (activo ? " FOR UPDATE" : ""), [p.empresa, p.sucursal, p.transaccion])).rows;
-    if (sec.length !== 1) return await salir(falla(`El ERP no tiene secuencial para la transacción ${p.transaccion} (saedefi)`));
+    const sec = (await client.query(secSql + (activo ? " FOR UPDATE" : ""), [p.empresa, p.sucursal, p.transaccion])).rows;
+    if (sec.length !== 1) return await salir(falla(`El ERP no tiene secuencial para la transacción ${p.transaccion} (saedefi${ingreso ? ", tipo 0 de ingreso" : ""})`));
     const actual = limpio(sec[0].secuencial);
     const forma = /^\d+$/.test(limpio(sec[0].formato)) ? limpio(sec[0].formato) : "16";
     const ultimo = limpio((await client.query(MI_ULTIMO_SEC_SQL, [p.empresa, p.transaccion])).rows[0]?.secuencial);
@@ -261,9 +300,29 @@ export async function movimientoInventario(client, p) {
     const saldo = new Map();
     const lineas = [];
     const errores = [];
+    const costoProm = new Map();
     for (const [i, l] of p.lineas.entries()) {
       const s = stock.get(l.producto);
       const n = i + 1;
+      if (ingreso) {
+        if (!s) { errores.push(`Línea ${n}: el producto ${l.producto} no está creado en la bodega ${p.bodega} del ERP: créalo allá (producto en la bodega) y vuelve a enviar`); continue; }
+        let unidad = s.unidad;
+        if (unidad == null) unidad = (await client.query(MI_UNIDAD_SQL, [p.empresa, l.producto])).rows[0]?.unidad ?? null;
+        if (unidad == null) { errores.push(`Línea ${n}: el ERP no tiene unidad para ${l.producto}`); continue; }
+        if (l.centro && !hay.has(l.centro)) { errores.push(`Línea ${n}: el centro de costo ${l.centro} aún no está creado en el ERP`); continue; }
+        const antes = saldo.has(l.producto) ? saldo.get(l.producto) : r6(num(s.stock) || 0);
+        const costoAntes = costoProm.has(l.producto) ? costoProm.get(l.producto) : num(s.costo);
+        const despues = r6(antes + l.cantidad);
+        const costo = r6(l.total / l.cantidad);
+        // Costo promedio ponderado de la bodega; con saldo en cero o negativo, el del ingreso.
+        const promedio = antes > 0 && Number.isFinite(costoAntes) && costoAntes >= 0 && despues > 0
+          ? r6((antes * costoAntes + l.total) / despues) : costo;
+        saldo.set(l.producto, despues);
+        costoProm.set(l.producto, promedio);
+        lineas.push({ ...l, unidad: Number(unidad), costo, total: l.total, saldo_anterior: antes, saldo_nuevo: despues,
+          costo_anterior: Number.isFinite(costoAntes) ? costoAntes : null, costo_promedio: promedio });
+        continue;
+      }
       if (!s) { errores.push(`Línea ${n}: el producto ${l.producto} no está en la bodega ${p.bodega} del ERP`); continue; }
       const costo = num(s.costo);
       if (!Number.isFinite(costo) || costo < 0) { errores.push(`Línea ${n}: el ERP no tiene costo promedio para ${l.producto}`); continue; }
@@ -279,11 +338,11 @@ export async function movimientoInventario(client, p) {
 
     const total = r2(lineas.reduce((a, l) => a + l.total, 0));
     if (!activo) {
-      return await salir({ ok: true, estado: "se_enviaria", mensaje: `Se grabaría el egreso ${p.transaccion} con el secuencial ${numSec}`,
+      return await salir({ ok: true, estado: "se_enviaria", mensaje: `Se grabaría el ${nombre} ${p.transaccion} con el secuencial ${numSec}`,
         num_comp: null, num_sec: numSec, total, lineas });
     }
 
-    // Comprobante = máximo + 1. Si el ERP grabó otro egreso en ese instante (número repetido), se toma el siguiente.
+    // Comprobante = máximo + 1. Si el ERP grabó otro movimiento en ese instante (número repetido), se toma el siguiente.
     let numComp = 0;
     for (let intento = 1; ; intento++) {
       numComp = Number((await client.query(MI_MAX_COMP_SQL)).rows[0].num_comp);
@@ -303,21 +362,24 @@ export async function movimientoInventario(client, p) {
     }
     const kardex = new Map();
     for (const [i, l] of lineas.entries()) {
-      // Saldos en dinero, como el ERP: (stock − cantidad) × costo.
+      // Saldos en dinero, como el ERP: (stock − cantidad) × costo. En el ingreso: saldo × costo promedio antes y después.
+      const saldoAnt = ingreso ? r6(l.saldo_anterior * (l.costo_anterior ?? 0)) : r6(l.saldo_anterior * l.costo);
+      const saldoNuevo = ingreso ? r6(l.saldo_nuevo * l.costo_promedio) : r6(l.saldo_nuevo * l.costo);
       await client.query(MI_LINEA_SQL, [
         l.producto, p.sucursal, p.empresa, p.bodega, l.centro, l.cuenta, l.unidad,
         Number(eje.ejercicio), numComp, mes, l.cantidad, l.costo, l.total,
-        p.transaccion, r6(l.saldo_anterior * l.costo), r6(l.saldo_nuevo * l.costo), p.fecha, i + 1, l.detalle ?? null,
+        p.transaccion, saldoAnt, saldoNuevo, p.fecha, i + 1, l.detalle ?? null,
       ]);
-      await client.query(MI_STOCK_UPDATE_SQL, [p.empresa, p.sucursal, p.bodega, l.producto, l.cantidad]);
+      if (ingreso) await client.query(MI_INGRESO_STOCK_UPDATE_SQL, [p.empresa, p.sucursal, p.bodega, l.producto, l.cantidad, l.costo_promedio]);
+      else await client.query(MI_STOCK_UPDATE_SQL, [p.empresa, p.sucursal, p.bodega, l.producto, l.cantidad]);
       if (!kardex.has(l.producto)) kardex.set(l.producto, Number((await client.query(MI_KARDEX_MAX_SQL, [l.producto, p.empresa])).rows[0]?.maximo) || 0);
       const id = kardex.get(l.producto) + 1;
       kardex.set(l.producto, id);
-      await client.query(MI_KARDEX_SQL, [
+      await client.query(ingreso ? MI_KARDEX_INGRESO_SQL : MI_KARDEX_SQL, [
         id, l.producto, numComp, i + 1, p.bodega, p.sucursal, p.empresa, mes, Number(eje.ejercicio), p.fecha, l.saldo_nuevo, l.costo,
       ]);
     }
-    await client.query(MI_SECUENCIAL_UPDATE_SQL, [p.empresa, p.sucursal, p.transaccion, numSec]);
+    await client.query(ingreso ? MI_SECUENCIAL_INGRESO_UPDATE_SQL : MI_SECUENCIAL_UPDATE_SQL, [p.empresa, p.sucursal, p.transaccion, numSec]);
     await client.query("COMMIT");
     return { ok: true, estado: "enviado", mensaje: `Grabado en el ERP: ${p.transaccion} comprobante ${numComp}, secuencial ${numSec}`,
       num_comp: numComp, num_sec: numSec, total, lineas };
@@ -383,6 +445,19 @@ export const MI_ANULAR_KARDEX_SQL = `
 UPDATE public.saecost SET cost_est_cost = 0
 WHERE cost_cod_empr = $1 AND cost_num_comp = $2 AND cost_tip_cost = 'E'`;
 
+/** Ingreso (1.10.0): líneas con kardex 'I' y el stock que hay hoy en la bodega, para restarlo al anular. */
+export const MI_ANULAR_STOCK_INGRESO_SQL = `
+SELECT d.dmov_cod_prod AS producto, d.dmov_cod_sucu AS sucursal, d.dmov_cod_bode AS bodega, d.dmov_can_dmov AS cantidad,
+       (SELECT b.prbo_dis_prod FROM public.saeprbo b
+        WHERE b.prbo_cod_empr = $1 AND b.prbo_cod_sucu = d.dmov_cod_sucu AND b.prbo_cod_bode = d.dmov_cod_bode AND b.prbo_cod_prod = d.dmov_cod_prod) AS stock
+FROM public.saedmov d
+WHERE d.dmov_cod_empr = $1 AND d.dmov_num_comp = $2 AND d.dmov_est_dmov = '1'
+  AND EXISTS (SELECT 1 FROM public.saecost c
+              WHERE c.cost_cod_empr = $1 AND c.cost_num_comp = $2 AND c.cost_tip_cost = 'I' AND c.cost_cod_prod = d.dmov_cod_prod)
+ORDER BY d.dmov_cod_dmov`;
+
+export const MI_ANULAR_KARDEX_INGRESO_SQL = MI_ANULAR_KARDEX_SQL.replace("cost_tip_cost = 'E'", "cost_tip_cost = 'I'");
+
 export const MI_ANULAR_LINEAS_SQL = `
 UPDATE public.saedmov
 SET dmov_can_dmov = 0, dmov_can_entr = 0, dmov_cun_dmov = 0, dmov_cto_dmov = 0, dmov_con_dmov = '0', dmov_pun_dmov = 0,
@@ -433,7 +508,9 @@ export function anularParams(b) {
   if (!referencia || referencia.length > 255) return "Falta la referencia del movimiento";
   const cedula = limpio(b?.cedula);
   if (cedula && !/^\d{10}$/.test(cedula)) return "La cédula de quien anula no es válida";
-  return { empresa, modo, transaccion, num_comp, referencia, cedula: cedula || null };
+  const tipo = b?.tipo == null || b.tipo === "egreso" ? "egreso" : b.tipo === "ingreso" ? "ingreso" : null;
+  if (!tipo) return "El tipo es egreso o ingreso";
+  return { empresa, modo, tipo, transaccion, num_comp, referencia, cedula: cedula || null };
 }
 
 /**
@@ -454,7 +531,15 @@ export async function anularEgreso(client, p) {
     if (tieneAsiento(row.asiento)) return await fin("error", `El comprobante ${p.num_comp} tiene asiento contable en el ERP (${limpio(row.asiento)}): no se puede anular desde la app`);
     if (!activo) return await fin("se_anularia", `Se anularía en el ERP el comprobante ${p.num_comp}, secuencial ${limpio(row.num_sec)}`);
     // Antes de poner las cantidades en 0: qué devolver al stock (solo egresos que lo descontaron).
-    const devolver = (await client.query(MI_ANULAR_STOCK_SQL, [p.empresa, p.num_comp])).rows;
+    // Ingreso: qué restar; si ya salió de la bodega (vendido o despachado), no se anula.
+    const ingreso = p.tipo === "ingreso";
+    const devolver = (await client.query(ingreso ? MI_ANULAR_STOCK_INGRESO_SQL : MI_ANULAR_STOCK_SQL, [p.empresa, p.num_comp])).rows;
+    if (ingreso) {
+      const falta = devolver.filter((d) => r6(num(d.stock) || 0) < r6(Number(d.cantidad)));
+      if (falta.length) {
+        return await fin("error", falta.map((d) => `En la bodega ${limpio(d.bodega)} quedan ${r6(num(d.stock) || 0)} de ${limpio(d.producto)} y el ingreso fue de ${r6(Number(d.cantidad))}: ya salió camarón de ese ingreso, no se puede anular desde la app`).join(". "));
+      }
+    }
     // Auditoría como el ERP: copia tal cual a saeminv_an y saedmov_an antes de poner en cero.
     const columnas = async (t) => (await client.query(MI_ANULAR_COLUMNAS_SQL, [t, `${t}_an`])).rows.map((r) => r.columna);
     const colsMinv = await columnas("saeminv");
@@ -468,9 +553,10 @@ export async function anularEgreso(client, p) {
     if (r.rowCount !== 1) return await fin("error", `El comprobante ${p.num_comp} cambió de estado en el ERP: vuelve a intentar`);
     await client.query(MI_ANULAR_LINEAS_SQL, [p.empresa, p.num_comp]);
     for (const d of devolver) {
-      await client.query(MI_STOCK_UPDATE_SQL, [p.empresa, Number(d.sucursal), Number(d.bodega), limpio(d.producto), -Number(d.cantidad)]);
+      // Egreso: devuelve (resta una cantidad negativa). Ingreso: resta lo que había entrado.
+      await client.query(MI_STOCK_UPDATE_SQL, [p.empresa, Number(d.sucursal), Number(d.bodega), limpio(d.producto), ingreso ? Number(d.cantidad) : -Number(d.cantidad)]);
     }
-    if (devolver.length) await client.query(MI_ANULAR_KARDEX_SQL, [p.empresa, p.num_comp]);
+    if (devolver.length) await client.query(ingreso ? MI_ANULAR_KARDEX_INGRESO_SQL : MI_ANULAR_KARDEX_SQL, [p.empresa, p.num_comp]);
     // Usuario de quien anula: el ERP guarda en uminv_usua_uminv el usuario_id de comercial.usuario (el del login web,
     // Freddy 2026-12-10: con usua_cod_usua salía el nombre de otra persona). Si no hay cédula, el usuario web que grabó el egreso.
     const usu = p.cedula ? (await client.query(MI_USUARIO_SQL, [p.cedula])).rows[0] : null;
