@@ -7,6 +7,19 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.43.0 — sin publicar
+
+Nueva opción **Producción** en el menú (bloque Piscinas, también en «Más» del celular): lo producido por cada camaronera y piscina y los índices de control (pedido de Freddy, 2026-12-12).
+
+- Filtros por camaronera, piscina (agrupadas por camaronera), corridas (todas, en curso, cerradas en el período) y fechas (por defecto, desde el 1 de enero).
+- **Lo cosechado** en el período: libras totales, entero y cola, raleos y finales, peso promedio y talla de lo cosechado, libras en pie hoy y, para la administración, costo por libra cosechada (costo valorado de las cosechas, migración 0048).
+- **Índices de las corridas cerradas** por camaronera y total: días de cultivo, supervivencia, peso, crecimiento semanal, FCR, libras, lb/ha, lb/ha/día y (administración) costo por libra. Ponderados por corrida, no promedio de promedios.
+- **Corridas por piscina**, agrupadas por camaronera: los mismos índices por corrida, densidad, en pie y entero/cola; la fila abre la corrida.
+- **Cosechas del período** con número, tipo, presentación, libras, peso, talla y (administración) costo por libra.
+- Botón «+» en cada columna con qué es y cómo se calcula (lb/ha/día, días de cultivo, peso y talla cosechados, crecimiento de la corrida, costo por libra cosechada son nuevos).
+- **Descargar Excel** con tres hojas (cerradas por camaronera, corridas y cosechas) y los mismos filtros.
+- Sin migración.
+
 ## 0.42.1 — sin publicar
 
 - **Anular una cosecha** a la vista: botón **Anular** en cada cosecha del panel Costo de las cosechas de la ficha de la corrida (administración). Abre la cosecha en Historial con «Anular cosecha» y su motivo. Se anulan su costo y su diario, y el costo vuelve a la corrida (las cosechas siguientes se revaloran). Si ya está en el ERP, la app la anula primero allá; solo se puede si allá sigue pendiente de contabilizar y el camarón sigue en la bodega. Una cosecha en el ERP ya no muestra el formulario de corrección, y una anulada también en el ERP no se reactiva.
