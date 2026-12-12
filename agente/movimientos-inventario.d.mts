@@ -1,10 +1,11 @@
 // Tipos de agente/movimientos-inventario.mjs para la app (TypeScript).
-export type LineaEgreso = { producto: string; cantidad: number; centro: string | null; cuenta: string; detalle?: string | null };
+export type LineaEgreso = { producto: string; cantidad: number; centro: string | null; cuenta: string; detalle?: string | null; total?: number };
+export type TipoMovimiento = "egreso" | "ingreso";
 export type PedidoEgreso = {
-  empresa: number; sucursal: number; modo: "vista_previa" | "activo"; transaccion: string; referencia: string;
+  empresa: number; sucursal: number; modo: "vista_previa" | "activo"; tipo?: TipoMovimiento; transaccion: string; referencia: string;
   fecha: string; bodega: number; cedula: string; observacion: string; lineas: LineaEgreso[];
 };
-export type LineaResultado = LineaEgreso & { unidad: number; costo: number; total: number; saldo_anterior: number; saldo_nuevo: number };
+export type LineaResultado = LineaEgreso & { unidad: number; costo: number; total: number; saldo_anterior: number; saldo_nuevo: number; costo_anterior?: number | null; costo_promedio?: number };
 export type EstadoEgreso = "enviado" | "se_enviaria" | "existia" | "error";
 export type ResultadoEgreso = { ok: true; estado: EstadoEgreso; mensaje: string; num_comp: number | null; num_sec: string | null; total: number; lineas: LineaResultado[] };
 export type RespuestaEgreso = ResultadoEgreso | { ok: false; code: string; message: string };
@@ -26,19 +27,26 @@ export const MI_KARDEX_SQL: string;
 export const MI_CENTROS_SQL: string;
 export const MI_CABECERA_SQL: string;
 export const MI_LINEA_SQL: string;
+export const MI_SECUENCIAL_INGRESO_SQL: string;
+export const MI_SECUENCIAL_INGRESO_UPDATE_SQL: string;
+export const MI_INGRESO_STOCK_UPDATE_SQL: string;
+export const MI_UNIDAD_SQL: string;
+export const MI_KARDEX_INGRESO_SQL: string;
 export function r2(n: number): number;
 export function r6(n: number): number;
 export function siguienteSecuencial(actual: unknown, largo?: number): string | null;
 export function movimientoParams(b: unknown): string | PedidoEgreso;
 export function movimientoInventario(client: Consulta, p: PedidoEgreso): Promise<RespuestaEgreso>;
 
-export type PedidoAnular = { empresa: number; modo: "vista_previa" | "activo"; transaccion: string; num_comp: number; referencia: string; cedula?: string | null };
+export type PedidoAnular = { empresa: number; modo: "vista_previa" | "activo"; tipo?: TipoMovimiento; transaccion: string; num_comp: number; referencia: string; cedula?: string | null };
 export type EstadoAnular = "anulado" | "se_anularia" | "ya_anulado" | "error";
 export type RespuestaAnular = { ok: true; estado: EstadoAnular; mensaje: string } | { ok: false; code: string; message: string };
 export const MI_ANULAR_BUSCAR_SQL: string;
 export const MI_ANULAR_CABECERA_SQL: string;
 export const MI_ANULAR_STOCK_SQL: string;
 export const MI_ANULAR_KARDEX_SQL: string;
+export const MI_ANULAR_STOCK_INGRESO_SQL: string;
+export const MI_ANULAR_KARDEX_INGRESO_SQL: string;
 export const MI_ANULAR_LINEAS_SQL: string;
 export const MI_ANULAR_COLUMNAS_SQL: string;
 export const MI_ANULAR_COPIA_CABECERA_WHERE: string;

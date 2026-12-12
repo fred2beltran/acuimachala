@@ -111,6 +111,18 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
   const costed = isAdmin
     ? ((raw.harvests ?? []) as CostedHarvest[]).filter((h) => !h.voided_at && h.legacy === false).sort((a, b) => a.date.localeCompare(b.date))
     : [];
+  // Ingreso de producción en el ERP de cada cosecha (migración 0049; sin ella, nada).
+  type ErpIngreso = { harvest_id: string; status: string; message: string | null; erp_tran: string | null; erp_num_sec: string | null; erp_num_comp: number | null };
+  const erpRes = costed.length
+    ? await supabase.from("erp_inventory_sync").select("harvest_id, status, message, erp_tran, erp_num_sec, erp_num_comp").in("harvest_id", costed.map((h) => h.id))
+    : null;
+  const erpBy = new Map(((erpRes && !erpRes.error ? erpRes.data : []) as ErpIngreso[]).map((r) => [r.harvest_id, r]));
+  const erpText = (r: ErpIngreso | undefined) =>
+    !r ? null
+    : r.status === "enviado" || r.status === "existia" ? { cls: "", text: `En el ERP: ${r.erp_tran ?? ""} ${r.erp_num_sec ?? ""} · comp. ${r.erp_num_comp ?? ""}` }
+    : r.status === "error" ? { cls: "error", text: `ERP: ${r.message ?? "error"}` }
+    : r.status === "pendiente" ? { cls: "", text: "ERP: pendiente de enviar" }
+    : null;
   const avisos = isAdmin && open && tabParam === "registrar"
     ? ((await supabase.rpc("cosecha_avisos", { cyid: id, d: today() })).data as { prorrateos_pendientes?: number; saldo_cif?: number } | null)
     : null;
@@ -341,7 +353,8 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
                 <tbody>
                   {costed.map((h) => (
                     <tr key={h.id}>
-                      <td>{h.doc_number ? `COS-${String(h.doc_number).padStart(6, "0")}` : "COS"}<span className="cell-sub">{fmtDate(h.date)}</span></td>
+                      <td>{h.doc_number ? `COS-${String(h.doc_number).padStart(6, "0")}` : "COS"}<span className="cell-sub">{fmtDate(h.date)}</span>
+                        {(() => { const e = erpText(erpBy.get(h.id)); return e && <span className={`cell-sub ${e.cls}`}><Link href="/bodega/erp">{e.text}</Link></span>; })()}</td>
                       <td>{h.harvest_type === "raleo" ? `Raleo · ${fmt(Number(h.cost_pct ?? 0) * 100, 2)} % de la biomasa` : "Cosecha final · todo el saldo"}
                         <span className="cell-sub">{h.presentation === "cola" ? "Cola" : "Entero"}{h.emergency ? " · emergencia" : ""}</span></td>
                       <td className="num hide-sm">{fmt(Number(h.pounds))}</td>
@@ -368,6 +381,8 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
                 (libras ÷ población × peso) y todo lo cargado a .40 Cosecha hasta ese día. La cosecha final se lleva todo lo que queda, así la mortalidad
                 normal la absorbe el camarón cosechado. La mortalidad anormal (NIC 2) va a gasto en 5.1.03.01.001 con el centro .90. Lo que llegue después
                 de la final se ajusta al cerrar la corrida, con el centro .50. Cada documento tiene su diario en Diarios contables.</p>
+              <p className="muted small">Cada cosecha entra al ERP como ingreso de producción (005) a la bodega de productos terminados, con sus libras y
+                este costo. Ya en el ERP, su costo queda fijo y la cosecha no se cambia; para anularla, la app la anula primero allá.</p>
             </details>
           </section>
           )}

@@ -1,4 +1,5 @@
-// Salidas de bodega de la app → ERP (egreso en saeminv + saedmov): descargos y siembras. Corre solo en el servidor.
+// Movimientos de bodega de la app → ERP (saeminv + saedmov): descargos y siembras como egreso y, desde 0049, la cosecha
+// como ingreso de producción (005, bodega 4). Corre solo en el servidor.
 // La bitácora (erp_inventory_sync, migración 0042) se llena sola al grabar un descargo o una siembra. Aquí se envía por la
 // conexión de Bodega › Ajustes (agente o directa), con las consultas fijas de agente/movimientos-inventario.mjs.
 import { Client } from "pg";
@@ -19,6 +20,12 @@ export const INV_MODE_LABEL: Record<InvMode, string> = {
   vista_previa: "Vista previa (no escribe en el ERP)",
   activo: "Activo (graba el egreso al grabar el descargo o la siembra)",
 };
+/** Cosecha como ingreso de producción (0049): modo propio, en vista previa hasta revisar el primero con Freddy. */
+export const ING_MODE_LABEL: Record<InvMode, string> = {
+  apagado: "Apagado",
+  vista_previa: "Vista previa (no escribe en el ERP)",
+  activo: "Activo (graba el ingreso al registrar la cosecha)",
+};
 export type InvStatus = "pendiente" | "enviado" | "existia" | "error" | "anulado";
 export const INV_STATUS_LABEL: Record<InvStatus | "se_enviaria", { text: string; cls: string }> = {
   pendiente: { text: "Pendiente", cls: "amarillo" },
@@ -29,35 +36,54 @@ export const INV_STATUS_LABEL: Record<InvStatus | "se_enviaria", { text: string;
   anulado: { text: "Anulado", cls: "neutral" },
 };
 
-export type InvSource = "descargo" | "siembra";
-export const SOURCE_LABEL: Record<InvSource, string> = { descargo: "Descargo", siembra: "Siembra" };
+export type InvSource = "descargo" | "siembra" | "cosecha";
+export const SOURCE_LABEL: Record<InvSource, string> = { descargo: "Descargo", siembra: "Siembra", cosecha: "Cosecha" };
 
 /** Lo que arma la base (erp_inv_payload) para cada movimiento pendiente. */
 export type IssuePayload = {
-  sync_id: string; source: InvSource; issue_id?: string; cycle_id?: string; documento: string; referencia: string; fecha: string; bodega: string | null; bodega_nombre: string | null;
+  sync_id: string; source: InvSource; issue_id?: string; cycle_id?: string; harvest_id?: string; tipo?: "egreso" | "ingreso"; transaccion?: string;
+  documento: string; referencia: string; fecha: string; bodega: string | null; bodega_nombre: string | null;
   cedula: string | null; observacion: string;
-  lineas: { producto: string; nombre: string; cantidad: number | string; costo_app: number | string | null; centro: string | null; cuenta: string | null }[];
+  lineas: { producto: string | null; nombre: string; cantidad: number | string; costo_app: number | string | null; centro: string | null; cuenta: string | null; total?: number | string | null }[];
 };
 
-export type InvSettings = { mode: InvMode; tran: string };
+/** Modo y transacción de los egresos (0042) y, con 0049, de la cosecha como ingreso (ingMode null sin 0049). */
+export type InvSettings = { mode: InvMode; tran: string; ingMode: InvMode | null; ingTran: string; ingBodega: string };
+
+/** Modo de envío de un movimiento: la cosecha tiene el suyo. */
+export const modeFor = (s: InvSettings, source: InvSource): InvMode => (source === "cosecha" ? s.ingMode ?? "apagado" : s.mode);
 
 /** Modo y transacción de la empresa (null si falta la migración 0042). */
 export async function invSettings(db: Db, companyId: string): Promise<InvSettings | null> {
-  const { data, error } = await db.from("inventory_settings").select("erp_inv_mode, erp_inv_tran").eq("company_id", companyId).maybeSingle();
+  const q = (cols: string) => db.from("inventory_settings").select(cols).eq("company_id", companyId).maybeSingle();
+  let { data, error } = await q("erp_inv_mode, erp_inv_tran, erp_ing_mode, erp_ing_tran, harvest_warehouse_code");
+  const has0049 = !error;
+  if (error) ({ data, error } = await q("erp_inv_mode, erp_inv_tran"));
   if (error) return null;
-  return { mode: (data?.erp_inv_mode as InvMode | undefined) ?? "vista_previa", tran: (data?.erp_inv_tran as string | undefined) ?? "C001" };
+  const d = (data ?? {}) as Record<string, string | undefined>;
+  return {
+    mode: (d.erp_inv_mode as InvMode | undefined) ?? "vista_previa", tran: d.erp_inv_tran ?? "C001",
+    ingMode: has0049 ? ((d.erp_ing_mode as InvMode | undefined) ?? "vista_previa") : null, ingTran: d.erp_ing_tran ?? "005", ingBodega: d.harvest_warehouse_code ?? "4",
+  };
 }
 
 /** Pedido para el agente a partir del descargo. Devuelve el texto del error o el pedido validado. */
 export function toPedido(conn: Pick<Conn, "erp_company" | "erp_branch">, s: InvSettings, p: IssuePayload, preview: boolean, cedulaEnvia?: string | null): string | PedidoEgreso {
+  const ingreso = p.tipo === "ingreso";
+  if (ingreso && p.lineas.some((l) => !l.producto)) return "Falta el código del producto camarón (entero o cola) en Ajustes › Cosecha en el ERP";
+  if (ingreso && p.lineas.some((l) => l.total == null)) return "La cosecha aún no tiene costo: revisa su valoración en la corrida";
   const sinCuenta = p.lineas.filter((l) => !l.cuenta).map((l) => l.producto);
-  if (sinCuenta.length) return `Falta la cuenta contable (crédito) de ${[...new Set(sinCuenta)].join(", ")} en Cuentas contables`;
+  if (sinCuenta.length) return `Falta la cuenta contable (${ingreso ? "inventario" : "crédito"}) de ${[...new Set(sinCuenta)].join(", ")} en Cuentas contables`;
   if (!p.bodega || !/^\d+$/.test(p.bodega)) return `La bodega ${p.bodega_nombre ?? ""} no tiene un código numérico del ERP`.replace("  ", " ");
   return movimientoParams({
     empresa: conn.erp_company, sucursal: conn.erp_branch, bodega: p.bodega, modo: preview ? "vista_previa" : "activo",
-    transaccion: s.tran, referencia: p.referencia, fecha: p.fecha, cedula: p.cedula || cedulaEnvia || "", observacion: p.observacion,
-    // Detalle por línea en el ERP (dmov_det_dmov): documento de la app y centro de costo.
-    lineas: p.lineas.map((l) => ({ producto: l.producto, cantidad: Number(l.cantidad), centro: l.centro, cuenta: l.cuenta, detalle: [p.documento, l.centro].filter(Boolean).join(" · ") })),
+    tipo: ingreso ? "ingreso" : "egreso", transaccion: p.transaccion ?? s.tran,
+    referencia: p.referencia, fecha: p.fecha, cedula: p.cedula || cedulaEnvia || "", observacion: p.observacion,
+    // Detalle por línea en el ERP (dmov_det_dmov): documento de la app y centro de costo. El ingreso lleva su valor.
+    lineas: p.lineas.map((l) => ({
+      producto: l.producto, cantidad: Number(l.cantidad), centro: l.centro, cuenta: l.cuenta, detalle: [p.documento, l.centro].filter(Boolean).join(" · "),
+      ...(ingreso ? { total: Number(l.total) } : {}),
+    })),
   });
 }
 
@@ -74,15 +100,19 @@ export function erpMessage(code: string | undefined, message: string, host: stri
   return describePgError({ code, message }, host);
 }
 
-/** Manda un descargo al ERP por el agente o directo. No lanza errores: los devuelve como mensaje. */
+const OLD_AGENT_INGRESO = "El agente es de una versión anterior: actualízalo a la 1.10 (agente/actualizar.ps1) para grabar la cosecha en el ERP";
+
+/** Manda un descargo (egreso) o una cosecha (ingreso) al ERP por el agente o directo. No lanza errores: los devuelve como mensaje. */
 export async function sendEgreso(conn: Conn, pedido: PedidoEgreso, fetchImpl: typeof fetch = fetch): Promise<SendResult> {
-  const r = await callErp(conn, "/v1/movimiento-inventario", pedido, (c) => movimientoInventario(c, pedido), fetchImpl);
+  const ingreso = pedido.tipo === "ingreso";
+  const r = await callErp(conn, ingreso ? "/v1/ingreso-inventario" : "/v1/movimiento-inventario", pedido, (c) => movimientoInventario(c, pedido), fetchImpl, ingreso ? OLD_AGENT_INGRESO : OLD_AGENT);
   return r.ok ? { ok: true, r: r.body as ResultadoEgreso } : r;
 }
 
 /** Anula en el ERP un egreso que sigue pendiente de contabilizar. */
 export async function sendAnular(conn: Conn, pedido: PedidoAnular, fetchImpl: typeof fetch = fetch): Promise<{ ok: true; r: Extract<RespuestaAnular, { ok: true }> } | { ok: false; message: string }> {
-  const r = await callErp(conn, "/v1/anular-movimiento", pedido, (c) => anularEgreso(c, pedido), fetchImpl);
+  const ingreso = pedido.tipo === "ingreso";
+  const r = await callErp(conn, ingreso ? "/v1/anular-ingreso" : "/v1/anular-movimiento", pedido, (c) => anularEgreso(c, pedido), fetchImpl, ingreso ? OLD_AGENT_INGRESO : OLD_AGENT);
   return r.ok ? { ok: true, r: r.body as Extract<RespuestaAnular, { ok: true }> } : r;
 }
 
@@ -156,14 +186,18 @@ export async function syncIssues(db: Db, companyId: string, opts: { syncId?: str
   const s = await invSettings(db, companyId);
   const base = { preview: !!opts.preview, resultados: [] as IssueOutcome[] };
   if (s === null) return { ...base, ok: false, mode: "apagado", message: "Falta ejecutar la migración 0042_descargos_erp.sql en Supabase" };
-  if (s.mode === "apagado") return { ...base, ok: true, mode: s.mode, message: "El envío de descargos al ERP está apagado" };
-  const preview = !!opts.preview || s.mode !== "activo";
-  if (!opts.preview && s.mode !== "activo") return { ...base, ok: true, mode: s.mode, message: "Modo vista previa: no se escribió en el ERP" };
+  if (s.mode === "apagado" && (s.ingMode ?? "apagado") === "apagado") return { ...base, ok: true, mode: s.mode, message: "El envío al ERP está apagado" };
+  const preview = !!opts.preview;
 
   const { data, error } = await db.rpc("erp_inv_pending", { p_company: companyId, p_sync: opts.syncId ?? null });
   if (error) return { ...base, preview, ok: false, mode: s.mode, message: error.message };
-  const pend = (data ?? []) as IssuePayload[];
-  if (pend.length === 0) return { ...base, preview, ok: true, mode: s.mode, message: "No hay movimientos pendientes de enviar" };
+  // Cada movimiento con el modo de su tipo: apagado no se envía; sin `preview`, solo se escribe lo que está activo.
+  const all = (data ?? []) as IssuePayload[];
+  const pend = all.filter((p) => p && modeFor(s, p.source) !== "apagado" && (opts.preview || modeFor(s, p.source) === "activo"));
+  if (pend.length === 0) {
+    const vista = !opts.preview && all.some((p) => p && modeFor(s, p.source) === "vista_previa");
+    return { ...base, preview, ok: true, mode: s.mode, message: vista ? "Modo vista previa: no se escribió en el ERP" : "No hay movimientos pendientes de enviar" };
+  }
 
   const { conn, error: connError } = await inventoryConnection(db, companyId);
   if (connError || !conn) return { ...base, preview, ok: false, mode: s.mode, message: connError ?? "Falta configurar la conexión del ERP en Bodega › Ajustes" };
@@ -181,20 +215,20 @@ export async function syncIssues(db: Db, companyId: string, opts: { syncId?: str
         }),
       };
     };
-    const pedido = toPedido(conn, s, p, preview, opts.cedula);
+    const pedido = toPedido(conn, s, p, !!opts.preview, opts.cedula);
     if (typeof pedido === "string") {
-      if (!preview) await db.rpc("erp_inv_result", { p_company: companyId, p_sync: p.sync_id, p_result: { estado: "error", mensaje: pedido } });
+      if (!opts.preview) await db.rpc("erp_inv_result", { p_company: companyId, p_sync: p.sync_id, p_result: { estado: "error", mensaje: pedido } });
       resultados.push(out("error", pedido));
       continue;
     }
     const sent = await sendEgreso(conn, pedido, fetchImpl);
     if (!sent.ok) {
-      if (!preview) await db.rpc("erp_inv_failed", { p_company: companyId, p_sync: p.sync_id, p_message: sent.message });
+      if (!opts.preview) await db.rpc("erp_inv_failed", { p_company: companyId, p_sync: p.sync_id, p_message: sent.message });
       resultados.push(out("error", sent.message));
       continue;
     }
     const r = sent.r;
-    if (!preview) {
+    if (!opts.preview) {
       const { error: saveError } = await db.rpc("erp_inv_result", { p_company: companyId, p_sync: p.sync_id, p_result: { ...r, transaccion: pedido.transaccion } });
       if (saveError) { resultados.push(out("error", `El ERP respondió (${r.mensaje}), pero no se pudo guardar en la app: ${saveError.message}`, r)); continue; }
     }
@@ -214,10 +248,10 @@ export async function syncIssues(db: Db, companyId: string, opts: { syncId?: str
  * Después de grabar un descargo o una siembra: lo envía en ese momento si el modo es «activo».
  * Nunca falla (el resultado queda en la bitácora).
  */
-export async function pushAfterSave(db: Db, companyId: string, ref: { issueId?: string; cycleId?: string }): Promise<void> {
+export async function pushAfterSave(db: Db, companyId: string, ref: { issueId?: string; cycleId?: string; harvestId?: string }): Promise<void> {
   try {
     const q = db.from("erp_inventory_sync").select("id").eq("company_id", companyId);
-    const { data } = await (ref.issueId ? q.eq("issue_id", ref.issueId) : q.eq("cycle_id", ref.cycleId ?? "")).maybeSingle();
+    const { data } = await (ref.issueId ? q.eq("issue_id", ref.issueId) : ref.harvestId ? q.eq("harvest_id", ref.harvestId) : q.eq("cycle_id", ref.cycleId ?? "")).maybeSingle();
     if (data?.id) await syncIssues(db, companyId, { syncId: data.id as string });
   } catch {
     // La acción del usuario no se detiene por el ERP.
@@ -232,13 +266,36 @@ export async function voidInErp(db: Db, companyId: string, issueId: string, reas
   const { data: syncId, error } = await db.rpc("erp_inv_void_check", { p_issue: issueId, p_reason: reason });
   if (error) return error.code === "PGRST202" || error.code === "42883" ? null : error.message;
   if (!syncId) return null; // no está en el ERP
+  return voidSyncInErp(db, companyId, syncId as string, "descargo", fetchImpl, cedula);
+}
+
+/**
+ * Anular una cosecha que ya está en el ERP como ingreso de producción (0049): la anula primero allá (solo si sigue
+ * pendiente de contabilizar y el camarón no salió de la bodega). null = se puede anular en la app.
+ */
+export async function voidHarvestInErp(db: Db, companyId: string, harvestId: string, reason: string, fetchImpl: typeof fetch = fetch, cedula: string | null = null): Promise<string | null> {
+  const { data: syncId, error } = await db.rpc("erp_inv_harvest_void_check", { p_harvest: harvestId, p_reason: reason });
+  if (error) return error.code === "PGRST202" || error.code === "42883" ? null : error.message;
+  if (!syncId) return null;
+  return voidSyncInErp(db, companyId, syncId as string, "cosecha", fetchImpl, cedula);
+}
+
+async function voidSyncInErp(db: Db, companyId: string, syncId: string, source: InvSource, fetchImpl: typeof fetch, cedula: string | null): Promise<string | null> {
   const { data: row } = await db.from("erp_inventory_sync").select("erp_tran, erp_num_comp, reference, erp_voided_at").eq("id", syncId).maybeSingle();
   if (row?.erp_voided_at) return null;
   const s = await invSettings(db, companyId);
-  if (!s || s.mode !== "activo") return "Este descargo está en el ERP y el envío al ERP no está activo (Ajustes › Descargos en el ERP): actívalo para anularlo allá";
+  const ingreso = source === "cosecha";
+  if (!s || modeFor(s, source) !== "activo") {
+    return ingreso
+      ? "Esta cosecha está en el ERP y el envío de la cosecha no está activo (Ajustes › Cosecha en el ERP): actívalo para anularla allá"
+      : "Este descargo está en el ERP y el envío al ERP no está activo (Ajustes › Descargos en el ERP): actívalo para anularlo allá";
+  }
   const { conn, error: connError } = await inventoryConnection(db, companyId);
   if (connError || !conn) return connError ?? "Falta configurar la conexión del ERP en Bodega › Ajustes";
-  const pedido = anularParams({ empresa: conn.erp_company, modo: "activo", transaccion: row?.erp_tran ?? s.tran, num_comp: row?.erp_num_comp, referencia: row?.reference, cedula });
+  const pedido = anularParams({
+    empresa: conn.erp_company, modo: "activo", tipo: ingreso ? "ingreso" : "egreso", transaccion: row?.erp_tran ?? (ingreso ? s.ingTran : s.tran),
+    num_comp: row?.erp_num_comp, referencia: row?.reference, cedula,
+  });
   if (typeof pedido === "string") return pedido;
   const r = await sendAnular(conn, pedido, fetchImpl);
   if (!r.ok) return `No se pudo anular en el ERP: ${r.message}`;

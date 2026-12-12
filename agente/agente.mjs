@@ -20,7 +20,7 @@ import pg from "pg";
 import { centrosCosto, centrosParams } from "./centros-costo.mjs";
 import { anularEgreso, anularParams, costosEgresos, costosParams, movimientoInventario, movimientoParams } from "./movimientos-inventario.mjs";
 
-export const VERSION = "1.9.1";
+export const VERSION = "1.10.0";
 
 // Lee .env sin dependencias (las variables ya definidas tienen prioridad).
 const envFile = join(dirname(fileURLToPath(import.meta.url)), ".env");
@@ -310,19 +310,21 @@ export function createAgent({ clave = CLAVE, permitir = PERMITIR, test = probar,
         if (typeof p === "string") return send(res, 400, { ok: false, error: "datos", message: p });
         return send(res, 200, await costCenters(t, p));
       }
-      if (req.method === "POST" && url.pathname === "/v1/movimiento-inventario") {
+      // Egreso (1.6) e ingreso de producción (1.10, cosecha): rutas separadas, para que un agente anterior a la 1.10
+      // responda «ruta desconocida» y nunca grabe una cosecha como egreso.
+      if (req.method === "POST" && (url.pathname === "/v1/movimiento-inventario" || url.pathname === "/v1/ingreso-inventario")) {
         const b = await readBody(req, 256 * 1024);
         const [err, t] = target(b, permitir);
         if (err) return send(res, ...err);
-        const p = movimientoParams(b);
+        const p = movimientoParams({ ...b, tipo: url.pathname === "/v1/ingreso-inventario" ? "ingreso" : "egreso" });
         if (typeof p === "string") return send(res, 400, { ok: false, error: "datos", message: p });
         return send(res, 200, await inventoryMove(t, p));
       }
-      if (req.method === "POST" && url.pathname === "/v1/anular-movimiento") {
+      if (req.method === "POST" && (url.pathname === "/v1/anular-movimiento" || url.pathname === "/v1/anular-ingreso")) {
         const b = await readBody(req);
         const [err, t] = target(b, permitir);
         if (err) return send(res, ...err);
-        const p = anularParams(b);
+        const p = anularParams({ ...b, tipo: url.pathname === "/v1/anular-ingreso" ? "ingreso" : "egreso" });
         if (typeof p === "string") return send(res, 400, { ok: false, error: "datos", message: p });
         return send(res, 200, await inventoryVoid(t, p));
       }

@@ -1,7 +1,7 @@
 import { SubmitButton } from "@/components/SubmitButton";
 import type { requireCompany } from "@/lib/data";
-import { INV_MODE_LABEL, type InvMode } from "@/lib/descargos-erp";
-import { saveInvErp, saveSettings, saveWarehouse } from "./bodega-actions";
+import { ING_MODE_LABEL, INV_MODE_LABEL, type InvMode } from "@/lib/descargos-erp";
+import { saveIngErp, saveInvErp, saveSettings, saveWarehouse } from "./bodega-actions";
 
 type Db = Awaited<ReturnType<typeof requireCompany>>["supabase"];
 
@@ -61,10 +61,6 @@ export async function DescargoBodegaAjustes({ db, cid }: { db: Db; cid: string }
             <label>Empresa en el ERP (prbo_cod_empr)<input name="erp_company" defaultValue={st?.erp_company ?? "1"} required maxLength={20} /></label>
             <label>Sucursal en el ERP (prbo_cod_sucu)<input name="erp_branch" defaultValue={st?.erp_branch ?? "1"} required maxLength={20} /></label>
           </div>
-          <label>Producto camarón cosechado (código en el ERP)
-            <input name="harvest_item_code" defaultValue={st?.harvest_item_code ?? ""} maxLength={40} placeholder="Ej. código del camarón entero" />
-            <span className="field-hint">Con sus cuentas (Cuentas contables, movimiento Cosecha) se arma el diario de cada cosecha: débito inventario de camarón, crédito animales vivos.</span>
-          </label>
           <div><SubmitButton>Guardar</SubmitButton></div>
         </form>
       </section>
@@ -88,6 +84,46 @@ export async function DescargoBodegaAjustes({ db, cid }: { db: Db; cid: string }
               <label>Transacción del ERP
                 <input name="erp_inv_tran" defaultValue={st?.erp_inv_tran ?? "C001"} required maxLength={5} pattern="[A-Za-z0-9]{1,5}" />
                 <span className="field-hint">Código en saetran (minv_cod_tran) y su secuencial en saedefi.</span>
+              </label>
+            </div>
+            <div><SubmitButton>Guardar</SubmitButton></div>
+          </form>
+        )}
+      </section>
+
+      <section className="panel" id="cosecha-erp" aria-labelledby="cosecha-erp-t">
+        <header className="panel-head"><h2 id="cosecha-erp-t">Cosecha en el ERP</h2></header>
+        <p className="panel-note">
+          Cada cosecha registrada entra al ERP como ingreso de producción a la bodega de productos terminados: una línea con las libras de la pesca,
+          el costo de la corrida que se lleva la cosecha, el centro de costo .40 y la cuenta de inventario de la presentación. Suma el stock y recalcula
+          el costo promedio de esa bodega. Por agente hace falta la versión 1.10. En vista previa no se escribe nada: Bodega › En el ERP muestra lo que se grabaría.
+        </p>
+        {st && !("erp_ing_mode" in st) ? (
+          <p className="panel-body muted">Falta ejecutar la migración <code>0049_cosecha_ingreso_erp.sql</code> en Supabase.</p>
+        ) : (
+          <form action={saveIngErp} className="form-stack panel-body">
+            <div className="form-row">
+              <label>Envío
+                <select name="erp_ing_mode" defaultValue={st?.erp_ing_mode ?? "vista_previa"}>
+                  {(Object.keys(ING_MODE_LABEL) as InvMode[]).map((m) => <option key={m} value={m}>{ING_MODE_LABEL[m]}</option>)}
+                </select>
+              </label>
+              <label>Transacción del ERP
+                <input name="erp_ing_tran" defaultValue={st?.erp_ing_tran ?? "005"} required maxLength={5} pattern="[A-Za-z0-9]{1,5}" />
+                <span className="field-hint">Ingreso de producción (saetran); su secuencial en saedefi, tipo 0.</span>
+              </label>
+              <label>Bodega en el ERP
+                <input name="harvest_warehouse_code" defaultValue={st?.harvest_warehouse_code ?? "4"} required maxLength={10} pattern="[0-9]{1,10}" inputMode="numeric" />
+                <span className="field-hint">Código de la bodega (prbo_cod_bode): 4 Productos terminados.</span>
+              </label>
+            </div>
+            <div className="form-row">
+              <label>Producto camarón entero
+                <input name="harvest_item_code" defaultValue={st?.harvest_item_code ?? ""} required maxLength={40} placeholder="001-VTA-CAM-CAM-0001" />
+              </label>
+              <label>Producto camarón cola
+                <input name="harvest_item_code_cola" defaultValue={st?.harvest_item_code_cola ?? ""} required maxLength={40} placeholder="001-VTA-CAM-CAM-0002" />
+                <span className="field-hint">Cada producto debe estar creado en esa bodega del ERP.</span>
               </label>
             </div>
             <div><SubmitButton>Guardar</SubmitButton></div>
