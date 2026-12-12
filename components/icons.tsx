@@ -59,6 +59,9 @@ export const IconFarm = ({ size = 22 }: P) => (
 export const IconRun = ({ size = 22 }: P) => (
   <svg {...base(size)}><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18" /><path d="M8 3v4" /><path d="M16 3v4" /><path d="M10 13.5v4l3.5-2z" /></svg>
 );
+export const IconProduction = ({ size = 22 }: P) => (
+  <svg {...base(size)}><path d="M3 20h18" /><rect x="5" y="11" width="3" height="6" rx="1" /><rect x="10.5" y="7" width="3" height="10" rx="1" /><rect x="16" y="4" width="3" height="13" rx="1" /></svg>
+);
 export const IconHistory = ({ size = 22 }: P) => (
   <svg {...base(size)}><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l3 2" /></svg>
 );

@@ -6,7 +6,7 @@ import { accionHref, parseAccion, type Accion } from "@/lib/acciones";
 import { load, QUEUE_EVENT, QUEUE_KEY } from "@/lib/offline-queue";
 import { BrandLogo } from "./BrandLogo";
 import {
-  IconAdmin, IconCosts, IconFarm, IconFeed, IconHarvest, IconHistory, IconHome, IconMore, IconPlus, IconPonds, IconRun, IconSample, IconSeed, IconSettings, IconTeam, IconTransfer, IconWarehouse, IconWater,
+  IconAdmin, IconCosts, IconFarm, IconFeed, IconHarvest, IconHistory, IconHome, IconMore, IconPlus, IconPonds, IconProduction, IconRun, IconSample, IconSeed, IconSettings, IconTeam, IconTransfer, IconWarehouse, IconWater,
 } from "./icons";
 import { ThemeToggle } from "./ThemeToggle";
 import { versionLabel } from "@/lib/version";
@@ -74,6 +74,8 @@ export function AppNav({ company, isAdmin, isOwner, signOut, pendingByAction, pe
       // Orden del ciclo: la corrida empieza con la preparación, luego se siembra y se cosecha.
       { key: "corridas", href: "/corridas", label: "Corridas", icon: <IconRun /> },
       ...registrar.filter((it) => ["siembras", "transferencias", "cosechas"].includes(it.key)),
+      // Lo producido y los índices de control, por camaronera y piscina.
+      { key: "produccion", href: "/produccion", label: "Producción", icon: <IconProduction /> },
       { key: "historial", href: "/historial", label: "Historial", icon: <IconHistory /> },
     ] },
     ...(isAdmin || isOwner ? [{ label: "Administración", items: [
@@ -115,7 +117,7 @@ export function AppNav({ company, isAdmin, isOwner, signOut, pendingByAction, pe
     </Link>
   );
   const registrarOn = registrar.some((it) => active(it.key));
-  const moreItems = [...groups[1].items.filter((it) => it.key === "camaroneras" || it.key === "corridas" || it.key === "historial"), ...groups.slice(2).flatMap((g) => g.items)];
+  const moreItems = [...groups[1].items.filter((it) => it.key === "camaroneras" || it.key === "corridas" || it.key === "produccion" || it.key === "historial"), ...groups.slice(2).flatMap((g) => g.items)];
   const moreOn = moreItems.some((it) => active(it.key));
 
   return (
