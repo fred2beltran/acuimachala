@@ -25,6 +25,8 @@ export type CycleOption = {
   sown?: boolean;
   /** Sembrada con juveniles de pre-criadero: los insumos de la transferencia pueden ir a 20 (migración 0034). */
   received?: boolean;
+  /** Pre-criadero: su 40 es la transferencia, no recibe insumos de pesca. */
+  precria?: boolean;
   /** Nombre de la camaronera (P01 se repite entre camaroneras) y hectáreas de la piscina. */
   farm?: string | null; hectares?: number | null;
 };
@@ -616,12 +618,12 @@ export function DescargoForm(p: Props) {
                           if (!canEdit) return l.cycle_id ? labelOf(l.phase_code) : "Prorratea";
                           if (!l.cycle_id) return <span className="muted">{prorratea.has(l.item_code) ? "Prorratea" : "Elige la piscina"}</span>;
                           // Alimento solo a Engorde; insumo sin sembrar solo a Preparación; sembrada, Preparación o Engorde.
-                          const stage = lineStage(l.kind, cy?.sown !== false, l.phase_code, cy?.received);
+                          const stage = lineStage(l.kind, cy?.sown !== false, l.phase_code, cy?.received, cy?.precria);
                           if (l.kind !== "insumo" || cy?.sown === false) return labelOf(stage);
                           return (
                             <select className="issue-stage" data-line={l.key} data-f="stage" aria-label={`Etapa de la línea ${idx + 1}`}
                               value={stage} onChange={(e) => setLine(l.key, { phase_code: e.target.value })}>
-                              {(cy?.received ? ["10", "20", "30"] : ["10", "30"]).map((code) => <option key={code} value={code}>{labelOf(code)}</option>)}
+                              {[...(cy?.received ? ["10", "20", "30"] : ["10", "30"]), ...(cy?.precria ? [] : ["40"])].map((code) => <option key={code} value={code}>{labelOf(code)}</option>)}
                             </select>
                           );
                         })()}

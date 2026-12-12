@@ -19,7 +19,7 @@ import { computeCycleKpis, waterAlerts } from "@/lib/kpis";
 import { fmt, loadCycleData, requireCompany, today } from "@/lib/data";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 import { dailyFeed, rangesOf, waterSeries, weightSeries } from "@/lib/series";
-import { addRecord, closeCycle, updateStocking, voidCycle } from "../../actions";
+import { addRecord, closeCycle, registerMortality, updateStocking, voidAdjustment, voidCycle } from "../../actions";
 import { daysBetween } from "@/lib/kpis";
 import { Ruta } from "@/components/Ruta";
 import { ejemplosCiclo } from "@/lib/ejemplos";
@@ -100,6 +100,20 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
   const trLines = (trRes.error ? [] : (trRes.data ?? [])) as unknown as TrLine[];
   const received = trLines.some((l) => l.dest_cycle_id === id);
   const costOptions = needCosts ? await loadCostOptions(supabase, raw.cycle.company_id, today(), id) : undefined;
+  // Costo de las cosechas y ajustes de la corrida (migración 0048; sin ella, nada).
+  type Ajuste = { id: string; kind: "mortalidad" | "cierre"; doc_number: number | null; date: string; animals: number | null; population: number | null;
+    pct: number | string | null; amount: number | string; reason: string | null; status: string; void_reason: string | null };
+  const ajustes = isAdmin
+    ? (((await supabase.from("corrida_ajustes").select("*").eq("cycle_id", id).order("date")).data ?? []) as Ajuste[])
+    : [];
+  type CostedHarvest = { id: string; date: string; doc_number: number | null; harvest_type: string | null; presentation: string | null; pounds: number | string;
+    cost: number | string | null; cost_pct: number | string | null; legacy?: boolean; emergency?: boolean; voided_at: string | null };
+  const costed = isAdmin
+    ? ((raw.harvests ?? []) as CostedHarvest[]).filter((h) => !h.voided_at && h.legacy === false).sort((a, b) => a.date.localeCompare(b.date))
+    : [];
+  const avisos = isAdmin && open && tabParam === "registrar"
+    ? ((await supabase.rpc("cosecha_avisos", { cyid: id, d: today() })).data as { prorrateos_pendientes?: number; saldo_cif?: number } | null)
+    : null;
 
   const tabs = TABS.filter((t) => t.id !== "registrar" || (open && isAdmin));
   const tab: Tab = tabs.some((t) => t.id === tabParam) ? (tabParam as Tab) : "resumen";
@@ -315,6 +329,48 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
             <p className="panel-foot">Ver todos los registros en <Link href={href("historial")} replace scroll={false}>Historial</Link> o descargar el <a href={`/ciclos/${id}/excel`}>Excel del ciclo</a>.</p>
           </section>
           )}
+
+          {isAdmin && (costed.length > 0 || ajustes.some((a) => a.status === "activo")) && (
+          <section className="panel" aria-labelledby="costo-cosechas">
+            <header className="panel-head"><h2 id="costo-cosechas">Costo de las cosechas</h2><span className="panel-meta">Sale de 1.2.03.01.001 por etapa</span></header>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr><th scope="col">Documento</th><th scope="col">Qué</th><th scope="col" className="num hide-sm">Libras</th><th scope="col" className="num">USD</th><th scope="col" className="num hide-sm">USD por lb</th></tr>
+                </thead>
+                <tbody>
+                  {costed.map((h) => (
+                    <tr key={h.id}>
+                      <td>{h.doc_number ? `COS-${String(h.doc_number).padStart(6, "0")}` : "COS"}<span className="cell-sub">{fmtDate(h.date)}</span></td>
+                      <td>{h.harvest_type === "raleo" ? `Raleo · ${fmt(Number(h.cost_pct ?? 0) * 100, 2)} % de la biomasa` : "Cosecha final · todo el saldo"}
+                        <span className="cell-sub">{h.presentation === "cola" ? "Cola" : "Entero"}{h.emergency ? " · emergencia" : ""}</span></td>
+                      <td className="num hide-sm">{fmt(Number(h.pounds))}</td>
+                      <td className="num">{h.cost == null ? "—" : fmt(Number(h.cost), 2)}</td>
+                      <td className="num hide-sm">{h.cost == null || !Number(h.pounds) ? "—" : fmt(Number(h.cost) / Number(h.pounds), 3)}</td>
+                    </tr>
+                  ))}
+                  {ajustes.filter((a) => a.status === "activo").map((a) => (
+                    <tr key={a.id}>
+                      <td>{a.kind === "mortalidad" ? "MOR" : "CIE"}-{String(a.doc_number ?? 0).padStart(6, "0")}<span className="cell-sub">{fmtDate(a.date)}</span></td>
+                      <td>{a.kind === "mortalidad" ? `Mortalidad anormal · ${fmt(Number(a.pct ?? 0) * 100, 2)} % de la población` : "Ajuste de cierre · costo llegado después"}
+                        {a.reason && <span className="cell-sub">{a.reason}</span>}</td>
+                      <td className="num hide-sm">—</td>
+                      <td className="num">{fmt(Number(a.amount), 2)}</td>
+                      <td className="num hide-sm">—</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <details className="panel-foot">
+              <summary>+ Cómo se calcula</summary>
+              <p className="muted small">El raleo se lleva el saldo de cada etapa (.10 Preparación, .20 Siembra, .30 Engorde) por el % de la biomasa que sale
+                (libras ÷ población × peso) y todo lo cargado a .40 Cosecha hasta ese día. La cosecha final se lleva todo lo que queda, así la mortalidad
+                normal la absorbe el camarón cosechado. La mortalidad anormal (NIC 2) va a gasto en 5.1.03.01.001 con el centro .90. Lo que llegue después
+                de la final se ajusta al cerrar la corrida, con el centro .50. Cada documento tiene su diario en Diarios contables.</p>
+            </details>
+          </section>
+          )}
         </>
       )}
 
@@ -336,7 +392,36 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
                 <details open={isOpen("harvests", true)}>
                   <summary>Cosecha</summary>
                   {formMsg("harvests")}
+                  {avisos && ((avisos.prorrateos_pendientes ?? 0) > 0 || (avisos.saldo_cif ?? 0) !== 0) && (
+                    <p className="small-note"><b>Antes de la cosecha final</b> revisa los prorrateos de la camaronera:
+                      {(avisos.prorrateos_pendientes ?? 0) > 0 && <> {avisos.prorrateos_pendientes} líneas de descargo esperan prorrateo.</>}
+                      {(avisos.saldo_cif ?? 0) !== 0 && <> Hay USD {fmt(avisos.saldo_cif ?? 0, 2)} en indirectos 901–905.</>}
+                      {" "}<Link href="/costos/prorrateo">Ir a Prorrateo</Link>. Si ya está bien así, registra la cosecha igual.</p>
+                  )}
                   <RecordForm kind="harvests" ctx={recordCtx} action={act("harvests")} />
+                </details>
+                <details open={isOpen("mortalidad")}>
+                  <summary>Mortalidad anormal</summary>
+                  {formMsg("mortalidad")}
+                  <p className="muted small-note">Solo para pérdidas fuera de lo normal (enfermedad, fuga, cosecha de emergencia). La parte del costo de esos
+                    animales sale de la corrida a gasto (5.1.03.01.001). La mortalidad normal no se registra aquí: la absorbe la cosecha.</p>
+                  <form action={registerMortality.bind(null, id)} className="inline">
+                    <label>Fecha<input name="date" type="date" defaultValue={today()} required /></label>
+                    <label>Animales perdidos<input name="animals" inputMode="numeric" pattern="[0-9.]+" required placeholder="Ej. 50000" /></label>
+                    <label>Motivo<input name="reason" required placeholder="Ej. mancha blanca" /></label>
+                    <SubmitButton pending="Guardando…" confirm="¿Registrar la mortalidad anormal? Genera su diario contable.">Registrar</SubmitButton>
+                  </form>
+                  {ajustes.filter((a) => a.kind === "mortalidad").map((a) => (
+                    <form key={a.id} action={voidAdjustment.bind(null, id)} className="inline">
+                      <input type="hidden" name="id" value={a.id} />
+                      <span>MOR-{String(a.doc_number ?? 0).padStart(6, "0")} · {fmtDate(a.date)} · {fmt(Number(a.animals ?? 0))} animales · USD {fmt(Number(a.amount), 2)}
+                        {a.status === "anulado" ? ` · anulada (${a.void_reason ?? ""})` : ""}</span>
+                      {a.status === "activo" && <>
+                        <label>Motivo de anulación<input name="void_reason" required /></label>
+                        <SubmitButton pending="Anulando…" confirm="¿Anular esta mortalidad? Su diario queda anulado.">Anular</SubmitButton>
+                      </>}
+                    </form>
+                  ))}
                 </details>
                 <details open={isOpen("cierre")}>
                   <summary>Cerrar ciclo</summary>

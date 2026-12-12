@@ -252,28 +252,35 @@ export const FIELDS: Record<RecordKind, FieldSpec[]> = {
   harvests: [
     { name: "date", label: "Fecha", type: "date", required: true },
     {
-      name: "harvest_type", label: "Tipo de cosecha", type: "select",
+      name: "harvest_type", label: "Tipo de cosecha", type: "select", required: true,
       options: [["", "Elegir…"], ["raleo", "Raleo (parcial)"], ["final", "Cosecha final"]],
-      hint: "Un raleo deja animales en la piscina; la final la vacía.",
+      hint: "Un raleo deja animales en la piscina y se lleva su parte del costo; la final vacía la piscina y se lleva todo lo que queda.",
     },
     {
-      name: "pounds", label: "Libras cosechadas", unit: "lb", type: "number", step: "0.01", required: true, min: 0.01,
-      placeholder: "Ej. 12500", hint: "Peso entregado en la báscula de la empacadora o del comprador.",
+      name: "pounds", label: "Libras pescadas", unit: "lb", type: "number", step: "0.01", required: true, min: 0.01,
+      placeholder: "Ej. 12500", hint: "Las de la guía de remisión (lo que sale de la piscina). La merma de la empacadora se descarga al liquidar.",
     },
     {
       name: "avg_weight_g", label: "Peso promedio", unit: "g por animal", type: "number", step: "0.01", min: 0.5, max: 60, typical: [5, 40],
-      placeholder: "Ej. 22", hint: "Necesario para contar animales y calcular la supervivencia final.",
+      placeholder: "Ej. 22", hint: "Con la población da la biomasa del raleo y la supervivencia final.",
     },
     {
-      name: "presentation", label: "Presentación", type: "select",
+      name: "population_est", label: "Población antes del raleo", unit: "animales", type: "number", step: "1", integer: true, min: 1,
+      when: (f) => f.harvest_type === "raleo",
+      placeholder: "Ej. 1150000", hint: "Vacía: sale del último muestreo de población menos lo cosechado después.",
+    },
+    {
+      name: "presentation", label: "Presentación", type: "select", required: true,
       options: [["", "Elegir…"], ["entero", "Entero (con cabeza)"], ["cola", "Cola (sin cabeza)"]],
+      hint: "Entero va a 1.1.07.01.001 y cola a 1.1.07.01.002 (Cuentas contables).",
     },
     {
-      name: "price_per_lb", label: "Precio", unit: "USD por lb", type: "number", step: "0.01", min: 0, max: 20, typical: [0.6, 6],
-      placeholder: "Ej. 2,10", hint: "Precio pagado por libra, según la presentación.",
+      name: "price_per_lb", label: "Precio estimado", unit: "USD por lb", type: "number", step: "0.01", min: 0, max: 20, typical: [0.6, 6],
+      placeholder: "Ej. 2,10", hint: "Solo para los indicadores de ventas y margen. El valor contable sale del costo de la corrida.",
     },
-    { name: "buyer", label: "Comprador", type: "text", placeholder: "Ej. empacadora" },
+    { name: "buyer", label: "Empacadora", type: "text", placeholder: "Ej. empacadora" },
     { name: "remission_guide", label: "Guía de remisión", type: "text", placeholder: "Ej. 001-002-000004567", hint: "Para cruzar con la liquidación de la empacadora." },
+    { name: "emergency", label: "Cosecha de emergencia", type: "checkbox", hint: "Por enfermedad o mortalidad. La administración revisa si hay mortalidad anormal." },
     { name: "notes", label: "Notas", type: "text", wide: true, placeholder: "Ej. 3 % de basura, flácido bajo" },
   ],
   expenses: [
@@ -304,7 +311,7 @@ export const NEW_COLUMNS = [
   ...SAMPLING_DETAIL, "molting_pct", "full_gut_pct",
   "bags", "feed_type", "protein_pct", "rations", "method", "warehouse_doc",
   "secchi_cm", "ammonia_mg_l", "nitrite_mg_l", "alkalinity_mg_l",
-  "harvest_type", "presentation", "remission_guide",
+  "harvest_type", "presentation", "remission_guide", "population_est", "emergency",
   "supplier", "invoice_number", "quantity", "unit", "phase_code",
   "category_id", "supplier_id", "payment_method", "recurring", "farm_id",
 ] as const;
@@ -486,6 +493,17 @@ export function buildRecord(kind: RecordKind, f: Record<string, string>, ctx: Re
   if (kind === "harvests") {
     const lb = row.pounds as number | null;
     if (lb == null) return { error: "Escribe las libras cosechadas", warnings };
+    if (!row.harvest_type) return { error: "Elige el tipo de cosecha: raleo o final", warnings };
+    if (!row.presentation) return { error: "Elige la presentación: entero o cola", warnings };
+    const pop = row.population_est as number | null;
+    if (row.harvest_type === "raleo" && pop != null && ctx.larvaeStocked && pop > ctx.larvaeStocked * 1.05)
+      return { error: `La población (${fmtN(pop, 0)}) es mayor que las larvas sembradas (${fmtN(ctx.larvaeStocked, 0)}).`, warnings };
+    const w = row.avg_weight_g as number | null;
+    if (row.harvest_type === "raleo" && pop != null && w != null && w > 0) {
+      const bio = (pop * w) / 453.59237;
+      if (lb >= bio) return { error: `Las ${fmtN(lb, 0)} lb igualan o pasan la biomasa estimada (${fmtN(bio, 0)} lb). Revisa la población o registra la cosecha final.`, warnings };
+      if (lb / bio > 0.6) warnings.push(`El raleo saca el ${fmtN((lb / bio) * 100, 0)} % de la biomasa. ¿No es la cosecha final?`);
+    }
     if (ha && lb / ha > 15_000) warnings.push(`Son ${fmtN(lb / ha, 0)} lb por hectárea; lo habitual en Ecuador es 1.500 a 8.000 lb/ha. ¿Escribiste kilos o gramos?`);
     row.price_per_lb = (row.price_per_lb as number | null) ?? 0;
   }

@@ -7,6 +7,21 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.41.0 — sin publicar
+
+Costeo de la **cosecha** y su diario contable, según la propuesta que aprobó Freddy el 2026-12-11.
+
+- **Raleo valorado el mismo día**: se lleva el saldo de cada etapa de la corrida por el % de la biomasa que sale (libras ÷ población × peso; la población se escribe o sale del último muestreo) y todo lo cargado a **.40 Cosecha** hasta ese día. La **cosecha final** se lleva todo lo que queda (la mortalidad normal la absorbe el camarón cosechado). Una sola final por corrida y ningún raleo después de ella.
+- **Diario de cosecha por etapa**: Debe inventario de camarón **entero 1.1.07.01.001** o **cola 1.1.07.01.002** con el centro .40 / Haber **1.2.03.01.001** con el centro de cada etapa (.10, .20, .30, .40…), así cada centro queda en cero.
+- **Mortalidad anormal** (solo administración, en Cosechar): % de animales perdidos × saldo de la corrida; diario Debe **5.1.03.01.001** con el centro .90 / Haber 1.2.03.01.001 por etapa. Se puede anular.
+- **Ajuste de cierre** automático al cerrar la corrida: lo que llegó después de la final va a **5.1.01.01.001 COSTO DE VENTAS CAMARÓN ENTERO** (con el centro .50); sin cosecha final, a mortalidad anormal. Al reabrir se anula.
+- Formulario de cosecha: tipo y presentación obligatorios, población antes del raleo, «Cosecha de emergencia» y el precio pasa a ser estimado (solo indicadores). Aviso antes de la final si hay descargos por prorratear o saldo en indirectos 901–905.
+- Descargo de bodega: un insumo (hielo, metabisulfito, gavetas) puede ir a **40 Cosecha** de una piscina sembrada.
+- Ficha de la corrida: panel **Costo de las cosechas** (cada cosecha, mortalidad y cierre con su costo y costo por libra). Excel del ciclo con el costo de cada cosecha.
+- Cuentas contables: bloque **Cosecha y cierre de la corrida** con las cinco cuentas. Diarios contables: tipo nuevo **Mortalidad y cierre de corrida**.
+- Las cosechas anteriores quedan como histórico: no se vuelven a valorar ni se rearman sus diarios.
+- Migración: `0048_cosecha_costeo.sql` (después de la 0047).
+
 ## 0.40.0 — sin publicar
 
 - Prorrateo a **costos indirectos (CIF)**: ahora también se elige la **Base** (hectáreas, hectáreas-día, días de corrida, kg de alimento, muestreos o partes iguales). Como un centro CIF no tiene piscinas propias, la base se mide en la camaronera de cada centro (sus corridas abiertas, del mes hasta la fecha): entre camaroneras pesa la base y entre centros de una misma camaronera el reparto queda igual. La tabla muestra la base de cada camaronera y el diario y el historial dicen la base usada.

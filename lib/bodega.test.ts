@@ -246,6 +246,12 @@ describe("lineStage (0033)", () => {
     expect(lineStage("insumo", true, "20")).toBe("30");
     expect(lineStage("insumo", true, "20", true)).toBe("20");
   });
+  it("insumo de pesca a 40 Cosecha en una piscina sembrada, no en un pre-criadero (0048)", () => {
+    expect(lineStage("insumo", true, "40")).toBe("40");
+    expect(lineStage("insumo", true, "40", false, true)).toBe("30");
+    expect(lineStage("insumo", false, "40")).toBe("10");
+    expect(lineStage("alimento", true, "40")).toBe("30");
+  });
 });
 
 describe("checkIssue con corrida sin sembrar (0033)", () => {
