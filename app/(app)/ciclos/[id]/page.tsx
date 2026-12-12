@@ -112,11 +112,18 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
     ? ((raw.harvests ?? []) as CostedHarvest[]).filter((h) => !h.voided_at && h.legacy === false).sort((a, b) => a.date.localeCompare(b.date))
     : [];
   // Ingreso de producción en el ERP de cada cosecha (migración 0049; sin ella, nada).
-  type ErpIngreso = { harvest_id: string; status: string; message: string | null; erp_tran: string | null; erp_num_sec: string | null; erp_num_comp: number | null };
-  const erpRes = costed.length
-    ? await supabase.from("erp_inventory_sync").select("harvest_id, status, message, erp_tran, erp_num_sec, erp_num_comp").in("harvest_id", costed.map((h) => h.id))
+  type ErpIngreso = { harvest_id: string; status: string; message: string | null; erp_tran: string | null; erp_num_sec: string | null; erp_num_comp: number | null; erp_voided_at: string | null };
+  const allHarvestIds = isAdmin ? ((raw.all?.harvests ?? []) as { id: string }[]).map((h) => h.id) : [];
+  const erpRes = allHarvestIds.length
+    ? await supabase.from("erp_inventory_sync").select("harvest_id, status, message, erp_tran, erp_num_sec, erp_num_comp, erp_voided_at").in("harvest_id", allHarvestIds)
     : null;
   const erpBy = new Map(((erpRes && !erpRes.error ? erpRes.data : []) as ErpIngreso[]).map((r) => [r.harvest_id, r]));
+  // Para el historial: cosechas en el ERP (no se corrigen, se anulan) y anuladas también allá (no se reactivan).
+  const erpHarvests: Record<string, "en_erp" | "anulada_erp"> = {};
+  for (const r of erpBy.values()) {
+    if (r.erp_voided_at) erpHarvests[r.harvest_id] = "anulada_erp";
+    else if (r.status === "enviado" || r.status === "existia") erpHarvests[r.harvest_id] = "en_erp";
+  }
   const erpText = (r: ErpIngreso | undefined) =>
     !r ? null
     : r.status === "enviado" || r.status === "existia" ? { cls: "", text: `En el ERP: ${r.erp_tran ?? ""} ${r.erp_num_sec ?? ""} · comp. ${r.erp_num_comp ?? ""}` }
@@ -348,7 +355,7 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
             <div className="table-wrap">
               <table>
                 <thead>
-                  <tr><th scope="col">Documento</th><th scope="col">Qué</th><th scope="col" className="num hide-sm">Libras</th><th scope="col" className="num">USD</th><th scope="col" className="num hide-sm">USD por lb</th></tr>
+                  <tr><th scope="col">Documento</th><th scope="col">Qué</th><th scope="col" className="num hide-sm">Libras</th><th scope="col" className="num">USD</th><th scope="col" className="num hide-sm">USD por lb</th><th scope="col"><span className="sr-only">Acciones</span></th></tr>
                 </thead>
                 <tbody>
                   {costed.map((h) => (
@@ -360,6 +367,7 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
                       <td className="num hide-sm">{fmt(Number(h.pounds))}</td>
                       <td className="num">{h.cost == null ? "—" : fmt(Number(h.cost), 2)}</td>
                       <td className="num hide-sm">{h.cost == null || !Number(h.pounds) ? "—" : fmt(Number(h.cost) / Number(h.pounds), 3)}</td>
+                      <td className="row-actions"><Link href={`/ciclos/${id}?tab=historial&editar=harvests.${h.id}`} scroll={false} className="btn btn-ghost btn-sm">Anular</Link></td>
                     </tr>
                   ))}
                   {ajustes.filter((a) => a.status === "activo").map((a) => (
@@ -370,6 +378,7 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
                       <td className="num hide-sm">—</td>
                       <td className="num">{fmt(Number(a.amount), 2)}</td>
                       <td className="num hide-sm">—</td>
+                      <td></td>
                     </tr>
                   ))}
                 </tbody>
@@ -481,6 +490,7 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
             error={editar ? error : undefined}
             costOptions={costOptions}
             companyId={raw.cycle.company_id}
+            erpHarvests={erpHarvests}
           />
           <p className="muted small">El <a href={`/ciclos/${id}/excel`}>Excel del ciclo</a> trae todos los registros, con su número y estado.</p>
         </>

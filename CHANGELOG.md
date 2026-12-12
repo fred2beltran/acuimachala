@@ -7,6 +7,11 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.42.1 — sin publicar
+
+- **Anular una cosecha** a la vista: botón **Anular** en cada cosecha del panel Costo de las cosechas de la ficha de la corrida (administración). Abre la cosecha en Historial con «Anular cosecha» y su motivo. Se anulan su costo y su diario, y el costo vuelve a la corrida (las cosechas siguientes se revaloran). Si ya está en el ERP, la app la anula primero allá; solo se puede si allá sigue pendiente de contabilizar y el camarón sigue en la bodega. Una cosecha en el ERP ya no muestra el formulario de corrección, y una anulada también en el ERP no se reactiva.
+- Sin migración.
+
 ## 0.42.0 — sin publicar
 
 La **cosecha entra al ERP** como ingreso de producción (pedido de Freddy, 2026-12-12). Requiere el agente **1.10**.

@@ -73,7 +73,7 @@ function columns(kind: RecordKind, ranges: WaterRanges): Col[] {
 }
 
 export function Historial({
-  cycleId, all, kinds, ranges, ctx, isAdmin, userId, cycleOpen, editing, history, ok, error, costOptions, companyId,
+  cycleId, all, kinds, ranges, ctx, isAdmin, userId, cycleOpen, editing, history, ok, error, costOptions, companyId, erpHarvests = {},
 }: {
   cycleId: string;
   all: AllRecords;
@@ -91,6 +91,8 @@ export function Historial({
   /** Listas del formulario de costos (categorías, proveedores); sin ellas, el costo se ve sin editar. */
   costOptions?: CostOptions;
   companyId?: string;
+  /** Cosechas en el ERP como ingreso 005 (no se corrigen, se anulan) o anuladas también allá (no se reactivan). */
+  erpHarvests?: Record<string, "en_erp" | "anulada_erp">;
 }) {
   const base = `/ciclos/${cycleId}?tab=historial`;
   const canEdit = (kind: RecordKind, r: Row) =>
@@ -162,7 +164,10 @@ export function Historial({
                 <p>Motivo: {rec.void_reason}</p>
               </section>
               <RecordDetail kind={editKind} rec={rec} />
-              {isAdmin && (
+              {editKind === "harvests" && erpHarvests[rec.id] === "anulada_erp" && (
+                <p className="muted small-note">Se anuló también en el ERP: no se reactiva. Si hace falta, registra la cosecha de nuevo.</p>
+              )}
+              {isAdmin && !(editKind === "harvests" && erpHarvests[rec.id] === "anulada_erp") && (
                 <form action={restoreRecord.bind(null, editKind, cycleId)} className="drawer-danger">
                   <input type="hidden" name="id" value={rec.id} />
                   <SubmitButton pending="Reactivando…" confirm="¿Volver a activar este registro? Contará otra vez en los indicadores.">Reactivar registro</SubmitButton>
@@ -171,7 +176,12 @@ export function Historial({
             </>
           ) : canEdit(editKind, rec) ? (
             <>
-              {editKind === "expenses" || editKind === "feedings" ? (
+              {editKind === "harvests" && erpHarvests[rec.id] === "en_erp" ? (
+                <>
+                  <RecordDetail kind={editKind} rec={rec} />
+                  <p className="muted small-note">Esta cosecha ya está en el ERP como ingreso de producción: no se corrige. Si tiene un error, anúlala y regístrala de nuevo.</p>
+                </>
+              ) : editKind === "expenses" || editKind === "feedings" ? (
                 <p className="muted small-note">{editKind === "feedings" ? "El alimento viene del descargo de bodega: se corrige anulando el descargo. Si es un registro manual antiguo, solo se puede anular." : "Costo registrado a mano (histórico): ya no se edita, solo se puede anular."}</p>
               ) : (
               <RecordForm
@@ -189,8 +199,17 @@ export function Historial({
                 <label>Motivo de la anulación
                   <input name="void_reason" required placeholder="Ej. registrado en la piscina equivocada" />
                 </label>
-                <p className="muted small-note">El registro no se borra: conserva su número y deja de contar en indicadores y Costos.</p>
-                <SubmitButton className="danger-ghost" pending="Anulando…" confirm="¿Anular este registro?">Anular registro</SubmitButton>
+                {editKind === "harvests" ? (
+                  <p className="muted small-note">
+                    La cosecha no se borra: conserva su número. Se anulan su costo y su diario, y ese costo vuelve a la corrida (las cosechas siguientes se vuelven a valorar).
+                    {erpHarvests[rec.id] === "en_erp" && " Como está en el ERP, primero se anula allá: solo si sigue pendiente de contabilizar y el camarón sigue en la bodega."}
+                  </p>
+                ) : (
+                  <p className="muted small-note">El registro no se borra: conserva su número y deja de contar en indicadores y Costos.</p>
+                )}
+                <SubmitButton className="danger-ghost" pending="Anulando…" confirm={editKind === "harvests" ? (erpHarvests[rec.id] === "en_erp" ? "¿Anular esta cosecha aquí y en el ERP?" : "¿Anular esta cosecha?") : "¿Anular este registro?"}>
+                  {editKind === "harvests" ? "Anular cosecha" : "Anular registro"}
+                </SubmitButton>
               </form>
             </>
           ) : (
