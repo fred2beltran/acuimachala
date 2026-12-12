@@ -231,6 +231,7 @@ export async function voidRecord(kind: Kind, cycleId: string, f: FormData) {
   if (!data) fail(path, "No puedes anular este registro: solo quien lo registró, durante 2 días, o la administración.", where);
   revalidatePath(path);
   revalidatePath("/");
+  if (kind === "harvests") { revalidatePath("/diarios"); revalidatePath("/bodega"); }
   redirect(`${path}?tab=historial&ok=${encodeURIComponent(`Registro ${docLabel(kind, data.doc_number)} anulado`)}`);
 }
 
