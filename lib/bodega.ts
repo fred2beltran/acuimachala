@@ -398,6 +398,7 @@ export function repeatLines(prev: IssueLine[], items: Map<string, StockItem>, op
 export type IssueListRow = {
   id: string;
   doc_number: number;
+  erp_num_sec: string | null;
   date: string;
   status: IssueStatus;
   total: number;
@@ -417,7 +418,7 @@ export type IssueReportFilter = {
   query: string;
 };
 
-export type IssueSortKey = "doc_number" | "date" | "warehouse" | "requester" | "qty" | "total" | "status";
+export type IssueSortKey = "erp_num_sec" | "doc_number" | "date" | "warehouse" | "requester" | "qty" | "total" | "status";
 export type SortDir = "asc" | "desc";
 
 /** Filtra y ordena los descargos para el reporte dinámico de Bodega. */
@@ -435,7 +436,7 @@ export function filterAndSortIssues(
     if (filter.from && r.date < filter.from) return false;
     if (filter.to && r.date > filter.to) return false;
     if (q) {
-      const hay = fold(`${issueLabel(r.doc_number)} ${r.warehouse_name} ${r.requester} ${r.reference ?? ""} ${STATUS_LABEL[r.status]}`);
+      const hay = fold(`${r.erp_num_sec ?? ""} ${issueLabel(r.doc_number)} ${r.warehouse_name} ${r.requester} ${r.reference ?? ""} ${STATUS_LABEL[r.status]}`);
       if (!q.split(" ").every((w) => hay.includes(w))) return false;
     }
     return true;
@@ -443,7 +444,8 @@ export function filterAndSortIssues(
   const dir = sortDir === "asc" ? 1 : -1;
   return out.sort((a, b) => {
     let c = 0;
-    if (sortKey === "doc_number") c = a.doc_number - b.doc_number;
+    if (sortKey === "erp_num_sec") c = (a.erp_num_sec ?? "").localeCompare(b.erp_num_sec ?? "", "es", { numeric: true }) || a.doc_number - b.doc_number;
+    else if (sortKey === "doc_number") c = a.doc_number - b.doc_number;
     else if (sortKey === "date") c = a.date.localeCompare(b.date) || a.doc_number - b.doc_number;
     else if (sortKey === "warehouse") c = a.warehouse_name.localeCompare(b.warehouse_name, "es") || a.doc_number - b.doc_number;
     else if (sortKey === "requester") c = a.requester.localeCompare(b.requester, "es") || a.doc_number - b.doc_number;

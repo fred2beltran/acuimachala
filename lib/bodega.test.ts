@@ -283,9 +283,9 @@ describe("checkIssue con productos que se prorratean (0036)", () => {
 
 describe("reporte dinámico de descargos", () => {
   const ROWS: IssueListRow[] = [
-    { id: "1", doc_number: 31, date: "2026-12-11", status: "confirmado", total: 533.73, qty: 80, reference: "REF-A", warehouse_id: "w1", warehouse_name: "ACUIMACHALA", requester: "fred@example.com" },
-    { id: "2", doc_number: 30, date: "2026-12-10", status: "anulado", total: 133.27, qty: 83.5, reference: null, warehouse_id: "w1", warehouse_name: "ACUIMACHALA", requester: "fred@example.com" },
-    { id: "3", doc_number: 29, date: "2026-12-09", status: "borrador", total: 25.57, qty: 15, reference: "REF-B", warehouse_id: "w2", warehouse_name: "BODEGA SUR", requester: "ana@example.com" },
+    { id: "1", doc_number: 31, erp_num_sec: "00000105", date: "2026-12-11", status: "confirmado", total: 533.73, qty: 80, reference: "REF-A", warehouse_id: "w1", warehouse_name: "ACUIMACHALA", requester: "FBELTRAN" },
+    { id: "2", doc_number: 30, erp_num_sec: "00000104", date: "2026-12-10", status: "anulado", total: 133.27, qty: 83.5, reference: null, warehouse_id: "w1", warehouse_name: "ACUIMACHALA", requester: "FBELTRAN" },
+    { id: "3", doc_number: 29, erp_num_sec: null, date: "2026-12-09", status: "borrador", total: 25.57, qty: 15, reference: "REF-B", warehouse_id: "w2", warehouse_name: "BODEGA SUR", requester: "APEREZ" },
   ];
   const EMPTY = { status: "todos" as const, warehouseId: "", requester: "", from: "", to: "", query: "" };
 
@@ -299,11 +299,13 @@ describe("reporte dinámico de descargos", () => {
     });
   });
 
-  it("filtra por búsqueda, bodega, solicitante y fechas, y ordena por columna", () => {
+  it("filtra por búsqueda (incluyendo Comp. ERP.), bodega, usuario y fechas, y ordena por columna", () => {
     expect(filterAndSortIssues(ROWS, { ...EMPTY, query: "da-000031" }).map((r) => r.id)).toEqual(["1"]);
+    expect(filterAndSortIssues(ROWS, { ...EMPTY, query: "00000105" }).map((r) => r.id)).toEqual(["1"]);
     expect(filterAndSortIssues(ROWS, { ...EMPTY, warehouseId: "w2" }).map((r) => r.id)).toEqual(["3"]);
-    expect(filterAndSortIssues(ROWS, { ...EMPTY, requester: "ana@example.com" }).map((r) => r.id)).toEqual(["3"]);
+    expect(filterAndSortIssues(ROWS, { ...EMPTY, requester: "APEREZ" }).map((r) => r.id)).toEqual(["3"]);
     expect(filterAndSortIssues(ROWS, { ...EMPTY, from: "2026-12-10", to: "2026-12-11" }).map((r) => r.id)).toEqual(["1", "2"]);
     expect(filterAndSortIssues(ROWS, EMPTY, "total", "asc").map((r) => r.id)).toEqual(["3", "2", "1"]);
+    expect(filterAndSortIssues(ROWS, EMPTY, "erp_num_sec", "desc").map((r) => r.id)).toEqual(["1", "2", "3"]);
   });
 });

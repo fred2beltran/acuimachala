@@ -76,7 +76,7 @@ export function DescargosReport({ rows, warehouses, initialStatus = "todos" }: P
     if (sortKey === key) setSortDir((d) => (d === "asc" ? "desc" : "asc"));
     else {
       setSortKey(key);
-      setSortDir(key === "doc_number" || key === "date" || key === "qty" || key === "total" ? "desc" : "asc");
+      setSortDir(key === "erp_num_sec" || key === "doc_number" || key === "date" || key === "qty" || key === "total" ? "desc" : "asc");
     }
   };
 
@@ -135,10 +135,10 @@ export function DescargosReport({ rows, warehouses, initialStatus = "todos" }: P
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="N° descargo, bodega, solicitante o referencia"
+              placeholder="Comp. ERP, N° descargo, usuario o referencia"
             />
           </label>
-          {warehouses.length > 0 && (
+          {warehouses.length > 1 && (
             <label>
               Bodega
               <select value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)}>
@@ -147,9 +147,9 @@ export function DescargosReport({ rows, warehouses, initialStatus = "todos" }: P
               </select>
             </label>
           )}
-          {requesters.length > 1 && (
+          {requesters.length > 0 && (
             <label>
-              Solicitante
+              Usuario
               <select value={requester} onChange={(e) => setRequester(e.target.value)}>
                 <option value="">Todos</option>
                 {requesters.map((req) => <option key={req} value={req}>{req}</option>)}
@@ -181,17 +181,17 @@ export function DescargosReport({ rows, warehouses, initialStatus = "todos" }: P
               <thead>
                 <tr>
                   <th scope="col" className="col-idx" aria-label="Número de movimiento">#</th>
+                  <th scope="col" aria-sort={ariaSort("erp_num_sec")}>
+                    <button type="button" className="sort-btn" onClick={() => toggleSort("erp_num_sec")}>Comp. ERP.{sortMark("erp_num_sec")}</button>
+                  </th>
                   <th scope="col" aria-sort={ariaSort("doc_number")}>
                     <button type="button" className="sort-btn" onClick={() => toggleSort("doc_number")}>N°{sortMark("doc_number")}</button>
                   </th>
                   <th scope="col" aria-sort={ariaSort("date")}>
                     <button type="button" className="sort-btn" onClick={() => toggleSort("date")}>Fecha{sortMark("date")}</button>
                   </th>
-                  <th scope="col" aria-sort={ariaSort("warehouse")}>
-                    <button type="button" className="sort-btn" onClick={() => toggleSort("warehouse")}>Bodega{sortMark("warehouse")}</button>
-                  </th>
                   <th scope="col" aria-sort={ariaSort("requester")}>
-                    <button type="button" className="sort-btn" onClick={() => toggleSort("requester")}>Solicitante{sortMark("requester")}</button>
+                    <button type="button" className="sort-btn" onClick={() => toggleSort("requester")}>Usuario{sortMark("requester")}</button>
                   </th>
                   <th scope="col" className="num" aria-sort={ariaSort("qty")}>
                     <button type="button" className="sort-btn num" onClick={() => toggleSort("qty")}>Cant.{sortMark("qty")}</button>
@@ -208,9 +208,9 @@ export function DescargosReport({ rows, warehouses, initialStatus = "todos" }: P
                 {filtered.map((r, idx) => (
                   <tr key={r.id} className={r.status === "anulado" ? "is-voided" : undefined}>
                     <td className="col-idx">{idx + 1}</td>
+                    <td>{r.erp_num_sec ?? <span className="muted">—</span>}</td>
                     <td><Link className="row-link" href={`/bodega/descargo/${r.id}`}>{issueLabel(r.doc_number)}</Link></td>
                     <td>{fmtDate(r.date)}</td>
-                    <td>{r.warehouse_name}</td>
                     <td>{r.requester}</td>
                     <td className="num">{fmtQty(r.qty)}</td>
                     <td className="num">{fmtUsd(r.total)}</td>
