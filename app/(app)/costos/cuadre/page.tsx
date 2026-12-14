@@ -108,7 +108,7 @@ export default async function CuadrePage({ searchParams }: { searchParams: Promi
                   </table>
                 </div>
               )}
-              <p className="panel-foot">Pre-criaderos que no se han transferido y costos de la camaronera (centros 901–905) que aún no se prorratean. Lo cargado a las corridas más esto es todo el libro de costos.</p>
+              <p className="panel-foot">Pre-criaderos que no se han transferido y costos indirectos de la camaronera (centros 901–905) que aún no se liquidan. Lo cargado a las corridas más esto es todo el libro de costos. Los costos indirectos van a las corridas con <Link href="/costos/prorrateo#liq">Liquidar CIF a las corridas</Link>.</p>
             </section>
           )}
 

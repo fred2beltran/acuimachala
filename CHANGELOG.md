@@ -14,9 +14,10 @@ Correcciones para que la producción cuadre con los costos (Freddy, 2026-12-14: 
 - **Diario de cosecha, mortalidad y cierre por cuenta:** cada etapa se acredita en las mismas cuentas por las que entró su costo al centro (por ejemplo 1.2.03.01.001 del balanceado y la larva, 5.1.01.04.022 de los insumos, 1.2.03.01.002 de la recepción de juveniles), en proporción a lo que cargó cada una. Antes todo salía de 1.2.03.01.001: los insumos dejaban esa cuenta en negativo y la de gasto sin liquidar.
 - **Cosechas históricas anuladas:** su diario ahora también se anula. Antes quedaba «listo» y sumaba al inventario de camarón cosechado.
 - **Costo de la corrida desde el libro de costos** en Producción, la ficha y los indicadores: ahora incluye los insumos de bodega y la preparación (antes quedaban fuera y el costo por libra salía más bajo).
-- **Cuadre de producción:** compara el libro con los diarios en todas las cuentas de la corrida y muestra **Fuera de las corridas** (pre-criaderos sin transferir y costos de la camaronera sin prorratear), para llegar al total del libro.
+- **Cuadre de producción:** compara el libro con los diarios en todas las cuentas de la corrida y muestra **Fuera de las corridas** (pre-criaderos sin transferir y costos de la camaronera sin liquidar), para llegar al total del libro.
+- **Liquidar CIF a las corridas** en Costos › Prorrateo (regla de Freddy: costos directos + indirectos = costo de la corrida): el saldo de los centros 901–905 de una camaronera pasa a la etapa 30 de las corridas en cultivo en el mes, por hectáreas-día (u otra base). Corrida abierta: lo lleva su próxima cosecha; corrida cerrada: va al ajuste de cierre (5.1.01.01.001). Diario LCI: Debe 1.2.03.01.001 con el centro de cada corrida / Haber las cuentas por las que entró el costo al centro CIF. Se puede anular con el mes abierto.
 
-Migraciones: `0052_cuadre_por_cuenta.sql` (rearma los diarios no exportados de cosechas y ajustes; los ya exportados no se tocan).
+Migraciones: `0052_cuadre_por_cuenta.sql` (rearma los diarios no exportados de cosechas y ajustes; los ya exportados no se tocan) y luego `0053_liquidacion_cif.sql`.
 
 ## 0.46.0 — sin publicar
 
