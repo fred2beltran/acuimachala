@@ -200,3 +200,31 @@ export function checkWaterLine(values: Record<string, string>, common: WaterComm
   }
   return verdict(result);
 }
+
+/** Resumen de las cosechas de una corrida para Registrar › Cosechas. */
+export type HarvestSummary = {
+  /** La cosecha final vigente (registrada o en el teléfono por enviar); con ella no se registra otra cosecha. */
+  final: { doc_number: number | null; date: string; pounds: number; pending: boolean } | null;
+  raleos: number;
+  raleoPounds: number;
+};
+type HarvestLike = { doc_number?: number | null; date: string; harvest_type: string | null; pounds: number };
+/**
+ * Junta las cosechas guardadas con las que esperan en el teléfono. Una cosecha sin tipo (anterior a 0048)
+ * no cuenta como final. Los pendientes rechazados por la base no cuentan: el usuario los revisa y borra.
+ */
+export function harvestSummary(saved: HarvestLike[] = [], pending: { row: Record<string, unknown>; error?: string }[] = []): HarvestSummary {
+  const all = [
+    ...saved.map((h) => ({ ...h, pending: false })),
+    ...pending.filter((p) => !p.error).map((p) => ({
+      doc_number: null, date: String(p.row.date ?? ""), harvest_type: (p.row.harvest_type as string | null) ?? null, pounds: Number(p.row.pounds) || 0, pending: true,
+    })),
+  ];
+  const f = all.find((h) => h.harvest_type === "final");
+  const raleos = all.filter((h) => h.harvest_type === "raleo");
+  return {
+    final: f ? { doc_number: f.doc_number ?? null, date: f.date, pounds: f.pounds, pending: f.pending } : null,
+    raleos: raleos.length,
+    raleoPounds: raleos.reduce((s, h) => s + h.pounds, 0),
+  };
+}

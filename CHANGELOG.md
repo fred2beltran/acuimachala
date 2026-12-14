@@ -7,6 +7,17 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.45.0 — sin publicar
+
+**Registrar › Cosechas** con un diseño más limpio y que cambia según lo que se elige (pedido de Freddy, 2026-12-14).
+
+- Primero se elige el tipo: **Raleo** o **Cosecha final**, en dos opciones grandes. Después aparecen solo los campos de ese tipo, en bloques **Pesca** y **Despacho** (la población antes del raleo solo sale en el raleo). La presentación se elige con Entero / Cola.
+- Al lado de las libras la app calcula animales cosechados, el % que se saca (raleo), la supervivencia final (final), libras por hectárea y venta estimada.
+- Si la corrida **ya tiene cosecha final** (guardada o en el teléfono por enviar), no hay formulario: se dice el número, la fecha y las libras de esa cosecha, con los botones **Cerrar la corrida** y **Ver la corrida**. Tras subir una cosecha la pantalla se pone al día sola.
+- Menos texto: las ayudas bajo las casillas de los registros (cosechas, agua, muestreos) se ocultan con el **modo explicativo** apagado. La señal se muestra como una etiqueta («Con señal», «Sin señal · 2 en el teléfono») y «Pendientes de enviar» solo aparece si hay algo por enviar.
+
+Sin migraciones.
+
 ## 0.44.0 — sin publicar
 
 La cosecha dice siempre si llegó al ERP y, si no, por qué (Freddy, 2026-12-14: COS-000007 no se registró en el ERP y la app no avisó).

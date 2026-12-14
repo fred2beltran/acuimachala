@@ -1,12 +1,13 @@
 "use client";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 import { supabaseBrowser } from "@/lib/supabase/browser";
 import { buildRow, KIND_LABEL, load, QUEUE_KEY, save, syncQueue, type Pending } from "@/lib/offline-queue";
 import { isMissingColumn, withoutDetail } from "@/lib/registro";
-import { ACCIONES, accionHref, FEED_HREF, feedRef, parseAccion, type Accion } from "@/lib/acciones";
+import { ACCIONES, accionHref, FEED_HREF, feedRef, harvestSummary, parseAccion, type Accion } from "@/lib/acciones";
+import { HarvestForm } from "./HarvestForm";
 import { BulkEntry, ctxOf } from "./BulkEntry";
 import type { ActionCycle, FarmOption } from "@/lib/acciones-data";
 import { confirmRecord, formValues, RecordFields } from "@/components/RecordFields";
@@ -35,7 +36,7 @@ const QUE_SE_ANOTA: Record<Accion, string> = {
   alimento: "Sacos o kilos de balanceado que se dieron hoy en cada piscina.",
   agua: "Oxígeno, pH y temperatura medidos en la piscina.",
   muestreos: "Grameo (peso del camarón) cada semana y población con atarraya cada 2 a 4 semanas. Elige arriba qué vas a registrar: uno de los dos o ambos.",
-  cosechas: "Libras sacadas de la piscina. Después de la cosecha final, cierra el ciclo en la ficha de la piscina.",
+  cosechas: "Libras que salen de la piscina, por raleo o cosecha final.",
 };
 const daysSince = (from: string, to: string) => Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000);
 
@@ -44,6 +45,7 @@ export default function RegistrarClient({ companyId, companyName, cycles: server
   companyId: string; companyName?: string; cycles: ActionCycle[]; farms: FarmOption[]; ranges?: WaterRanges; isAdmin: boolean;
 }) {
   const params = useSearchParams();
+  const router = useRouter();
   const [accion, setAccion] = useState<Accion>(() => parseAccion(params.get("accion")));
   const [mode, setMode] = useState<Mode>("varias");
   const [online, setOnline] = useState(true);
@@ -74,7 +76,11 @@ export default function RegistrarClient({ companyId, companyName, cycles: server
     setQueue(load<Pending[]>(QUEUE_KEY, []));
     const cached = load<Cached | null>(CACHE_KEY, null);
     const useServer = navigator.onLine || !cached || cached.companyId !== companyId;
-    if (useServer) save(CACHE_KEY, { companyId, cycles: serverCycles, farms: serverFarms, at: new Date().toISOString() } satisfies Cached);
+    if (useServer) {
+      save(CACHE_KEY, { companyId, cycles: serverCycles, farms: serverFarms, at: new Date().toISOString() } satisfies Cached);
+      // Al refrescar (por ejemplo, tras subir una cosecha) la lista se pone al día.
+      setCycles(serverCycles); setFarms(serverFarms); setListDate(null);
+    }
     else { setCycles(cached.cycles); setFarms(cached.farms ?? []); setListDate(cached.at); }
     navigator.serviceWorker?.controller?.postMessage("guardar-campo");
     const list = useServer ? serverCycles : cached!.cycles;
@@ -126,8 +132,10 @@ export default function RegistrarClient({ companyId, companyName, cycles: server
     if (harvests.length > 0) {
       const erp = await sendHarvestsToErpAction(harvests).catch(() => [{ ok: false, message: "La cosecha se guardó, pero no se pudo consultar el envío al ERP: revisa Bodega › En el ERP" }]);
       if (erp.length > 0) setMsg({ text: erp.map((r) => r.message).join(" · "), error: erp.some((r) => !r.ok) });
+      // Trae la cosecha guardada (número, cosecha final) para que la pantalla no ofrezca otra.
+      router.refresh();
     }
-  }, []);
+  }, [router]);
 
   useEffect(() => {
     const up = () => { setOnline(true); sync(); };
@@ -162,6 +170,8 @@ export default function RegistrarClient({ companyId, companyName, cycles: server
     e.preventDefault();
     if (!selected) return setMsg({ text: "Elige la piscina", error: true });
     const fields = formValues(e.currentTarget);
+    if (kind === "harvests" && harvestSummary(selected.harvests, queue.filter((p) => p.kind === "harvests" && p.cycle_id === selected.id)).final)
+      return setMsg({ text: `${selected.pond} ya tiene cosecha final: no se puede registrar otra cosecha.`, error: true });
     const ctx = ctxOf(selected, ranges);
     const check = confirmRecord(kind, fields, ctx);
     if (!check.ok) return check.error ? setMsg({ text: check.error, error: true }) : undefined;
@@ -188,7 +198,10 @@ export default function RegistrarClient({ companyId, companyName, cycles: server
           <p className="page-sub explica"><b>{QUE_SE_ANOTA[accion]}</b></p>
           <p className="page-sub">
             {accion === "alimento" && cycles.length > 0 && <>Hoy: {cycles.filter(fedToday).length} de {cycles.length} piscinas con alimento · </>}
-            {online ? "Con señal: se envía al guardar." : "Sin señal: queda en el teléfono y se envía al volver la conexión."}
+            <span className={`status ${online ? (queue.length ? "amarillo" : "verde") : "amarillo"}`}>
+              {online ? (queue.length ? `Con señal · ${queue.length} por enviar` : "Con señal") : `Sin señal${queue.length ? ` · ${queue.length} en el teléfono` : ""}`}
+            </span>
+            <span className="explica"> {online ? "Se envía al guardar." : "Se envía al volver la conexión."}</span>
           </p>
         </div>
         {meta.bulk && accion !== "alimento" && (
@@ -255,12 +268,21 @@ export default function RegistrarClient({ companyId, companyName, cycles: server
                     <span>Sembrada <b>{fmtDate(selected.stocking_date)}</b> · {Math.max(0, daysSince(selected.stocking_date, today))} días</span>
                   </div>
                   {kind === "feedings" && <FeedRefLine cycle={selected} today={today} />}
-                  <form key={`${formKey}-${kind}-${selected.id}`} onSubmit={onSubmitOne} className="inline record-form panel-body" noValidate>
-                    <RecordFields kind={kind} ctx={ctxOf(selected, ranges)} />
-                    <button>Guardar en {selected.pond}</button>
-                  </form>
-                  {kind === "harvests" && (
-                    <p className="panel-note panel-note-end">Después de la cosecha final, cierra la corrida en <Link href={`/ciclos/${selected.id}?tab=registrar`}>la ficha de {selected.pond}</Link>.</p>
+                  {kind === "harvests" ? (
+                    <HarvestForm
+                      key={`${formKey}-${selected.id}`}
+                      pond={selected.pond}
+                      cycleId={selected.id}
+                      ctx={ctxOf(selected, ranges)}
+                      summary={harvestSummary(selected.harvests, queue.filter((p) => p.kind === "harvests" && p.cycle_id === selected.id))}
+                      today={today}
+                      onSubmit={onSubmitOne}
+                    />
+                  ) : (
+                    <form key={`${formKey}-${kind}-${selected.id}`} onSubmit={onSubmitOne} className="inline record-form panel-body" noValidate>
+                      <RecordFields kind={kind} ctx={ctxOf(selected, ranges)} />
+                      <button>Guardar en {selected.pond}</button>
+                    </form>
                   )}
                 </>
               ) : (
@@ -271,11 +293,9 @@ export default function RegistrarClient({ companyId, companyName, cycles: server
         </>
       )}
 
-      <section className="panel">
+      {queue.length > 0 && <section className="panel">
         <div className="panel-head"><h2>Pendientes de enviar</h2><span className="count">{queue.length}</span></div>
-        {queue.length === 0 ? (
-          <p className="panel-body muted">Todo está enviado.</p>
-        ) : (
+        {(
           <div className="panel-body">
             <ul className="pending">
               {queue.map((p) => (
@@ -294,7 +314,7 @@ export default function RegistrarClient({ companyId, companyName, cycles: server
             <button type="button" onClick={sync} disabled={busy || !online}>{busy ? "Enviando…" : "Enviar ahora"}</button>
           </div>
         )}
-      </section>
+      </section>}
     </>
   );
 }
