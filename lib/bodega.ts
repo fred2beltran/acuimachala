@@ -394,3 +394,88 @@ export function repeatLines(prev: IssueLine[], items: Map<string, StockItem>, op
   }
   return { lines, dropped };
 }
+
+export type IssueListRow = {
+  id: string;
+  doc_number: number;
+  date: string;
+  status: IssueStatus;
+  total: number;
+  kg: number;
+  reference: string | null;
+  warehouse_id: string | null;
+  warehouse_name: string;
+  requester: string;
+};
+
+export type IssueReportFilter = {
+  status: IssueStatus | "todos";
+  warehouseId: string;
+  requester: string;
+  from: string;
+  to: string;
+  query: string;
+};
+
+export type IssueSortKey = "doc_number" | "date" | "warehouse" | "requester" | "kg" | "total" | "status";
+export type SortDir = "asc" | "desc";
+
+/** Filtra y ordena los descargos para el reporte dinámico de Bodega. */
+export function filterAndSortIssues(
+  rows: IssueListRow[],
+  filter: IssueReportFilter,
+  sortKey: IssueSortKey = "doc_number",
+  sortDir: SortDir = "desc",
+): IssueListRow[] {
+  const q = fold(filter.query);
+  const out = rows.filter((r) => {
+    if (filter.status !== "todos" && r.status !== filter.status) return false;
+    if (filter.warehouseId && r.warehouse_id !== filter.warehouseId) return false;
+    if (filter.requester && r.requester !== filter.requester) return false;
+    if (filter.from && r.date < filter.from) return false;
+    if (filter.to && r.date > filter.to) return false;
+    if (q) {
+      const hay = fold(`${issueLabel(r.doc_number)} ${r.warehouse_name} ${r.requester} ${r.reference ?? ""} ${STATUS_LABEL[r.status]}`);
+      if (!q.split(" ").every((w) => hay.includes(w))) return false;
+    }
+    return true;
+  });
+  const dir = sortDir === "asc" ? 1 : -1;
+  return out.sort((a, b) => {
+    let c = 0;
+    if (sortKey === "doc_number") c = a.doc_number - b.doc_number;
+    else if (sortKey === "date") c = a.date.localeCompare(b.date) || a.doc_number - b.doc_number;
+    else if (sortKey === "warehouse") c = a.warehouse_name.localeCompare(b.warehouse_name, "es") || a.doc_number - b.doc_number;
+    else if (sortKey === "requester") c = a.requester.localeCompare(b.requester, "es") || a.doc_number - b.doc_number;
+    else if (sortKey === "kg") c = a.kg - b.kg || a.doc_number - b.doc_number;
+    else if (sortKey === "total") c = a.total - b.total || a.doc_number - b.doc_number;
+    else if (sortKey === "status") c = STATUS_LABEL[a.status].localeCompare(STATUS_LABEL[b.status], "es") || a.doc_number - b.doc_number;
+    return c * dir;
+  });
+}
+
+/** Totales en USD y kg de los descargos visibles. En "todos", excluye los anulados del total vigente. */
+export function summarizeIssues(rows: IssueListRow[], statusFilter: IssueStatus | "todos") {
+  let usd = 0;
+  let kg = 0;
+  let voidedCount = 0;
+  let voidedUsd = 0;
+  const includeVoided = statusFilter === "anulado";
+  for (const r of rows) {
+    if (r.status === "anulado") {
+      voidedCount++;
+      voidedUsd += Number(r.total) || 0;
+      if (!includeVoided) continue;
+    }
+    usd += Number(r.total) || 0;
+    kg += Number(r.kg) || 0;
+  }
+  return {
+    count: rows.length,
+    activeCount: rows.length - voidedCount,
+    voidedCount,
+    usd: round(usd, 2),
+    kg: round(kg, 2),
+    voidedUsd: round(voidedUsd, 2),
+  };
+}
