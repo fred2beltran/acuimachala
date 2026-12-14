@@ -154,7 +154,8 @@ export async function DescargosPorProrratear({ db, cid, sp, today, farms, here }
             {candidates.length > 0 && !cifMissing && (
               <fieldset className="stack">
                 <legend>{cif ? "Centros CIF que reciben" : "Piscinas que reciben"} ({selectedPis.length} de {candidates.length})</legend>
-                {cif && <p className="muted small-note">Marca uno o varios y pulsa Ver reparto. La base se mide en la camaronera de cada centro (sus corridas abiertas): entre camaroneras pesa la base y entre centros de una misma camaronera queda igual. El costo queda en el centro indirecto, no en las corridas.</p>}
+                {!cif && <p className="muted small-note">Reciben las corridas abiertas y las cerradas en el mes del prorrateo. En una corrida cerrada el costo va a su cosecha final si aún no está en el ERP; si ya está, al ajuste de cierre (costo de ventas).</p>}
+                {cif && <p className="muted small-note">Marca uno o varios y pulsa Ver reparto. La base se mide en la camaronera de cada centro (sus corridas del mes): entre camaroneras pesa la base y entre centros de una misma camaronera queda igual. El costo queda en el centro indirecto, no en las corridas.</p>}
                 <div className="table-wrap">
                   <table className="data">
                     <thead><tr><th scope="col"><span className="sr-only">Incluir</span></th><th scope="col">{cif ? "Centro de costo" : "Piscina"}</th><th scope="col" className="num">{cif ? "Base camaronera" : "Base"}</th><th scope="col" className="num">%</th><th scope="col" className="num">USD</th></tr></thead>
