@@ -8,7 +8,7 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { requireCompany } from "@/lib/data";
 import { CostosTabs } from "../costos/CostosHead";
 import { MOVEMENTS, type Movement } from "@/lib/cuentas-contables";
-import { deleteAccount, importAccounts, saveAccount, saveProrrateoAccount, saveHarvestAccounts, saveTransferAccounts } from "./actions";
+import { deleteAccount, importAccounts, saveAccount, saveProrrateoAccount, saveHarvestAccounts, saveTransferAccounts, saveVrAccounts } from "./actions";
 
 export const metadata: Metadata = { title: "Cuentas contables" };
 export const dynamic = "force-dynamic";
@@ -46,6 +46,8 @@ export default async function CuentasContablesPage({ searchParams }: { searchPar
   const hasProrrateoAcc = !invRes.error && (invRes.data == null || "prorrateo_account" in inv);
   // Cuentas de la cosecha (migración 0048).
   const hasHarvestAcc = !invRes.error && invRes.data != null && "harvest_entero_account" in inv;
+  // Cuentas de Valor Razonable NIC 41 (migración 0060).
+  const hasVrAcc = !invRes.error && invRes.data != null && "vr_asset_account" in inv;
   const missingTable = accRes.error && ["42P01", "PGRST205"].includes(accRes.error.code ?? "");
   const all = (accRes.data ?? []) as unknown as Row[];
 
@@ -125,6 +127,24 @@ export default async function CuentasContablesPage({ searchParams }: { searchPar
             </section>
           )}
 
+          {hasVrAcc && (
+            <section className="panel" aria-labelledby="vr-acc">
+              <header className="panel-head"><h2 id="vr-acc">Valor razonable (NIC 41)</h2></header>
+              <p className="panel-note">Subcuenta separada del costo histórico (1.2.03.01.001) para medir biomasa a valor razonable neto sin alterar el costo por libra ni la base fiscal SRI. Todas las líneas llevan el centro de costo de su piscina.</p>
+              <form action={saveVrAccounts} className="panel-body form-grid">
+                <label>Activo Biológico — Ajuste VR<input name="vr_asset_account" defaultValue={inv.vr_asset_account ?? "1.2.03.01.002"} required pattern="[0-9]+(\.[0-9]+)*" inputMode="decimal" /></label>
+                <label>Nombre<input name="vr_asset_name" defaultValue={inv.vr_asset_name ?? "ACTIVO BIOLÓGICO - AJUSTE VALOR RAZONABLE (NIC 41)"} /></label>
+                <label>Ganancia por ajuste NIC 41 (Ingreso)<input name="vr_gain_account" defaultValue={inv.vr_gain_account ?? "4.1.04.01.001"} required pattern="[0-9]+(\.[0-9]+)*" inputMode="decimal" /></label>
+                <label>Nombre<input name="vr_gain_name" defaultValue={inv.vr_gain_name ?? "GANANCIA POR AJUSTE DE ACTIVOS BIOLÓGICOS (NIC 41)"} /></label>
+                <label>Pérdida por ajuste NIC 41 (Gasto)<input name="vr_loss_account" defaultValue={inv.vr_loss_account ?? "5.1.03.02.001"} required pattern="[0-9]+(\.[0-9]+)*" inputMode="decimal" /></label>
+                <label>Nombre<input name="vr_loss_name" defaultValue={inv.vr_loss_name ?? "PÉRDIDA POR AJUSTE DE ACTIVOS BIOLÓGICOS (NIC 41)"} /></label>
+                <label>Tarifa IR Ecuador (%) para NIC 12<input name="vr_tax_rate" type="number" step="0.01" min="0" max="100" defaultValue={String(inv.vr_tax_rate ?? "25")} /></label>
+                <label>Peso mínimo comercial (g)<input name="vr_min_weight_g" type="number" step="0.1" min="0" defaultValue={String(inv.vr_min_weight_g ?? "5")} /></label>
+                <div className="form-end"><SubmitButton>Guardar cuentas NIC 41</SubmitButton></div>
+              </form>
+            </section>
+          )}
+
           {!hasProrratea && (
             <section className="notice amarillo" role="status">
               <p><b>Falta la columna Prorratea.</b> Ejecuta la migración <code>0036_prorratea_producto.sql</code> en el editor SQL de Supabase y recarga esta página: aparecerá la casilla en cada producto.</p>
@@ -160,6 +180,24 @@ export default async function CuentasContablesPage({ searchParams }: { searchPar
                 <label>Costo de ventas (ajuste de cierre)<input name="close_account" defaultValue={inv.close_account ?? "5.1.01.01.001"} placeholder="5.1.01.01.001" pattern="[0-9]+(\.[0-9]+)*" inputMode="decimal" /></label>
                 <label>Nombre<input name="close_name" defaultValue={inv.close_name ?? "COSTO DE VENTAS CAMARÓN ENTERO"} /></label>
                 <div className="form-end"><SubmitButton>Guardar cuentas</SubmitButton></div>
+              </form>
+            </section>
+          )}
+
+          {hasVrAcc && (
+            <section className="panel" aria-labelledby="vr-acc">
+              <header className="panel-head"><h2 id="vr-acc">Valor razonable (NIC 41)</h2></header>
+              <p className="panel-note">Subcuenta separada del costo histórico (1.2.03.01.001) para medir biomasa a valor razonable neto sin alterar el costo por libra ni la base fiscal SRI. Todas las líneas llevan el centro de costo de su piscina.</p>
+              <form action={saveVrAccounts} className="panel-body form-grid">
+                <label>Activo Biológico — Ajuste VR<input name="vr_asset_account" defaultValue={inv.vr_asset_account ?? "1.2.03.01.002"} required pattern="[0-9]+(\.[0-9]+)*" inputMode="decimal" /></label>
+                <label>Nombre<input name="vr_asset_name" defaultValue={inv.vr_asset_name ?? "ACTIVO BIOLÓGICO - AJUSTE VALOR RAZONABLE (NIC 41)"} /></label>
+                <label>Ganancia por ajuste NIC 41 (Ingreso)<input name="vr_gain_account" defaultValue={inv.vr_gain_account ?? "4.1.04.01.001"} required pattern="[0-9]+(\.[0-9]+)*" inputMode="decimal" /></label>
+                <label>Nombre<input name="vr_gain_name" defaultValue={inv.vr_gain_name ?? "GANANCIA POR AJUSTE DE ACTIVOS BIOLÓGICOS (NIC 41)"} /></label>
+                <label>Pérdida por ajuste NIC 41 (Gasto)<input name="vr_loss_account" defaultValue={inv.vr_loss_account ?? "5.1.03.02.001"} required pattern="[0-9]+(\.[0-9]+)*" inputMode="decimal" /></label>
+                <label>Nombre<input name="vr_loss_name" defaultValue={inv.vr_loss_name ?? "PÉRDIDA POR AJUSTE DE ACTIVOS BIOLÓGICOS (NIC 41)"} /></label>
+                <label>Tarifa IR Ecuador (%) para NIC 12<input name="vr_tax_rate" type="number" step="0.01" min="0" max="100" defaultValue={String(inv.vr_tax_rate ?? "25")} /></label>
+                <label>Peso mínimo comercial (g)<input name="vr_min_weight_g" type="number" step="0.1" min="0" defaultValue={String(inv.vr_min_weight_g ?? "5")} /></label>
+                <div className="form-end"><SubmitButton>Guardar cuentas NIC 41</SubmitButton></div>
               </form>
             </section>
           )}
