@@ -48,6 +48,11 @@ export async function loadCuadre(db: Db, cid: string, sp: ProdSearch) {
     }
   }
   const settings = missing ? null : await invSettings(db, cid);
+  // Lo que el libro tiene fuera de las corridas de piscina (migración 0052; sin ella, nada).
+  type Fuera = { code: string; name: string; kind: string; saldo: number | string };
+  const fueraRes = missing ? null : await db.rpc("cuadre_fuera_corridas", { cid });
+  const fuera = (fueraRes && !fueraRes.error ? (fueraRes.data ?? []) as Fuera[] : []).map((f) => ({ ...f, saldo: Number(f.saldo) || 0 }));
+  const has0052 = !!fueraRes && !fueraRes.error;
 
   const rpcBy = new Map(rpcRows.map((r) => [r.cycle_id, r]));
   const hBy = new Map<string, CosechaIn[]>();
@@ -67,7 +72,7 @@ export async function loadCuadre(db: Db, cid: string, sp: ProdSearch) {
     })
     .filter((g) => g.filas.length > 0);
 
-  return { ...p, missing, filas, grupos, total: sumarCuadre(filas) };
+  return { ...p, missing, filas, grupos, total: sumarCuadre(filas), fuera, fueraTotal: fuera.reduce((a, f) => a + f.saldo, 0), has0052 };
 }
 
 export type Cuadre = Awaited<ReturnType<typeof loadCuadre>>;

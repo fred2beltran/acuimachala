@@ -144,6 +144,9 @@ export function ejemplosCiclo(d: CycleData, k: CycleKpis, extra: ExtraCiclo = {}
       ["prorrateo", d.indirectCost ?? 0],
       [(d.transferCost ?? 0) < 0 ? "transferido" : "juveniles", d.transferCost ?? 0],
     ];
+    // Con el libro de costos (0052) el total incluye insumos de bodega y preparación.
+    const resto = Math.round((k.totalCost - partes.reduce((a, [, v]) => a + v, 0)) * 100) / 100;
+    if (resto !== 0) partes.push(["insumos y otros", resto]);
     const usadas = partes.filter(([, v]) => v !== 0);
     e.costoTotal = usadas.length > 1 ? `${usadas.map(([l, v]) => `${l} ${n(v)}`).join(" + ")} = ${usd(k.totalCost)}.` : `${usadas[0]?.[0] ?? "costo"}: ${usd(k.totalCost)}.`;
     if (ok(k.costPerLb) && producedLb > 0) e.costoLb = `${usd(k.totalCost)} ÷ ${n(producedLb)} lb = ${usd(k.costPerLb, 2)} por libra.`;
