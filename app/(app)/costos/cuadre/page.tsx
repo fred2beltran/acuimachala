@@ -36,6 +36,10 @@ export default async function CuadrePage({ searchParams }: { searchParams: Promi
   const conDif = p.filas.filter((f) => f.diferencias.length > 0);
   const errores = p.filas.reduce((a, f) => a + f.diferencias.filter((d) => d.nivel === "error").length, 0);
   const showFarm = p.manyFarms && !p.farmId;
+  // Indirectos (CIF 901–905) ya prorrateados de las camaroneras del filtro; con una piscina elegida no se suman (son de la camaronera).
+  const cif = p.libro && !p.pondId
+    ? p.libro.filas.filter((f) => (p.farmId ? f.farmId === p.farmId : true)).reduce((a, f) => a + f.indirectos, 0)
+    : null;
   const cosechas = p.filas.flatMap((f) => f.cosechas.filter((h) => h.date >= p.desde && h.date <= p.hasta).map((h) => ({ ...h, fila: f })))
     .sort((a, b) => b.date.localeCompare(a.date));
 
@@ -78,7 +82,9 @@ export default async function CuadrePage({ searchParams }: { searchParams: Promi
             <header className="panel-head"><h2 id="resumen">Resumen</h2><span className="panel-meta">{t.corridas} {t.corridas === 1 ? "corrida" : "corridas"}</span></header>
             <div className="panel-body">
               <dl className="metric-grid metric-grid-4">
-                <Metric label="Costo cargado" value={`USD ${fmt(t.cargado, 2)}`} sub="Larva, alimento, insumos e indirectos" />
+                {cif != null
+                  ? <Metric label="Costo total" value={`USD ${fmt(t.cargado + cif, 2)}`} sub={`Directos de corridas ${fmt(t.cargado, 2)} + indirectos CIF 901–905 ${fmt(cif, 2)}`} />
+                  : <Metric label="Costo directo de las corridas" value={`USD ${fmt(t.cargado, 2)}`} sub="Larva, alimento, insumos y prorrateos a corridas" />}
                 <Metric label="Llevado a cosechas" value={`USD ${fmt(t.aCosechas, 2)}`} sub={`${fmt(t.lbValoradas)} lb valoradas`} />
                 <Metric label="Mortalidad y cierre" value={`USD ${fmt(t.mortalidad + t.cierre, 2)}`} sub="Ajustes de la corrida" />
                 <Metric label="Saldo en piscinas" value={`USD ${fmt(t.saldo, 2)}`} sub="Camarón aún en cultivo" />
@@ -88,7 +94,7 @@ export default async function CuadrePage({ searchParams }: { searchParams: Promi
                 <Metric label="Corridas con diferencias" value={`${t.conDiferencias}`} bad={t.conDiferencias > 0} sub={`de ${t.corridas}`} />
               </dl>
             </div>
-            <p className="panel-foot explica">Debe cumplirse: costo cargado = llevado a cosechas + mortalidad y cierre + saldo en piscinas. Una corrida cerrada queda con saldo cero. Cada cosecha debe tener el mismo valor en su diario y en su ingreso 005 del ERP, y las mismas libras.</p>
+            <p className="panel-foot explica">Costo total = costos directos de las corridas + costos indirectos (CIF) prorrateados a los centros 901–905 de la camaronera. Debe cumplirse: costo directo = llevado a cosechas + mortalidad y cierre + saldo en piscinas. Una corrida cerrada queda con saldo cero. Cada cosecha debe tener el mismo valor en su diario y en su ingreso 005 del ERP, y las mismas libras.</p>
           </section>
 
           {p.libro ? (
@@ -164,7 +170,7 @@ export default async function CuadrePage({ searchParams }: { searchParams: Promi
                     <tr>
                       <th scope="col">Piscina</th>
                       <th scope="col" className="num">Lb cosechadas</th>
-                      <th scope="col" className="num">Cargado</th>
+                      <th scope="col" className="num">Directo</th>
                       <th scope="col" className="num">A cosechas</th>
                       <th scope="col" className="num hide-sm">Mortalidad y cierre</th>
                       <th scope="col" className="num">Saldo</th>
@@ -176,7 +182,7 @@ export default async function CuadrePage({ searchParams }: { searchParams: Promi
                     <tbody key={g.id}>
                       {p.manyFarms && (
                         <tr className="group-row">
-                          <th scope="rowgroup" colSpan={8}>{g.label}<span className="group-sum">{fmt(g.total.lb)} lb · cargado USD {fmt(g.total.cargado, 2)} · saldo USD {fmt(g.total.saldo, 2)}{(() => { const ind = p.libro?.filas.find((x) => x.farmId === g.id)?.indirectos; return ind ? ` · indirectos 901–905 USD ${fmt(ind, 2)}` : ""; })()}</span></th>
+                          <th scope="rowgroup" colSpan={8}>{g.label}<span className="group-sum">{fmt(g.total.lb)} lb · directo USD {fmt(g.total.cargado, 2)} · saldo USD {fmt(g.total.saldo, 2)}{(() => { const ind = p.libro?.filas.find((x) => x.farmId === g.id)?.indirectos; return ind ? ` · indirectos 901–905 USD ${fmt(ind, 2)}` : ""; })()}</span></th>
                         </tr>
                       )}
                       {g.filas.map((f) => <FilaCorrida key={f.id} f={f} />)}
@@ -199,7 +205,7 @@ export default async function CuadrePage({ searchParams }: { searchParams: Promi
                 </table>
               </div>
             )}
-            <p className="panel-foot">Toca una piscina para abrir su corrida.<span className="explica"> Cargado: todo lo que el libro de costos tiene en la corrida y sus etapas. A cosechas: lo que sacó cada cosecha de 1.2.03.01.001 (el raleo por su % de biomasa, la final el resto). Las cosechas históricas no tienen costo.</span></p>
+            <p className="panel-foot">Toca una piscina para abrir su corrida.<span className="explica"> Directo: todo lo que el libro de costos tiene en la corrida y sus etapas; los indirectos de la camaronera están en la fila de cada camaronera y en el Libro de costos por camaronera. A cosechas: lo que sacó cada cosecha de 1.2.03.01.001 (el raleo por su % de biomasa, la final el resto). Las cosechas históricas no tienen costo.</span></p>
           </section>
 
           {conDif.length > 0 && (
