@@ -7,6 +7,10 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.48.1 — sin publicar
+
+- **Cuadre › Resumen:** «Costo total» = costos directos de las corridas + indirectos CIF (901–905) ya prorrateados (10.248,68), con el desglose. Antes decía «Costo cargado … e indirectos» pero mostraba solo lo directo (Freddy, 2026-12-14). Con una piscina elegida se muestra el costo directo. Sin migración.
+
 ## 0.48.0 — sin publicar
 
 Freddy (2026-12-14): los prorrateos ya están hechos y repartidos a los centros de costo; no debe haber otro prorrateo.
