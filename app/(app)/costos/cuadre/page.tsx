@@ -119,7 +119,7 @@ export default async function CuadrePage({ searchParams }: { searchParams: Promi
               <Metric label="Inventario por cosechas" value={`USD ${fmt(k.inventario, 2)}`} sub="Costo de las cosechas" />
               <Metric label="Diarios de cosecha" value={`USD ${fmt(k.diarios, 2)}`} sub="Debe a inventario" bad={Math.abs(k.diarioVsInventario) >= 0.5} />
               <Metric label="Ingresos 005 en el ERP" value={`USD ${fmt(k.erp, 2)}`} sub={k.erpPendientes ? `${k.erpPendientes} ${k.erpPendientes === 1 ? "cosecha aún no está" : "cosechas aún no están"} en el ERP` : "Todas en el ERP"} bad={Math.abs(k.erpVsInventario) >= 0.5} />
-              <Metric label="CIF aún en 901–905" value={`USD ${fmt(k.cifFuera, 2)}`} sub={k.cifFuera ? "Pásalos al activo biológico en Costos › Prorrateo" : "Todo indirecto está en el activo biológico"} bad={k.cifFuera >= 0.5} />
+              <Metric label="CIF en centros 901–905" value={`USD ${fmt(k.cifFuera, 2)}`} sub="Costos indirectos en activo biológico (1.2.03.01.001)" />
             </dl>
             <p className="panel-foot explica">NIC 41 al costo: todo costo directo e indirecto de la corrida entra al activo biológico (Debe 1.2.03.01.001) y la cosecha lo pasa a inventario de camarón. El diario de cada cosecha y su ingreso 005 en el ERP deben tener el mismo valor. Solo la mortalidad anormal y el costo que llega después de una final ya enviada al ERP van a resultados.</p>
           </section>
