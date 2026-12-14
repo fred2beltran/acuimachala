@@ -283,19 +283,19 @@ describe("checkIssue con productos que se prorratean (0036)", () => {
 
 describe("reporte dinámico de descargos", () => {
   const ROWS: IssueListRow[] = [
-    { id: "1", doc_number: 31, date: "2026-12-11", status: "confirmado", total: 533.73, kg: 80, reference: "REF-A", warehouse_id: "w1", warehouse_name: "ACUIMACHALA", requester: "fred@example.com" },
-    { id: "2", doc_number: 30, date: "2026-12-10", status: "anulado", total: 133.27, kg: 83.5, reference: null, warehouse_id: "w1", warehouse_name: "ACUIMACHALA", requester: "fred@example.com" },
-    { id: "3", doc_number: 29, date: "2026-12-09", status: "borrador", total: 25.57, kg: 15, reference: "REF-B", warehouse_id: "w2", warehouse_name: "BODEGA SUR", requester: "ana@example.com" },
+    { id: "1", doc_number: 31, date: "2026-12-11", status: "confirmado", total: 533.73, qty: 80, reference: "REF-A", warehouse_id: "w1", warehouse_name: "ACUIMACHALA", requester: "fred@example.com" },
+    { id: "2", doc_number: 30, date: "2026-12-10", status: "anulado", total: 133.27, qty: 83.5, reference: null, warehouse_id: "w1", warehouse_name: "ACUIMACHALA", requester: "fred@example.com" },
+    { id: "3", doc_number: 29, date: "2026-12-09", status: "borrador", total: 25.57, qty: 15, reference: "REF-B", warehouse_id: "w2", warehouse_name: "BODEGA SUR", requester: "ana@example.com" },
   ];
   const EMPTY = { status: "todos" as const, warehouseId: "", requester: "", from: "", to: "", query: "" };
 
   it("excluye anulados del total vigente en 'todos' pero los suma si se filtra por 'anulado'", () => {
     expect(summarizeIssues(ROWS, "todos")).toEqual({
-      count: 3, activeCount: 2, voidedCount: 1, usd: 559.3, kg: 95, voidedUsd: 133.27,
+      count: 3, activeCount: 2, voidedCount: 1, usd: 559.3, qty: 95, voidedUsd: 133.27,
     });
     const onlyVoided = filterAndSortIssues(ROWS, { ...EMPTY, status: "anulado" });
     expect(summarizeIssues(onlyVoided, "anulado")).toEqual({
-      count: 1, activeCount: 0, voidedCount: 1, usd: 133.27, kg: 83.5, voidedUsd: 133.27,
+      count: 1, activeCount: 0, voidedCount: 1, usd: 133.27, qty: 83.5, voidedUsd: 133.27,
     });
   });
 
