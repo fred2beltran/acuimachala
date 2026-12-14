@@ -1,0 +1,235 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { FarmPondSelects, FilterForm } from "@/components/FilterForm";
+import { Metric } from "@/components/Metric";
+import { fmt, requireCompany } from "@/lib/data";
+import { fmtDate } from "@/lib/format";
+import { estadoCuadre } from "@/lib/cuadre";
+import { loadCuadre, type CuadreFila } from "@/lib/cuadre-data";
+import { prodQuery, type ProdSearch } from "@/lib/produccion-data";
+import { CostosTabs } from "../CostosHead";
+
+export const metadata: Metadata = { title: "Cuadre de producción" };
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+const ESTADOS = [
+  { id: "", label: "Todas" },
+  { id: "curso", label: "En curso" },
+  { id: "cerradas", label: "Cerradas en el período" },
+] as const;
+
+const usd = (n: number | null | undefined, d = 2) => (n == null ? "—" : fmt(n, d));
+const signed = (n: number) => `${n < 0 ? "−" : ""}USD ${fmt(Math.abs(n), 2)}`;
+
+/**
+ * Cuadre de la producción de camarón con los costos, por corrida: lo cargado = lo llevado a las cosechas + ajustes +
+ * saldo en la piscina; el libro contra los diarios; y cada cosecha contra su diario y su ingreso 005 en el ERP.
+ */
+export default async function CuadrePage({ searchParams }: { searchParams: Promise<ProdSearch> }) {
+  const sp = await searchParams;
+  const { supabase, membership } = await requireCompany();
+  if (membership.role !== "admin") redirect("/");
+  const p = await loadCuadre(supabase, membership.company_id, sp);
+  const t = p.total;
+  const conDif = p.filas.filter((f) => f.diferencias.length > 0);
+  const errores = p.filas.reduce((a, f) => a + f.diferencias.filter((d) => d.nivel === "error").length, 0);
+  const showFarm = p.manyFarms && !p.farmId;
+  const cosechas = p.filas.flatMap((f) => f.cosechas.filter((h) => h.date >= p.desde && h.date <= p.hasta).map((h) => ({ ...h, fila: f })))
+    .sort((a, b) => b.date.localeCompare(a.date));
+
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <h1>Cuadre de producción</h1>
+          <p className="page-sub">Lo cosechado contra lo que costó: por corrida, cosecha, diario e ingreso al ERP · del {fmtDate(p.desde)} al {fmtDate(p.hasta)}</p>
+        </div>
+        {!p.missing && (
+          <div className="page-actions">
+            <a href={`/costos/cuadre/excel?${prodQuery(p)}`} className="btn btn-ghost btn-sm">Descargar Excel</a>
+          </div>
+        )}
+      </div>
+      <CostosTabs active="/costos/cuadre" />
+
+      {p.missing ? (
+        <div className="panel empty"><p>Falta ejecutar la migración <code>0051_cuadre_produccion.sql</code> en el editor SQL de Supabase (después de la 0048 a la 0050). Solo lee datos: no cambia nada.</p></div>
+      ) : (
+        <>
+          <FilterForm key={[p.farmId, p.pondId, p.estado, p.desde, p.hasta].join("|")} label="Filtrar el cuadre">
+            <FarmPondSelects farms={p.farms} ponds={p.ponds} farmId={p.farmId} pondId={p.pondId} />
+            <label>Corridas
+              <select name="estado" defaultValue={p.estado}>
+                {ESTADOS.map((e) => <option key={e.id} value={e.id}>{e.label}</option>)}
+              </select>
+            </label>
+            <label>Desde<input type="date" name="desde" defaultValue={p.desde} max={p.today} /></label>
+            <label>Hasta<input type="date" name="hasta" defaultValue={p.hasta} max={p.today} /></label>
+            {p.filtered && <div className="form-end"><Link href="/costos/cuadre" scroll={false} className="btn btn-ghost">Quitar filtros</Link></div>}
+          </FilterForm>
+
+          {p.filas.length > 0 && (errores > 0
+            ? <section className="notice rojo stack" role="status"><p><b>{t.conDiferencias} de {t.corridas} {t.corridas === 1 ? "corrida no cuadra" : "corridas no cuadran"}.</b> El detalle de cada diferencia está abajo, en «Qué no cuadra».</p></section>
+            : <section className="notice stack" role="status"><p><b>Todo cuadra:</b> lo cargado a las corridas está en sus cosechas, ajustes o en la piscina, y coincide con los diarios y el ERP.{conDif.length > 0 ? " Hay avisos para revisar abajo." : ""}</p></section>)}
+
+          <section className="panel" aria-labelledby="resumen">
+            <header className="panel-head"><h2 id="resumen">Resumen</h2><span className="panel-meta">{t.corridas} {t.corridas === 1 ? "corrida" : "corridas"}</span></header>
+            <div className="panel-body">
+              <dl className="metric-grid metric-grid-4">
+                <Metric label="Costo cargado" value={`USD ${fmt(t.cargado, 2)}`} sub="Larva, alimento, insumos e indirectos" />
+                <Metric label="Llevado a cosechas" value={`USD ${fmt(t.aCosechas, 2)}`} sub={`${fmt(t.lbValoradas)} lb valoradas`} />
+                <Metric label="Mortalidad y cierre" value={`USD ${fmt(t.mortalidad + t.cierre, 2)}`} sub="Ajustes de la corrida" />
+                <Metric label="Saldo en piscinas" value={`USD ${fmt(t.saldo, 2)}`} sub="Camarón aún en cultivo" />
+                <Metric label="Libras cosechadas" value={`${fmt(t.lb)} lb`} />
+                <Metric label="Costo por libra" value={t.costoLb == null ? "—" : `USD ${fmt(t.costoLb, 3)}`} sub="Cosechas valoradas" />
+                <Metric label="Libro contra diarios" value={signed(t.saldo - t.diarioSaldo)} bad={Math.abs(t.saldo - t.diarioSaldo) >= 0.5} sub="Debe ser cero" />
+                <Metric label="Corridas con diferencias" value={`${t.conDiferencias}`} bad={t.conDiferencias > 0} sub={`de ${t.corridas}`} />
+              </dl>
+            </div>
+            <p className="panel-foot explica">Debe cumplirse: costo cargado = llevado a cosechas + mortalidad y cierre + saldo en piscinas. Una corrida cerrada queda con saldo cero. Cada cosecha debe tener el mismo valor en su diario y en su ingreso 005 del ERP, y las mismas libras.</p>
+          </section>
+
+          <section className="panel" aria-labelledby="corridas">
+            <header className="panel-head"><h2 id="corridas">Por corrida</h2><span className="panel-meta">USD</span></header>
+            {p.filas.length === 0 ? (
+              <p className="panel-body muted">No hay corridas sembradas con estos filtros.</p>
+            ) : (
+              <div className="table-wrap">
+                <table className="ponds">
+                  <thead>
+                    <tr>
+                      <th scope="col">Piscina</th>
+                      <th scope="col" className="num">Lb cosechadas</th>
+                      <th scope="col" className="num">Cargado</th>
+                      <th scope="col" className="num">A cosechas</th>
+                      <th scope="col" className="num hide-sm">Mortalidad y cierre</th>
+                      <th scope="col" className="num">Saldo</th>
+                      <th scope="col" className="num hide-sm">USD/lb</th>
+                      <th scope="col">Cuadre</th>
+                    </tr>
+                  </thead>
+                  {p.grupos.map((g) => (
+                    <tbody key={g.id}>
+                      {p.manyFarms && (
+                        <tr className="group-row">
+                          <th scope="rowgroup" colSpan={8}>{g.label}<span className="group-sum">{fmt(g.total.lb)} lb · cargado USD {fmt(g.total.cargado, 2)} · saldo USD {fmt(g.total.saldo, 2)}</span></th>
+                        </tr>
+                      )}
+                      {g.filas.map((f) => <FilaCorrida key={f.id} f={f} />)}
+                    </tbody>
+                  ))}
+                  {p.filas.length > 1 && (
+                    <tfoot>
+                      <tr>
+                        <th scope="row">Total</th>
+                        <td className="num">{fmt(t.lb)}</td>
+                        <td className="num">{usd(t.cargado)}</td>
+                        <td className="num">{usd(t.aCosechas)}</td>
+                        <td className="num hide-sm">{usd(t.mortalidad + t.cierre)}</td>
+                        <td className="num">{usd(t.saldo)}</td>
+                        <td className="num hide-sm">{usd(t.costoLb, 3)}</td>
+                        <td>{t.conDiferencias ? `${t.conDiferencias} con diferencias` : "Cuadra"}</td>
+                      </tr>
+                    </tfoot>
+                  )}
+                </table>
+              </div>
+            )}
+            <p className="panel-foot">Toca una piscina para abrir su corrida.<span className="explica"> Cargado: todo lo que el libro de costos tiene en la corrida y sus etapas. A cosechas: lo que sacó cada cosecha de 1.2.03.01.001 (el raleo por su % de biomasa, la final el resto). Las cosechas históricas no tienen costo.</span></p>
+          </section>
+
+          {conDif.length > 0 && (
+            <section className="panel" aria-labelledby="dif">
+              <header className="panel-head"><h2 id="dif">Qué no cuadra</h2><span className="panel-meta">{errores} {errores === 1 ? "diferencia" : "diferencias"} · {conDif.reduce((a, f) => a + f.diferencias.length, 0) - errores} avisos</span></header>
+              <div className="panel-body">
+                {conDif.map((f) => (
+                  <details key={f.id} id={`d-${f.id}`} open={conDif.length <= 5}>
+                    <summary>{f.pond} · {f.label}{showFarm ? ` · ${p.farmLabel(f.farmId)}` : ""}&nbsp;<span className={`status ${estadoCuadre(f).cls}`}>{estadoCuadre(f).text}</span></summary>
+                    <ul className="pending">
+                      {f.diferencias.map((d, i) => (
+                        <li key={i}>
+                          <span><span className={`status ${d.nivel === "error" ? "rojo" : "amarillo"}`}>{d.nivel === "error" ? "Diferencia" : "Aviso"}</span> {d.texto}</span>
+                          {d.monto != null && <b className="num">{signed(d.monto)}</b>}
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="muted"><Link href={`/ciclos/${f.id}#costo-cosechas`}>Abrir la corrida</Link> · <Link href="/diarios">Diarios</Link> · <Link href="/bodega/erp">Bodega › En el ERP</Link></p>
+                  </details>
+                ))}
+              </div>
+            </section>
+          )}
+
+          <section className="panel" aria-labelledby="cosechas">
+            <header className="panel-head"><h2 id="cosechas">Cosechas del período</h2><span className="panel-meta">App, diario y ERP</span></header>
+            {cosechas.length === 0 ? (
+              <p className="panel-body muted">No hay cosechas con estos filtros.</p>
+            ) : (
+              <div className="table-wrap">
+                <table className="data records">
+                  <thead>
+                    <tr>
+                      <th scope="col">Nº</th>
+                      <th scope="col">Fecha</th>
+                      <th scope="col">Piscina</th>
+                      <th scope="col" className="num">Libras</th>
+                      <th scope="col" className="num">Costo</th>
+                      <th scope="col" className="num hide-sm">Diario</th>
+                      <th scope="col" className="num hide-sm">ERP USD</th>
+                      <th scope="col" className="num hide-sm">ERP lb</th>
+                      <th scope="col">Cuadre</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {cosechas.map((h) => {
+                      const errs = h.diferencias.filter((d) => d.nivel === "error").length;
+                      const cls = errs ? "rojo" : h.diferencias.length ? (h.legacy ? "neutral" : "amarillo") : "verde";
+                      const txt = errs ? (errs === 1 ? "1 diferencia" : `${errs} diferencias`) : h.legacy ? "Histórica" : h.diferencias.length ? "Aviso" : "Cuadra";
+                      return (
+                        <tr key={h.id}>
+                          <td className="doc-num"><Link href={`/ciclos/${h.fila.id}?tab=historial&editar=harvests.${h.id}`}>{h.doc}</Link></td>
+                          <td data-l="Fecha">{fmtDate(h.date)}</td>
+                          <td data-l="Piscina">{h.fila.pond}<span className="cell-sub">{h.tipo} · {h.presentacion.toLowerCase()}</span></td>
+                          <td className="num" data-l="Libras">{fmt(h.lb)}</td>
+                          <td className="num" data-l="Costo">{usd(h.costo)}{h.costoLb != null && <span className="cell-sub">{fmt(h.costoLb, 3)}/lb</span>}</td>
+                          <td className="num hide-sm">{usd(h.diario)}</td>
+                          <td className="num hide-sm">{h.erpValor != null ? usd(h.erpValor) : <span className="cell-sub">{h.erpTexto}</span>}</td>
+                          <td className="num hide-sm">{h.erpLb != null ? fmt(h.erpLb) : "—"}</td>
+                          <td data-l="Cuadre"><span className={`status ${cls}`}>{txt}</span></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <p className="panel-foot">El número abre la cosecha en la ficha de su piscina.</p>
+          </section>
+        </>
+      )}
+    </>
+  );
+}
+
+function FilaCorrida({ f }: { f: CuadreFila }) {
+  const st = estadoCuadre(f);
+  return (
+    <tr>
+      <th scope="row">
+        <Link href={`/ciclos/${f.id}`} className="row-link">{f.pond}</Link>
+        <span className="cell-sub">{f.label} · {f.closedAt ? `cerrada ${fmtDate(f.closedAt)}` : "en curso"}</span>
+      </th>
+      <td className="num">{fmt(f.lb)}</td>
+      <td className="num">{usd(f.cargado)}
+        <span className="cell-sub hide-sm">Larva {fmt(f.elementos.larva, 0)} · alim. {fmt(f.elementos.alimento, 0)}</span>
+      </td>
+      <td className="num">{usd(f.aCosechas)}</td>
+      <td className="num hide-sm">{usd(f.mortalidad + f.cierre)}</td>
+      <td className="num">{usd(f.saldo)}</td>
+      <td className="num hide-sm">{usd(f.costoLb, 3)}</td>
+      <td>{f.diferencias.length ? <a href={`#d-${f.id}`} className={`status ${st.cls}`}>{st.text}</a> : <span className={`status ${st.cls}`}>{st.text}</span>}</td>
+    </tr>
+  );
+}

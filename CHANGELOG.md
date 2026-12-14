@@ -7,6 +7,18 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.46.0 — sin publicar
+
+**Cuadre de producción** en Administración › Costos y contabilidad (pedido de Freddy, 2026-12-14): la producción de camarón contra los costos que generó, por camaronera, piscina y corrida, con los mismos filtros de Producción y Excel.
+
+- Por corrida debe cumplirse: **costo cargado** (larva y juveniles, alimento, insumos, indirectos) = **llevado a las cosechas** + **mortalidad anormal y ajuste de cierre** + **saldo en la piscina**. Una corrida cerrada queda con saldo cero.
+- El saldo del libro de costos se compara con el de los **diarios** (debe − haber en 1.2.03.01.001 con los centros de la corrida): si difieren, falta o sobra un diario.
+- Cada cosecha: su costo = sus líneas por etapa = el debe de su **diario** = el valor de su **ingreso 005 en el ERP**, y las mismas libras.
+- Aviso si Producción muestra otro costo que el libro, si hay diarios incompletos o cosechas históricas sin costo.
+- Sección «Qué no cuadra» con cada diferencia y su monto; costo por libra de lo cosechado.
+
+Migraciones: `0051_cuadre_produccion.sql` (función de solo lectura `cuadre_corridas` y un índice; no cambia datos).
+
 ## 0.45.0 — sin publicar
 
 **Registrar › Cosechas** con un diseño más limpio y que cambia según lo que se elige (pedido de Freddy, 2026-12-14).
