@@ -91,6 +91,27 @@ export default async function CuadrePage({ searchParams }: { searchParams: Promi
             <p className="panel-foot explica">Debe cumplirse: costo cargado = llevado a cosechas + mortalidad y cierre + saldo en piscinas. Una corrida cerrada queda con saldo cero. Cada cosecha debe tener el mismo valor en su diario y en su ingreso 005 del ERP, y las mismas libras.</p>
           </section>
 
+          {p.has0052 && (
+            <section className="panel" aria-labelledby="fuera">
+              <header className="panel-head"><h2 id="fuera">Fuera de las corridas</h2><span className="panel-meta">Toda la empresa · USD {fmt(p.fueraTotal, 2)}</span></header>
+              {p.fuera.length === 0 ? (
+                <p className="panel-body muted">Todo lo cargado al libro está en las corridas de las piscinas.</p>
+              ) : (
+                <div className="table-wrap">
+                  <table className="data">
+                    <thead><tr><th scope="col">Centro de costo</th><th scope="col" className="num">Saldo USD</th></tr></thead>
+                    <tbody>
+                      {p.fuera.map((f) => (
+                        <tr key={f.code}><td><span className="cell-main">{f.code}</span><span className="cell-sub">{f.name}</span></td><td className="num">{fmt(f.saldo, 2)}</td></tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <p className="panel-foot">Pre-criaderos que no se han transferido y costos indirectos de la camaronera (centros 901–905) que aún no se liquidan. Lo cargado a las corridas más esto es todo el libro de costos. Los costos indirectos van a las corridas con <Link href="/costos/prorrateo#liq">Liquidar CIF a las corridas</Link>.</p>
+            </section>
+          )}
+
           <section className="panel" aria-labelledby="corridas">
             <header className="panel-head"><h2 id="corridas">Por corrida</h2><span className="panel-meta">USD</span></header>
             {p.filas.length === 0 ? (

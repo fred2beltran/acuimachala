@@ -94,6 +94,15 @@ describe("loadCyclesData", () => {
     expect([...batch.values()].map((b) => b.data.indirectCost)).toEqual([4, 4, 4]);
   });
 
+  it("con la migración 0052 el costo total es el del libro, igual en lote y por ciclo", async () => {
+    const t = dataset(3);
+    const rpc = (name: string, args: any) =>
+      name === "cycles_ledger_cost" ? { data: args.p_cycles.map((id: string) => ({ cycle_id: id, total: "999.5" })), error: null } : indirect(name, args);
+    const batch = await loadCyclesData(fakeDb(t, rpc), ["c000", "c001", "c002"]);
+    expect([...batch.values()].map((b) => b.data.ledgerCost)).toEqual([999.5, 999.5, 999.5]);
+    expect((await loadCycleData(fakeDb(t, rpc), "c001"))!.data.ledgerCost).toBe(999.5);
+  });
+
   it("sin ciclos no consulta nada", async () => {
     const log: string[] = [];
     expect((await loadCyclesData(fakeDb({}, indirect, log), [])).size).toBe(0);

@@ -54,6 +54,10 @@ describe("computeCycleKpis", () => {
     expect(k.weeklyGrowthG).toBeCloseTo(2); // 4 g en 14 días
     expect(k.totalCost).toBe(3500 + 12_000 + 1500);
     expect(k.costPerLb).toBeCloseTo(17_000 / lb);
+    // Con el libro de costos (0052) manda su total, que también trae insumos y preparación.
+    const kl = computeCycleKpis({ ...d, ledgerCost: 18_250 }, "2026-10-31");
+    expect(kl.totalCost).toBe(18_250);
+    expect(kl.costPerLb).toBeCloseTo(18_250 / lb);
   });
 
   it("ciclo cerrado usa lo cosechado", () => {

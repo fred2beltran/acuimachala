@@ -36,6 +36,8 @@ export type CycleData = {
   indirectCost?: number;
   /** Juveniles de pre-cría: + costo recibido por transferencia, − costo enviado (migración 0034). */
   transferCost?: number;
+  /** Todo lo cargado en el libro de costos a la corrida y sus etapas (migración 0052). Si está, es el costo total. */
+  ledgerCost?: number | null;
 };
 
 export type CycleKpis = {
@@ -163,7 +165,10 @@ export function computeCycleKpis(d: CycleData, today: string): CycleKpis {
       ? ((last.avg_weight_g - prev.avg_weight_g) / daysBetween(prev.date, last.date)) * 7
       : null;
 
-  const totalCost = Number(cycle.larvae_cost) + sum(d.feedings, (f) => f.cost) + sum(d.expenses, (e) => e.amount) + (d.indirectCost ?? 0) + (d.transferCost ?? 0);
+  // El libro de costos manda (0052): incluye insumos de bodega y preparación. Sin la migración, la suma de antes.
+  const totalCost = d.ledgerCost != null
+    ? d.ledgerCost
+    : Number(cycle.larvae_cost) + sum(d.feedings, (f) => f.cost) + sum(d.expenses, (e) => e.amount) + (d.indirectCost ?? 0) + (d.transferCost ?? 0);
   const costPerLb = producedLb > 0 ? totalCost / producedLb : null;
   const costPerHaDay = d.hectares > 0 && daysOfCulture > 0 ? totalCost / d.hectares / daysOfCulture : null;
 

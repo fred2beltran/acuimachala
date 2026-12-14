@@ -59,7 +59,7 @@ type Db = Awaited<ReturnType<typeof supabaseServer>>;
 type Rows = Record<string, any>[];
 
 export async function loadCycleData(supabase: Db, cycleId: string, opts: { allWater?: boolean } = {}) {
-  const [cycle, feedings, samplings, harvests, expenses, water, indirect, transfer] = await Promise.all([
+  const [cycle, feedings, samplings, harvests, expenses, water, indirect, transfer, ledger] = await Promise.all([
     // Con la camaronera de la piscina, para la ruta Empresa › Camaronera › Piscina › Corrida › Etapa.
     supabase.from("cycles").select("*, ponds(name, hectares, farm_id, farms(code, name))").eq("id", cycleId).single(),
     supabase.from("feedings").select("*").eq("cycle_id", cycleId).order("date", { ascending: false }),
@@ -71,8 +71,11 @@ export async function loadCycleData(supabase: Db, cycleId: string, opts: { allWa
     supabase.rpc("cycle_indirect_cost", { p_cycle: cycleId }),
     // Costo de juveniles recibidos (+) o enviados (−) por transferencias (migración 0034; sin ella, 0).
     supabase.rpc("cycles_transfer_cost", { p_cycles: [cycleId] }),
+    // Costo total del libro de costos (migración 0052; sin ella, la suma de arriba).
+    supabase.rpc("cycles_ledger_cost", { p_cycles: [cycleId] }),
   ]);
   if (cycle.error || !cycle.data) return null;
+  const ledgerRow = !ledger.error && Array.isArray(ledger.data) ? (ledger.data as { total: number | string }[])[0] : undefined;
   return buildCycle(cycle.data, {
     feedings: feedings.data ?? [],
     samplings: samplings.data ?? [],
@@ -80,7 +83,8 @@ export async function loadCycleData(supabase: Db, cycleId: string, opts: { allWa
     expenses: expenses.data ?? [],
     water: water.data ?? [],
   }, indirect.error ? 0 : Number(indirect.data ?? 0),
-  !transfer.error && Array.isArray(transfer.data) ? Number((transfer.data as { total: number | string }[])[0]?.total ?? 0) : 0);
+  !transfer.error && Array.isArray(transfer.data) ? Number((transfer.data as { total: number | string }[])[0]?.total ?? 0) : 0,
+  ledgerRow ? Number(ledgerRow.total ?? 0) : null);
 }
 
 export type LoadedCycle = NonNullable<ReturnType<typeof buildCycle>>;
@@ -126,7 +130,7 @@ export async function loadCyclesData(supabase: Db, cycleIds: string[], opts: { w
   };
 
   const since = new Date(Date.now() - WATER_DAYS * 86_400_000);
-  const [cycleParts, feedings, samplings, harvests, expenses, water, indirect, transfers] = await Promise.all([
+  const [cycleParts, feedings, samplings, harvests, expenses, water, indirect, transfers, ledger] = await Promise.all([
     Promise.all(chunks.map(async (chunk) => (await supabase.from("cycles").select("*, ponds(name, hectares)").in("id", chunk)).data ?? [])),
     readAll("feedings", "date"),
     readAll("samplings", "date"),
@@ -135,6 +139,7 @@ export async function loadCyclesData(supabase: Db, cycleIds: string[], opts: { w
     opts.water === "recent" ? readAll("water_readings", "taken_at", (q) => q.gte("taken_at", since.toISOString())) : Promise.resolve(new Map<string, Rows>()),
     loadIndirectCosts(supabase, chunks),
     loadTransferCosts(supabase, chunks),
+    loadLedgerCosts(supabase, chunks),
   ]);
   const cycles = cycleParts.flat() as Record<string, any>[];
 
@@ -156,7 +161,7 @@ export async function loadCyclesData(supabase: Db, cycleIds: string[], opts: { w
       harvests: harvests.get(c.id) ?? [],
       expenses: expenses.get(c.id) ?? [],
       water: water.get(c.id) ?? [],
-    }, indirect.get(c.id) ?? 0, transfers.get(c.id) ?? 0);
+    }, indirect.get(c.id) ?? 0, transfers.get(c.id) ?? 0, ledger ? ledger.get(c.id) ?? null : null);
     if (built) out.set(c.id, built);
   }
   return out;
@@ -191,7 +196,16 @@ async function loadTransferCosts(supabase: Db, chunks: string[][]) {
   return out;
 }
 
-function buildCycle(c: any, rows: { feedings: Rows; samplings: Rows; harvests: Rows; expenses: Rows; water: Rows }, indirectCost: number, transferCost = 0) {
+/** Costo total de cada ciclo según el libro de costos (migración 0052); null si falta la migración. */
+async function loadLedgerCosts(supabase: Db, chunks: string[][]) {
+  const out = new Map<string, number>();
+  const res = await Promise.all(chunks.map((chunk) => supabase.rpc("cycles_ledger_cost", { p_cycles: chunk })));
+  if (res.some((r) => r.error || !Array.isArray(r.data))) return null;
+  for (const r of res) for (const x of (r.data ?? []) as { cycle_id: string; total: number | string }[]) out.set(x.cycle_id, Number(x.total ?? 0));
+  return out;
+}
+
+function buildCycle(c: any, rows: { feedings: Rows; samplings: Rows; harvests: Rows; expenses: Rows; water: Rows }, indirectCost: number, transferCost = 0, ledgerCost: number | null = null) {
   // Todo lo leído (con los anulados, para el historial y el Excel) y lo vigente (para indicadores y gráficos).
   const all = {
     feedings: rows.feedings.map(num),
@@ -217,6 +231,7 @@ function buildCycle(c: any, rows: { feedings: Rows; samplings: Rows; harvests: R
     expenses: act.expenses,
     indirectCost,
     transferCost,
+    ledgerCost,
   };
   return { raw: { cycle: c, ...act, all }, data };
 }
