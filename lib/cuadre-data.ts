@@ -1,4 +1,4 @@
-import { cuadreCorrida, sumarCuadre, type CorridaCuadre, type CosechaIn, type CuadreRpc, type DiarioIn, type ErpIn } from "./cuadre";
+import { cuadreCorrida, libroPorCamaronera, sumarCuadre, type LibroRpc, type CorridaCuadre, type CosechaIn, type CuadreRpc, type DiarioIn, type ErpIn } from "./cuadre";
 import { invSettings } from "./descargos-erp";
 import type { requireCompany } from "./data";
 import { loadProduccion, type Corrida, type ProdSearch } from "./produccion-data";
@@ -53,6 +53,9 @@ export async function loadCuadre(db: Db, cid: string, sp: ProdSearch) {
   const fueraRes = missing ? null : await db.rpc("cuadre_fuera_corridas", { cid });
   const fuera = (fueraRes && !fueraRes.error ? (fueraRes.data ?? []) as Fuera[] : []).map((f) => ({ ...f, saldo: Number(f.saldo) || 0 }));
   const has0052 = !!fueraRes && !fueraRes.error;
+  // Libro de costos por camaronera hasta la fecha «hasta» (migración 0054; sin ella, null).
+  const libroRes = missing ? null : await db.rpc("cuadre_libro", { cid, hasta: p.hasta });
+  const libro = libroRes && !libroRes.error ? libroPorCamaronera((libroRes.data ?? []) as LibroRpc[], p.farmLabel) : null;
 
   const rpcBy = new Map(rpcRows.map((r) => [r.cycle_id, r]));
   const hBy = new Map<string, CosechaIn[]>();
@@ -72,7 +75,7 @@ export async function loadCuadre(db: Db, cid: string, sp: ProdSearch) {
     })
     .filter((g) => g.filas.length > 0);
 
-  return { ...p, missing, filas, grupos, total: sumarCuadre(filas), fuera, fueraTotal: fuera.reduce((a, f) => a + f.saldo, 0), has0052 };
+  return { ...p, missing, filas, grupos, total: sumarCuadre(filas), fuera, fueraTotal: fuera.reduce((a, f) => a + f.saldo, 0), has0052, libro };
 }
 
 export type Cuadre = Awaited<ReturnType<typeof loadCuadre>>;

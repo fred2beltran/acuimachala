@@ -91,7 +91,48 @@ export default async function CuadrePage({ searchParams }: { searchParams: Promi
             <p className="panel-foot explica">Debe cumplirse: costo cargado = llevado a cosechas + mortalidad y cierre + saldo en piscinas. Una corrida cerrada queda con saldo cero. Cada cosecha debe tener el mismo valor en su diario y en su ingreso 005 del ERP, y las mismas libras.</p>
           </section>
 
-          {p.has0052 && (
+          {p.libro ? (
+            <section className="panel" aria-labelledby="libro">
+              <header className="panel-head"><h2 id="libro">Libro de costos por camaronera</h2><span className="panel-meta">Al {fmtDate(p.hasta)} · USD</span></header>
+              <div className="table-wrap">
+                <table className="data">
+                  <thead>
+                    <tr>
+                      <th scope="col">Camaronera</th>
+                      <th scope="col" className="num">Directos en corridas</th>
+                      <th scope="col" className="num">Indirectos 901–905</th>
+                      {p.libro.total.precriaderos !== 0 && <th scope="col" className="num hide-sm">Pre-criaderos</th>}
+                      {p.libro.total.otros !== 0 && <th scope="col" className="num hide-sm">Otros centros</th>}
+                      <th scope="col" className="num">Costo total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {p.libro.filas.map((f) => (
+                      <tr key={f.farmId ?? "-"}>
+                        <th scope="row">{f.label}</th>
+                        <td className="num">{usd(f.corridas)}</td>
+                        <td className="num">{usd(f.indirectos)}</td>
+                        {p.libro!.total.precriaderos !== 0 && <td className="num hide-sm">{usd(f.precriaderos)}</td>}
+                        {p.libro!.total.otros !== 0 && <td className="num hide-sm">{usd(f.otros)}</td>}
+                        <td className="num"><b>{usd(f.total)}</b></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <th scope="row">Total</th>
+                      <td className="num">{usd(p.libro.total.corridas)}</td>
+                      <td className="num">{usd(p.libro.total.indirectos)}</td>
+                      {p.libro.total.precriaderos !== 0 && <td className="num hide-sm">{usd(p.libro.total.precriaderos)}</td>}
+                      {p.libro.total.otros !== 0 && <td className="num hide-sm">{usd(p.libro.total.otros)}</td>}
+                      <td className="num"><b>{usd(p.libro.total.total)}</b></td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+              <p className="panel-foot">Costo de cada camaronera = costos directos de sus corridas + costos indirectos ya prorrateados a sus centros 901–905. El total es el mismo libro de costos que muestra Costos.<span className="explica"> Los indirectos se reparten una sola vez, en Costos › Prorrateo; aquí solo se muestran.</span></p>
+            </section>
+          ) : p.has0052 && (
             <section className="panel" aria-labelledby="fuera">
               <header className="panel-head"><h2 id="fuera">Fuera de las corridas</h2><span className="panel-meta">Toda la empresa · USD {fmt(p.fueraTotal, 2)}</span></header>
               {p.fuera.length === 0 ? (
@@ -108,7 +149,7 @@ export default async function CuadrePage({ searchParams }: { searchParams: Promi
                   </table>
                 </div>
               )}
-              <p className="panel-foot">Pre-criaderos que no se han transferido y costos indirectos de la camaronera (centros 901–905) que aún no se liquidan. Lo cargado a las corridas más esto es todo el libro de costos. Los costos indirectos van a las corridas con <Link href="/costos/prorrateo#liq">Liquidar CIF a las corridas</Link>.</p>
+              <p className="panel-foot">Pre-criaderos sin transferir y costos indirectos de la camaronera (centros 901–905). Lo cargado a las corridas más esto es todo el libro de costos. Ejecuta la migración <code>0054_quitar_liquidacion_cif.sql</code> para verlo por camaronera.</p>
             </section>
           )}
 
@@ -135,7 +176,7 @@ export default async function CuadrePage({ searchParams }: { searchParams: Promi
                     <tbody key={g.id}>
                       {p.manyFarms && (
                         <tr className="group-row">
-                          <th scope="rowgroup" colSpan={8}>{g.label}<span className="group-sum">{fmt(g.total.lb)} lb · cargado USD {fmt(g.total.cargado, 2)} · saldo USD {fmt(g.total.saldo, 2)}</span></th>
+                          <th scope="rowgroup" colSpan={8}>{g.label}<span className="group-sum">{fmt(g.total.lb)} lb · cargado USD {fmt(g.total.cargado, 2)} · saldo USD {fmt(g.total.saldo, 2)}{(() => { const ind = p.libro?.filas.find((x) => x.farmId === g.id)?.indirectos; return ind ? ` · indirectos 901–905 USD ${fmt(ind, 2)}` : ""; })()}</span></th>
                         </tr>
                       )}
                       {g.filas.map((f) => <FilaCorrida key={f.id} f={f} />)}

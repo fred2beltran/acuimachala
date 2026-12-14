@@ -44,7 +44,6 @@ export const SOURCE_LABEL: Record<string, string> = {
   traspaso: "Traspaso de preparación",
   insumo: "Insumo de bodega",
   transferencia: "Transferencia de juveniles",
-  liquidacion_cif: "Liquidación de CIF",
 };
 
 const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];

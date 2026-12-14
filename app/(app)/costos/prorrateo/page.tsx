@@ -6,11 +6,10 @@ import { parsePeriod } from "@/lib/costos";
 import { costsReady, periodStatus } from "@/lib/costos-data";
 import { CostosHead, MissingMigration } from "../CostosHead";
 import { DescargosPorProrratear, type ProSearch } from "./Descargos";
-import { LiquidacionCif, type LiqSearch } from "./LiquidacionCif";
 
 export const metadata: Metadata = { title: "Prorrateo de costos" };
 
-type Search = ProSearch & LiqSearch & { periodo?: string; ok?: string; error?: string };
+type Search = ProSearch & { periodo?: string; ok?: string; error?: string };
 
 /** Prorrateo: solo el de los descargos sin centro de costo (el prorrateo por reglas se quitó en 0039). */
 export default async function ProrrateoPage({ searchParams }: { searchParams: Promise<Search> }) {
@@ -29,10 +28,9 @@ export default async function ProrrateoPage({ searchParams }: { searchParams: Pr
 
   return (
     <>
-      <CostosHead active="/costos/prorrateo" title="Prorrateo" sub="Reparte los descargos sin centro de costo y liquida los costos indirectos (CIF) a las corridas" period={period} status={status} today={day} />
+      <CostosHead active="/costos/prorrateo" title="Prorrateo" sub="Reparte los descargos de bodega sin centro de costo entre las corridas o a los centros CIF" period={period} status={status} today={day} />
       <Flash ok={sp.ok} error={sp.error} />
       <DescargosPorProrratear db={db} cid={cid} sp={sp} today={day} farms={(farmsRes.data ?? []) as { id: string; name: string }[]} here={here} />
-      <LiquidacionCif db={db} cid={cid} sp={sp} today={day} farms={(farmsRes.data ?? []) as { id: string; name: string }[]} here={here} />
     </>
   );
 }

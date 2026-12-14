@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agruparElementos, cuadreCorrida, cuadreCosecha, estadoCuadre, sumarCuadre, type CuadreRpc, type DiarioIn, type ErpIn } from "./cuadre";
+import { agruparElementos, cuadreCorrida, cuadreCosecha, estadoCuadre, libroPorCamaronera, sumarCuadre, type CuadreRpc, type DiarioIn, type ErpIn } from "./cuadre";
 import type { InvSettings } from "./descargos-erp";
 
 const activo: InvSettings = { mode: "activo", tran: "C001", ingMode: "activo", ingTran: "005", ingBodega: "4" };
@@ -117,5 +117,25 @@ describe("sumarCuadre", () => {
     expect(t.saldo).toBe(100);
     expect(t.costoLb).toBeCloseTo(1500 / 6000);
     expect(t.conDiferencias).toBe(1);
+  });
+});
+
+describe("libroPorCamaronera", () => {
+  it("suma corridas + indirectos = costo de la camaronera y el total = libro (caso de Freddy)", () => {
+    const names: Record<string, string> = { a: "CAM 12", b: "CAM 22" };
+    const { filas, total } = libroPorCamaronera([
+      { farm_id: "a", kind: "corridas", saldo: "6000.00" },
+      { farm_id: "a", kind: "indirectos", saldo: "754.52" },
+      { farm_id: "b", kind: "corridas", saldo: 3071.13 },
+      { farm_id: "b", kind: "indirectos", saldo: "423.03" },
+    ], (id) => names[id]);
+    expect(filas.map((f) => [f.label, f.total])).toEqual([["CAM 12", 6754.52], ["CAM 22", 3494.16]]);
+    expect(total.corridas).toBe(9071.13);
+    expect(total.indirectos).toBe(1177.55);
+    expect(total.total).toBe(10248.68);
+  });
+  it("lo que no es de una camaronera va al final y otros tipos a «otros»", () => {
+    const { filas } = libroPorCamaronera([{ farm_id: null, kind: "otros", saldo: 5 }, { farm_id: "a", kind: "x", saldo: 2 }], () => "A");
+    expect(filas.map((f) => [f.label, f.otros])).toEqual([["A", 2], ["Empresa (sin camaronera)", 5]]);
   });
 });
