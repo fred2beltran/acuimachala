@@ -7,6 +7,16 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.51.0 — sin publicar
+
+Freddy (2026-12-14): los CIF se registran en los centros 901–905 con el prorrateo de descargos, se pasan al activo biológico cuando el usuario lo pide, y al cosechar se valida que todo esté prorrateado.
+
+- **Costos › Prorrateo › Pasar CIF al activo biológico** (documento CIF-000001): camaronera, fecha y base (hectáreas-día del mes por defecto). El saldo de 901–905 pasa a la etapa 30 de las corridas de piscina en cultivo en el mes. Diario: Debe 1.2.03.01.001 con el centro de cada corrida / Haber la cuenta por la que entró el costo al centro CIF. Se puede anular con el mes abierto.
+- **Validación al cosechar:** no se registra una cosecha si su camaronera tiene, hasta la fecha de la cosecha, descargos sin prorratear o saldo en los centros 901–905. El mensaje dice qué falta y dónde hacerlo.
+- Cuadre: «CIF aún en 901–905» indica pasarlos al activo biológico.
+
+Migraciones: `0057_cif_al_activo.sql`.
+
 ## 0.50.0 — sin publicar
 
 Cambio integral (Freddy, 2026-12-14): todo costo directo e indirecto de la corrida es activo biológico y al cosechar pasa a inventario de camarón; el diario de cosecha y el ingreso 005 siguen el mismo patrón.
