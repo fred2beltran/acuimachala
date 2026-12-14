@@ -7,6 +7,15 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.48.0 — sin publicar
+
+Freddy (2026-12-14): los prorrateos ya están hechos y repartidos a los centros de costo; no debe haber otro prorrateo.
+
+- **Se quita «Liquidar CIF a las corridas»** (0.47.0): era un segundo reparto de lo ya prorrateado. La migración borra las liquidaciones que se hayan hecho, sus movimientos y su diario LCI (si ya se exportó, queda anulado), vuelve a calcular las cosechas y cierres que tocaron, y elimina sus tablas y funciones. El único prorrateo es el de descargos, en Costos › Prorrateo.
+- **Cuadre de producción › Libro de costos por camaronera:** costo de la camaronera = directos de sus corridas + indirectos ya prorrateados a sus centros 901–905 (+ pre-criaderos u otros centros si los hay). El total es el mismo libro que muestra Costos (10.248,68), sin diferencias. Cada camaronera en la tabla por corrida muestra también sus indirectos.
+
+Migraciones: `0054_quitar_liquidacion_cif.sql` (después de 0052; sirve con o sin 0053).
+
 ## 0.47.0 — sin publicar
 
 Correcciones para que la producción cuadre con los costos (Freddy, 2026-12-14: «no deben existir diferencias»).

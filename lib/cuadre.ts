@@ -264,3 +264,31 @@ export function sumarCuadre(rows: CorridaCuadre[]): TotalesCuadre {
 }
 
 export const fmtUsd = usd;
+
+/** Libro de costos de una camaronera por tipo de centro (cuadre_libro, 0054). */
+export type LibroFila = { farmId: string | null; label: string; corridas: number; indirectos: number; precriaderos: number; otros: number; total: number };
+export type LibroRpc = { farm_id: string | null; kind: string; saldo: number | string };
+
+/**
+ * Agrupa el libro por camaronera: corridas (costo directo) + indirectos 901–905 (prorrateos a CIF) + pre-criaderos +
+ * otros = total. La suma de todas es el libro de costos completo (lo que muestra Costos).
+ */
+export function libroPorCamaronera(rows: LibroRpc[], farmLabel: (id: string) => string): { filas: LibroFila[]; total: LibroFila } {
+  const by = new Map<string, LibroFila>();
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  for (const r of rows) {
+    const key = r.farm_id ?? "";
+    const f = by.get(key) ?? { farmId: r.farm_id, label: r.farm_id ? farmLabel(r.farm_id) : "Empresa (sin camaronera)", corridas: 0, indirectos: 0, precriaderos: 0, otros: 0, total: 0 };
+    const v = Number(r.saldo) || 0;
+    const k = r.kind === "corridas" || r.kind === "indirectos" || r.kind === "precriaderos" ? r.kind : "otros";
+    f[k] = r2(f[k] + v);
+    f.total = r2(f.total + v);
+    by.set(key, f);
+  }
+  const filas = [...by.values()].sort((a, b) => (a.farmId === null ? 1 : b.farmId === null ? -1 : a.label.localeCompare(b.label)));
+  const total = filas.reduce<LibroFila>((t, f) => ({
+    ...t, corridas: r2(t.corridas + f.corridas), indirectos: r2(t.indirectos + f.indirectos),
+    precriaderos: r2(t.precriaderos + f.precriaderos), otros: r2(t.otros + f.otros), total: r2(t.total + f.total),
+  }), { farmId: null, label: "Total", corridas: 0, indirectos: 0, precriaderos: 0, otros: 0, total: 0 });
+  return { filas, total };
+}
