@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agruparElementos, cuadreCorrida, cuadreCosecha, estadoCuadre, libroPorCamaronera, sumarCuadre, type CuadreRpc, type DiarioIn, type ErpIn } from "./cuadre";
+import { agruparElementos, cuadreCorrida, cuadreCosecha, cadenaActivo, estadoCuadre, libroPorCamaronera, sumarCuadre, type CuadreRpc, type DiarioIn, type ErpIn } from "./cuadre";
 import type { InvSettings } from "./descargos-erp";
 
 const activo: InvSettings = { mode: "activo", tran: "C001", ingMode: "activo", ingTran: "005", ingBodega: "4" };
@@ -137,5 +137,19 @@ describe("libroPorCamaronera", () => {
   it("lo que no es de una camaronera va al final y otros tipos a «otros»", () => {
     const { filas } = libroPorCamaronera([{ farm_id: null, kind: "otros", saldo: 5 }, { farm_id: "a", kind: "x", saldo: 2 }], () => "A");
     expect(filas.map((f) => [f.label, f.otros])).toEqual([["A", 2], ["Empresa (sin camaronera)", 5]]);
+  });
+});
+
+describe("cadenaActivo", () => {
+  it("activo biológico = inventario + ajustes + piscinas, y diario = 005 = inventario", () => {
+    const a = cuadreCorrida({ rpc: rpc(), cerrada: true, cosechas: [h1], diarios: diario(1000), erp: erp(1000), settings: activo, operacional: 1000 });
+    const b = cuadreCorrida({ rpc: rpc({ cargado: 1200, saldo: 200, diario_saldo: 200 }), cerrada: false, cosechas: [h1], diarios: diario(1000), erp: erp(1000), settings: activo, operacional: 1200 });
+    const c = cadenaActivo([a, b], 50);
+    expect(c.activo).toBe(2200);
+    expect(c.inventario).toBe(c.diarios);
+    expect(c.piscinas).toBe(200);
+    expect(c.diferencia).toBe(0);
+    expect(c.diarioVsInventario).toBe(0);
+    expect(c.cifFuera).toBe(50);
   });
 });

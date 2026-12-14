@@ -7,6 +7,17 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.50.0 — sin publicar
+
+Cambio integral (Freddy, 2026-12-14): todo costo directo e indirecto de la corrida es activo biológico y al cosechar pasa a inventario de camarón; el diario de cosecha y el ingreso 005 siguen el mismo patrón.
+
+- **Descargo a piscina y siembra: Debe 1.2.03.01.001** (animales vivos en crecimiento, con el centro de la corrida) para todo producto, también insumos; el haber sigue siendo el inventario del producto. Antes los insumos iban a la cuenta de gasto del producto (5.1.01.04.022) con el centro de la corrida. El descargo sin piscina (Prorratea) no cambia: su prorrateo a corridas lo pasa a 1.2.03.01.001.
+- La cosecha acredita entonces solo 1.2.03.01.001: el diario de cosecha es Debe inventario de camarón / Haber activo biológico.
+- **Cuadre › Del activo biológico al inventario de camarón:** activo biológico cargado = inventario por cosechas + mortalidad anormal + ajuste de cierre + saldo en piscinas; inventario = diarios de cosecha = ingresos 005; y los CIF que aún estén en 901–905 (sin prorratear a corridas).
+- La migración rearma los diarios no exportados de descargos, siembras, cosechas y ajustes. Los exportados no se tocan.
+
+Migraciones: `0056_activo_biologico.sql`.
+
 ## 0.49.0 — sin publicar
 
 Los diarios de cosecha no tenían los CIF: los prorrateos se habían hecho a los centros 901–905, que ninguna cosecha recoge. Freddy eligió (2026-12-14) prorratear directo a las corridas, con el único prorrateo que existe, el de descargos.

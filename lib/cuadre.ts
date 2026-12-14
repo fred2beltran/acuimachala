@@ -292,3 +292,39 @@ export function libroPorCamaronera(rows: LibroRpc[], farmLabel: (id: string) => 
   }), { farmId: null, label: "Total", corridas: 0, indirectos: 0, precriaderos: 0, otros: 0, total: 0 });
   return { filas, total };
 }
+
+/**
+ * Cadena del activo biológico (regla de Freddy, NIC 41 al costo): lo cargado a las corridas (directos + indirectos
+ * prorrateados a corridas) = inventario de camarón por las cosechas + mortalidad anormal + ajuste de cierre + saldo en
+ * piscinas; y lo llevado a inventario = debe de los diarios de cosecha = ingreso 005 en el ERP.
+ */
+export type Cadena = {
+  activo: number;
+  inventario: number; diarios: number; erp: number; erpPendientes: number;
+  mortalidad: number; cierre: number; piscinas: number; diferencia: number;
+  diarioVsInventario: number; erpVsInventario: number;
+  cifFuera: number;
+};
+
+export function cadenaActivo(rows: CorridaCuadre[], cifFuera = 0): Cadena {
+  const s = (f: (r: CorridaCuadre) => number) => r2(rows.reduce((a, r) => a + f(r), 0));
+  const hs = rows.flatMap((r) => r.cosechas.filter((h) => !h.legacy && h.costo != null));
+  const activo = s((r) => r.cargado);
+  const inventario = s((r) => r.aCosechas);
+  const diarios = r2(hs.reduce((a, h) => a + (h.diario ?? 0), 0));
+  const enErp = hs.filter((h) => h.erpValor != null);
+  const erp = r2(enErp.reduce((a, h) => a + (h.erpValor ?? 0), 0));
+  const erpPendiente = r2(hs.filter((h) => h.erpValor == null).reduce((a, h) => a + (h.costo ?? 0), 0));
+  const mortalidad = s((r) => r.mortalidad);
+  const cierre = s((r) => r.cierre);
+  const piscinas = s((r) => r.saldo);
+  return {
+    activo,
+    inventario, diarios, erp, erpPendientes: hs.length - enErp.length,
+    mortalidad, cierre, piscinas,
+    diferencia: r2(activo - inventario - mortalidad - cierre - piscinas),
+    diarioVsInventario: r2(diarios - inventario),
+    erpVsInventario: r2(erp + erpPendiente - inventario),
+    cifFuera: r2(cifFuera),
+  };
+}
