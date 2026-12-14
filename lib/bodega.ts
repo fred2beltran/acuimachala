@@ -397,7 +397,10 @@ export function repeatLines(prev: IssueLine[], items: Map<string, StockItem>, op
 
 export type IssueListRow = {
   id: string;
+  kind?: "descargo" | "siembra";
   doc_number: number;
+  doc_label?: string;
+  href?: string;
   erp_num_sec: string | null;
   date: string;
   status: IssueStatus;
@@ -436,7 +439,9 @@ export function filterAndSortIssues(
     if (filter.from && r.date < filter.from) return false;
     if (filter.to && r.date > filter.to) return false;
     if (q) {
-      const hay = fold(`${r.erp_num_sec ?? ""} ${issueLabel(r.doc_number)} ${r.warehouse_name} ${r.requester} ${r.reference ?? ""} ${STATUS_LABEL[r.status]}`);
+      const lbl = r.doc_label ?? issueLabel(r.doc_number);
+      const kindWord = r.kind === "siembra" ? "siembra" : "descargo";
+      const hay = fold(`${r.erp_num_sec ?? ""} ${lbl} ${kindWord} ${r.warehouse_name} ${r.requester} ${r.reference ?? ""} ${STATUS_LABEL[r.status]}`);
       if (!q.split(" ").every((w) => hay.includes(w))) return false;
     }
     return true;
@@ -445,8 +450,8 @@ export function filterAndSortIssues(
   return out.sort((a, b) => {
     let c = 0;
     if (sortKey === "erp_num_sec") c = (a.erp_num_sec ?? "").localeCompare(b.erp_num_sec ?? "", "es", { numeric: true }) || a.doc_number - b.doc_number;
-    else if (sortKey === "doc_number") c = a.doc_number - b.doc_number;
-    else if (sortKey === "date") c = a.date.localeCompare(b.date) || a.doc_number - b.doc_number;
+    else if (sortKey === "doc_number") c = a.doc_number - b.doc_number || (a.doc_label ?? "").localeCompare(b.doc_label ?? "", "es");
+    else if (sortKey === "date") c = a.date.localeCompare(b.date) || (a.erp_num_sec ?? "").localeCompare(b.erp_num_sec ?? "", "es", { numeric: true }) || a.doc_number - b.doc_number;
     else if (sortKey === "warehouse") c = a.warehouse_name.localeCompare(b.warehouse_name, "es") || a.doc_number - b.doc_number;
     else if (sortKey === "requester") c = a.requester.localeCompare(b.requester, "es") || a.doc_number - b.doc_number;
     else if (sortKey === "qty") c = a.qty - b.qty || a.doc_number - b.doc_number;

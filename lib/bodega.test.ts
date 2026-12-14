@@ -308,4 +308,15 @@ describe("reporte dinámico de descargos", () => {
     expect(filterAndSortIssues(ROWS, EMPTY, "total", "asc").map((r) => r.id)).toEqual(["3", "2", "1"]);
     expect(filterAndSortIssues(ROWS, EMPTY, "erp_num_sec", "desc").map((r) => r.id)).toEqual(["1", "2", "3"]);
   });
+
+  it("incluye descargos de siembra en totales, búsqueda y orden por fecha", () => {
+    const withSiembra: IssueListRow[] = [
+      ...ROWS,
+      { id: "siembra-c1", kind: "siembra", doc_number: 0, doc_label: "Siembra · PISCINA 02", href: "/ciclos/c1", erp_num_sec: "00000195", date: "2026-12-10", status: "confirmado", total: 612.3, qty: 300000, reference: "LARVAS", warehouse_id: "w1", warehouse_name: "ACUIMACHALA", requester: "FBELTRAN" },
+    ];
+    expect(filterAndSortIssues(withSiembra, { ...EMPTY, query: "siembra" }).map((r) => r.id)).toEqual(["siembra-c1"]);
+    expect(filterAndSortIssues(withSiembra, { ...EMPTY, query: "piscina 02" }).map((r) => r.id)).toEqual(["siembra-c1"]);
+    expect(summarizeIssues(withSiembra, "todos").usd).toBe(1171.6);
+    expect(filterAndSortIssues(withSiembra, EMPTY, "date", "desc").map((r) => r.id)).toEqual(["1", "siembra-c1", "2", "3"]);
+  });
 });
