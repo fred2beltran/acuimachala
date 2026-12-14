@@ -19,7 +19,8 @@ import { computeCycleKpis, waterAlerts } from "@/lib/kpis";
 import { fmt, loadCycleData, requireCompany, today } from "@/lib/data";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 import { dailyFeed, rangesOf, waterSeries, weightSeries } from "@/lib/series";
-import { addRecord, closeCycle, registerMortality, updateStocking, voidAdjustment, voidCycle } from "../../actions";
+import { addRecord, checkHarvestErpAction, closeCycle, registerMortality, sendHarvestErpAction, updateStocking, voidAdjustment, voidCycle } from "../../actions";
+import { harvestErpState, invSettings, type HarvestErpRow } from "@/lib/descargos-erp";
 import { daysBetween } from "@/lib/kpis";
 import { Ruta } from "@/components/Ruta";
 import { ejemplosCiclo } from "@/lib/ejemplos";
@@ -111,25 +112,19 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
   const costed = isAdmin
     ? ((raw.harvests ?? []) as CostedHarvest[]).filter((h) => !h.voided_at && h.legacy === false).sort((a, b) => a.date.localeCompare(b.date))
     : [];
-  // Ingreso de producción en el ERP de cada cosecha (migración 0049; sin ella, nada).
-  type ErpIngreso = { harvest_id: string; status: string; message: string | null; erp_tran: string | null; erp_num_sec: string | null; erp_num_comp: number | null; erp_voided_at: string | null };
+  // Ingreso de producción en el ERP de cada cosecha (migración 0049). Cada cosecha dice siempre si llegó y, si no, por qué.
   const allHarvestIds = isAdmin ? ((raw.all?.harvests ?? []) as { id: string }[]).map((h) => h.id) : [];
   const erpRes = allHarvestIds.length
     ? await supabase.from("erp_inventory_sync").select("harvest_id, status, message, erp_tran, erp_num_sec, erp_num_comp, erp_voided_at").in("harvest_id", allHarvestIds)
     : null;
-  const erpBy = new Map(((erpRes && !erpRes.error ? erpRes.data : []) as ErpIngreso[]).map((r) => [r.harvest_id, r]));
+  const erpBy = new Map(((erpRes && !erpRes.error ? erpRes.data : []) as HarvestErpRow[]).map((r) => [r.harvest_id, r]));
+  const erpSettings = isAdmin && costed.length ? await invSettings(supabase, raw.cycle.company_id) : null;
   // Para el historial: cosechas en el ERP (no se corrigen, se anulan) y anuladas también allá (no se reactivan).
   const erpHarvests: Record<string, "en_erp" | "anulada_erp"> = {};
   for (const r of erpBy.values()) {
     if (r.erp_voided_at) erpHarvests[r.harvest_id] = "anulada_erp";
     else if (r.status === "enviado" || r.status === "existia") erpHarvests[r.harvest_id] = "en_erp";
   }
-  const erpText = (r: ErpIngreso | undefined) =>
-    !r ? null
-    : r.status === "enviado" || r.status === "existia" ? { cls: "", text: `En el ERP: ${r.erp_tran ?? ""} ${r.erp_num_sec ?? ""} · comp. ${r.erp_num_comp ?? ""}` }
-    : r.status === "error" ? { cls: "error", text: `ERP: ${r.message ?? "error"}` }
-    : r.status === "pendiente" ? { cls: "", text: "ERP: pendiente de enviar" }
-    : null;
   const avisos = isAdmin && open && tabParam === "registrar"
     ? ((await supabase.rpc("cosecha_avisos", { cyid: id, d: today() })).data as { prorrateos_pendientes?: number; saldo_cif?: number } | null)
     : null;
@@ -361,13 +356,42 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
                   {costed.map((h) => (
                     <tr key={h.id}>
                       <td>{h.doc_number ? `COS-${String(h.doc_number).padStart(6, "0")}` : "COS"}<span className="cell-sub">{fmtDate(h.date)}</span>
-                        {(() => { const e = erpText(erpBy.get(h.id)); return e && <span className={`cell-sub ${e.cls}`}><Link href="/bodega/erp">{e.text}</Link></span>; })()}</td>
+                        {(() => {
+                          const e = harvestErpState(erpBy.get(h.id), h, erpSettings);
+                          return (
+                            <span className="cell-sub">
+                              <span className={`status ${e.cls}`}>{e.text}</span>
+                              {e.detail && <span className="cell-sub">{e.detail}</span>}
+                              <span className="cell-sub"><Link href="/bodega/erp">Ver en Bodega › En el ERP</Link></span>
+                            </span>
+                          );
+                        })()}</td>
                       <td>{h.harvest_type === "raleo" ? `Raleo · ${fmt(Number(h.cost_pct ?? 0) * 100, 2)} % de la biomasa` : "Cosecha final · todo el saldo"}
                         <span className="cell-sub">{h.presentation === "cola" ? "Cola" : "Entero"}{h.emergency ? " · emergencia" : ""}</span></td>
                       <td className="num hide-sm">{fmt(Number(h.pounds))}</td>
                       <td className="num">{h.cost == null ? "—" : fmt(Number(h.cost), 2)}</td>
                       <td className="num hide-sm">{h.cost == null || !Number(h.pounds) ? "—" : fmt(Number(h.cost) / Number(h.pounds), 3)}</td>
-                      <td className="row-actions"><Link href={`/ciclos/${id}?tab=historial&editar=harvests.${h.id}`} scroll={false} className="btn btn-ghost btn-sm">Anular</Link></td>
+                      <td className="row-actions">
+                        {(() => {
+                          const e = harvestErpState(erpBy.get(h.id), h, erpSettings);
+                          return (
+                            <>
+                              {e.canSend && (
+                                <form action={sendHarvestErpAction.bind(null, id)}>
+                                  <input type="hidden" name="id" value={h.id} />
+                                  <SubmitButton className="btn btn-sm" pending="Enviando…" confirm="¿Grabar esta cosecha en el ERP como ingreso de producción?">Enviar al ERP</SubmitButton>
+                                </form>
+                              )}
+                              {e.canCheck && (
+                                <form action={checkHarvestErpAction.bind(null, id)}>
+                                  <input type="hidden" name="id" value={h.id} />
+                                  <SubmitButton className="btn btn-ghost btn-sm" pending="Consultando…">Estado en el ERP</SubmitButton>
+                                </form>
+                              )}
+                            </>
+                          );
+                        })()}
+                        <Link href={`/ciclos/${id}?tab=historial&editar=harvests.${h.id}`} scroll={false} className="btn btn-ghost btn-sm">Anular</Link></td>
                     </tr>
                   ))}
                   {ajustes.filter((a) => a.status === "activo").map((a) => (

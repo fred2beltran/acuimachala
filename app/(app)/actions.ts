@@ -2,11 +2,10 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
-import { after } from "next/server";
 import { COMPANY_COOKIE, requireCompany } from "@/lib/data";
 import { dayIn } from "@/lib/acciones";
 import { pushCostCentersAfterChange } from "@/lib/centros-erp";
-import { pushAfterSave, voidHarvestInErp } from "@/lib/descargos-erp";
+import { checkHarvestInErp, sendHarvestToErp, voidHarvestInErp } from "@/lib/descargos-erp";
 import { buildRecord, docLabel, isMissingColumn, needsSamplingMigration, RECORD_LABEL, SAMPLING_MIGRATION_MSG, withoutDetail, type RecordKind } from "@/lib/registro";
 
 const str = (f: FormData, k: string) => {
@@ -150,8 +149,27 @@ async function cycleFor(supabase: Awaited<ReturnType<typeof requireCompany>>["su
 }
 const values = (f: FormData) => Object.fromEntries([...f.entries()].filter(([k]) => !k.startsWith("$")).map(([k, v]) => [k, String(v)]));
 
+type Db = Awaited<ReturnType<typeof requireCompany>>["supabase"];
+
+/** Cédula de quien envía al ERP (la del ERP en Equipo), o null. */
+async function myCedula(supabase: Db, companyId: string, userId: string): Promise<string | null> {
+  const { data } = await supabase.from("memberships").select("cedula").eq("company_id", companyId).eq("user_id", userId).maybeSingle();
+  return (data as { cedula?: string | null } | null)?.cedula ?? null;
+}
+
+/**
+ * Cosecha recién guardada o corregida: se envía al ERP en ese momento (antes iba en segundo plano y, si fallaba, nadie
+ * se enteraba) y el resultado va en el aviso. `ok` = mensaje de éxito, `error` = la cosecha se guardó pero no llegó.
+ */
+async function harvestToErpNotice(supabase: Db, companyId: string, userId: string, harvestId: string, saved: string): Promise<{ ok?: string; error?: string }> {
+  const r = await sendHarvestToErp(supabase, companyId, harvestId, await myCedula(supabase, companyId, userId));
+  revalidatePath("/bodega");
+  return r.ok ? { ok: `${saved}. ERP: ${r.message}` } : { error: `${saved}, pero no entró al ERP: ${r.message}` };
+}
+const notice = (n: { ok?: string; error?: string }) => (n.error ? `error=${encodeURIComponent(n.error)}` : `ok=${encodeURIComponent(n.ok ?? "")}`);
+
 export async function addRecord(kind: Kind, cycleId: string, f: FormData) {
-  const { supabase } = await requireCompany();
+  const { supabase, user } = await requireCompany();
   const path = `/ciclos/${cycleId}`;
   const where = `&tab=registrar&form=${kind}`;
   if (!isKind(kind)) fail(path, "Tipo de registro desconocido", where);
@@ -169,18 +187,19 @@ export async function addRecord(kind: Kind, cycleId: string, f: FormData) {
   // Si las migraciones 0010/0011 aún no se ejecutaron, se guarda sin las columnas nuevas.
   if (error && isMissingColumn(error)) ({ data, error } = await insert(withoutDetail(built.row, kind)));
   if (error) fail(path, friendly(error), where);
-  // Cosecha (0049): entra al ERP como ingreso de producción en ese momento, si el envío está activo.
-  const newId = (data as { id?: string } | null)?.id;
-  if (kind === "harvests" && newId) after(() => pushAfterSave(supabase, cycle.company_id, { harvestId: newId }));
   revalidatePath(path);
   revalidatePath("/");
   const num = docLabel(kind, (data as { doc_number?: number } | null)?.doc_number);
-  redirect(`${path}?tab=registrar&form=${kind}&ok=${encodeURIComponent(num ? `Registro ${num} de ${RECORD_LABEL[kind].toLowerCase()} guardado` : `Registro de ${RECORD_LABEL[kind].toLowerCase()} guardado`)}`);
+  const saved = num ? `Registro ${num} de ${RECORD_LABEL[kind].toLowerCase()} guardado` : `Registro de ${RECORD_LABEL[kind].toLowerCase()} guardado`;
+  // Cosecha (0049): entra al ERP como ingreso de producción en ese momento y el aviso dice si llegó.
+  const newId = (data as { id?: string } | null)?.id;
+  const msg = kind === "harvests" && newId ? await harvestToErpNotice(supabase, cycle.company_id, user.id, newId, saved) : { ok: saved };
+  redirect(`${path}?tab=registrar&form=${kind}&${notice(msg)}`);
 }
 
 /** Corrige un registro. Quedan en el historial el antes y el después (migración 0011). */
 export async function updateRecord(kind: Kind, cycleId: string, f: FormData) {
-  const { supabase } = await requireCompany();
+  const { supabase, user } = await requireCompany();
   const id = str(f, "id") ?? "";
   const path = `/ciclos/${cycleId}`;
   const where = `&tab=historial&editar=${kind}.${id}`;
@@ -196,12 +215,13 @@ export async function updateRecord(kind: Kind, cycleId: string, f: FormData) {
   if (error) fail(path, friendly(error), where);
   // Sin fila actualizada: RLS no lo permitió (pasaron los 2 días o no es suyo).
   if (!data) fail(path, "No puedes editar este registro: solo quien lo registró, durante 2 días, o la administración.", where);
-  // Cosecha corregida antes de enviarse (o que dio error): se intenta otra vez.
-  if (kind === "harvests") after(() => pushAfterSave(supabase, cycle.company_id, { harvestId: id }));
   revalidatePath(path);
   revalidatePath("/");
   const num = docLabel(kind, (data as { doc_number?: number }).doc_number);
-  redirect(`${path}?tab=historial&ok=${encodeURIComponent(num ? `Registro ${num} corregido` : `Registro de ${RECORD_LABEL[kind].toLowerCase()} corregido`)}`);
+  const saved = num ? `Registro ${num} corregido` : `Registro de ${RECORD_LABEL[kind].toLowerCase()} corregido`;
+  // Cosecha corregida antes de enviarse (o que dio error): se intenta otra vez y el aviso dice si llegó.
+  const msg = kind === "harvests" ? await harvestToErpNotice(supabase, cycle.company_id, user.id, id, saved) : { ok: saved };
+  redirect(`${path}?tab=historial&${notice(msg)}`);
 }
 
 /** Anula un registro (no se borra: conserva su número y queda en el historial). */
@@ -233,6 +253,54 @@ export async function voidRecord(kind: Kind, cycleId: string, f: FormData) {
   revalidatePath("/");
   if (kind === "harvests") { revalidatePath("/diarios"); revalidatePath("/bodega"); }
   redirect(`${path}?tab=historial&ok=${encodeURIComponent(`Registro ${docLabel(kind, data.doc_number)} anulado`)}`);
+}
+
+/** Corrida › Costo de las cosechas: envía (o reintenta) una cosecha al ERP. Solo administración. */
+export async function sendHarvestErpAction(cycleId: string, f: FormData) {
+  const { supabase, membership, user } = await requireCompany();
+  const id = str(f, "id") ?? "";
+  const path = `/ciclos/${cycleId}`;
+  if (membership.role !== "admin") fail(path, "Solo la administración puede enviar una cosecha al ERP");
+  const cycle = await cycleFor(supabase, cycleId);
+  if (!cycle) fail(path, "No se encontró el ciclo");
+  const { data: h } = await supabase.from("harvests").select("doc_number").eq("id", id).eq("cycle_id", cycleId).maybeSingle();
+  if (!h) fail(path, "No se encontró la cosecha");
+  const msg = await harvestToErpNotice(supabase, cycle.company_id, user.id, id, docLabel("harvests", h.doc_number) || "Cosecha");
+  revalidatePath(path);
+  redirect(`${path}?${notice(msg)}#costo-cosechas`);
+}
+
+/** Corrida › Costo de las cosechas: lee en el ERP (solo lectura) el estado del comprobante de la cosecha. */
+export async function checkHarvestErpAction(cycleId: string, f: FormData) {
+  const { supabase, membership } = await requireCompany();
+  const id = str(f, "id") ?? "";
+  const path = `/ciclos/${cycleId}`;
+  if (membership.role !== "admin") fail(path, "Solo la administración puede consultar el ERP");
+  const cycle = await cycleFor(supabase, cycleId);
+  if (!cycle) fail(path, "No se encontró el ciclo");
+  const { data: h } = await supabase.from("harvests").select("doc_number").eq("id", id).eq("cycle_id", cycleId).maybeSingle();
+  if (!h) fail(path, "No se encontró la cosecha");
+  const r = await checkHarvestInErp(supabase, cycle.company_id, id);
+  const doc = docLabel("harvests", h.doc_number) || "Cosecha";
+  redirect(`${path}?${notice(r.ok ? { ok: `${doc}: ${r.message}` } : { error: `${doc}: ${r.message}` })}#costo-cosechas`);
+}
+
+/**
+ * Registrar › Cosechas (se graba desde el teléfono, sin pasar por el servidor): después de subir las cosechas, las
+ * envía al ERP y devuelve el resultado de cada una para mostrarlo. Solo administración (quien registra cosechas).
+ */
+export async function sendHarvestsToErpAction(ids: string[]): Promise<{ ok: boolean; message: string }[]> {
+  const { supabase, membership, user } = await requireCompany();
+  if (membership.role !== "admin" || !Array.isArray(ids) || ids.length === 0) return [];
+  const { data } = await supabase.from("harvests").select("id, company_id, doc_number").in("id", ids.slice(0, 50));
+  const out: { ok: boolean; message: string }[] = [];
+  for (const h of (data ?? []) as { id: string; company_id: string; doc_number: number | null }[]) {
+    const r = await sendHarvestToErp(supabase, h.company_id, h.id, await myCedula(supabase, h.company_id, user.id));
+    const doc = docLabel("harvests", h.doc_number) || "Cosecha";
+    out.push({ ok: r.ok, message: r.ok ? `${doc} en el ERP: ${r.message}` : `${doc} se guardó, pero no entró al ERP: ${r.message}` });
+  }
+  revalidatePath("/bodega");
+  return out;
 }
 
 /** Vuelve a activar un registro anulado (solo administración). */
