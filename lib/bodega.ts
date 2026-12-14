@@ -401,7 +401,7 @@ export type IssueListRow = {
   date: string;
   status: IssueStatus;
   total: number;
-  kg: number;
+  qty: number;
   reference: string | null;
   warehouse_id: string | null;
   warehouse_name: string;
@@ -417,7 +417,7 @@ export type IssueReportFilter = {
   query: string;
 };
 
-export type IssueSortKey = "doc_number" | "date" | "warehouse" | "requester" | "kg" | "total" | "status";
+export type IssueSortKey = "doc_number" | "date" | "warehouse" | "requester" | "qty" | "total" | "status";
 export type SortDir = "asc" | "desc";
 
 /** Filtra y ordena los descargos para el reporte dinámico de Bodega. */
@@ -447,17 +447,17 @@ export function filterAndSortIssues(
     else if (sortKey === "date") c = a.date.localeCompare(b.date) || a.doc_number - b.doc_number;
     else if (sortKey === "warehouse") c = a.warehouse_name.localeCompare(b.warehouse_name, "es") || a.doc_number - b.doc_number;
     else if (sortKey === "requester") c = a.requester.localeCompare(b.requester, "es") || a.doc_number - b.doc_number;
-    else if (sortKey === "kg") c = a.kg - b.kg || a.doc_number - b.doc_number;
+    else if (sortKey === "qty") c = a.qty - b.qty || a.doc_number - b.doc_number;
     else if (sortKey === "total") c = a.total - b.total || a.doc_number - b.doc_number;
     else if (sortKey === "status") c = STATUS_LABEL[a.status].localeCompare(STATUS_LABEL[b.status], "es") || a.doc_number - b.doc_number;
     return c * dir;
   });
 }
 
-/** Totales en USD y kg de los descargos visibles. En "todos", excluye los anulados del total vigente. */
+/** Totales en USD y cantidad de los descargos visibles. En "todos", excluye los anulados del total vigente. */
 export function summarizeIssues(rows: IssueListRow[], statusFilter: IssueStatus | "todos") {
   let usd = 0;
-  let kg = 0;
+  let qty = 0;
   let voidedCount = 0;
   let voidedUsd = 0;
   const includeVoided = statusFilter === "anulado";
@@ -468,14 +468,14 @@ export function summarizeIssues(rows: IssueListRow[], statusFilter: IssueStatus 
       if (!includeVoided) continue;
     }
     usd += Number(r.total) || 0;
-    kg += Number(r.kg) || 0;
+    qty += Number(r.qty) || 0;
   }
   return {
     count: rows.length,
     activeCount: rows.length - voidedCount,
     voidedCount,
     usd: round(usd, 2),
-    kg: round(kg, 2),
+    qty: round(qty, 3),
     voidedUsd: round(voidedUsd, 2),
   };
 }

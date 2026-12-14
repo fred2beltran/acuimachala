@@ -18,7 +18,7 @@ import { fmtDate } from "@/lib/format";
 const STATUSES: IssueStatus[] = ["borrador", "confirmado", "contabilizado", "anulado"];
 
 const fmtUsd = (n: number) => n.toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const fmtKg = (n: number) => n.toLocaleString("es-EC", { maximumFractionDigits: 1 });
+const fmtQty = (n: number) => n.toLocaleString("es-EC", { maximumFractionDigits: 3 });
 
 type Props = {
   rows: IssueListRow[];
@@ -76,7 +76,7 @@ export function DescargosReport({ rows, warehouses, initialStatus = "todos" }: P
     if (sortKey === key) setSortDir((d) => (d === "asc" ? "desc" : "asc"));
     else {
       setSortKey(key);
-      setSortDir(key === "doc_number" || key === "date" || key === "kg" || key === "total" ? "desc" : "asc");
+      setSortDir(key === "doc_number" || key === "date" || key === "qty" || key === "total" ? "desc" : "asc");
     }
   };
 
@@ -106,8 +106,8 @@ export function DescargosReport({ rows, warehouses, initialStatus = "todos" }: P
           <p className="tile-foot">{hasFilters ? `de ${rows.length} registrados` : "en el listado"}</p>
         </div>
         <div className="tile">
-          <p className="tile-label">Total alimento</p>
-          <p className="tile-value">{fmtKg(summary.kg)}<span className="unit">kg</span></p>
+          <p className="tile-label">Total Cantidad</p>
+          <p className="tile-value">{fmtQty(summary.qty)}</p>
           <p className="tile-foot">{status === "anulado" ? "Suma de descargos anulados" : "Suma de descargos vigentes"}</p>
         </div>
       </section>
@@ -193,8 +193,8 @@ export function DescargosReport({ rows, warehouses, initialStatus = "todos" }: P
                   <th scope="col" aria-sort={ariaSort("requester")}>
                     <button type="button" className="sort-btn" onClick={() => toggleSort("requester")}>Solicitante{sortMark("requester")}</button>
                   </th>
-                  <th scope="col" className="num" aria-sort={ariaSort("kg")}>
-                    <button type="button" className="sort-btn num" onClick={() => toggleSort("kg")}>kg{sortMark("kg")}</button>
+                  <th scope="col" className="num" aria-sort={ariaSort("qty")}>
+                    <button type="button" className="sort-btn num" onClick={() => toggleSort("qty")}>Cant.{sortMark("qty")}</button>
                   </th>
                   <th scope="col" className="num" aria-sort={ariaSort("total")}>
                     <button type="button" className="sort-btn num" onClick={() => toggleSort("total")}>USD{sortMark("total")}</button>
@@ -212,7 +212,7 @@ export function DescargosReport({ rows, warehouses, initialStatus = "todos" }: P
                     <td>{fmtDate(r.date)}</td>
                     <td>{r.warehouse_name}</td>
                     <td>{r.requester}</td>
-                    <td className="num">{fmtKg(r.kg)}</td>
+                    <td className="num">{fmtQty(r.qty)}</td>
                     <td className="num">{fmtUsd(r.total)}</td>
                     <td><span className={`status ${STATUS_TONE[r.status]}`}>{STATUS_LABEL[r.status]}</span></td>
                   </tr>
