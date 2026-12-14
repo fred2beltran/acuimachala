@@ -85,6 +85,31 @@ export async function saveHarvestAccounts(f: FormData) {
   done("Cuentas de la cosecha guardadas");
 }
 
+/** Cuentas y parámetros del ajuste a Valor Razonable (NIC 41, migración 0060). */
+export async function saveVrAccounts(f: FormData) {
+  const { db, cid } = await admin();
+  const keys = ["vr_asset", "vr_gain", "vr_loss"] as const;
+  const row: Record<string, string | number | null> = {};
+  for (const k of keys) {
+    const account = str(f, `${k}_account`);
+    if (!account || !isAccount(account)) fail(`La cuenta ${account ?? k} debe ser un código como 1.2.03.01.002.`);
+    row[`${k}_account`] = account;
+    row[`${k}_name`] = str(f, `${k}_name`);
+  }
+  const tax = Number((str(f, "vr_tax_rate") ?? "25").replace(",", "."));
+  const minW = Number((str(f, "vr_min_weight_g") ?? "5").replace(",", "."));
+  if (!Number.isFinite(tax) || tax < 0 || tax > 100) fail("La tarifa de Impuesto a la Renta debe estar entre 0 y 100.");
+  if (!Number.isFinite(minW) || minW < 0) fail("El peso mínimo en gramos debe ser mayor o igual a 0.");
+  row.vr_tax_rate = tax;
+  row.vr_min_weight_g = minW;
+  const { error } = await db.from("inventory_settings").upsert({ company_id: cid, ...row }, { onConflict: "company_id" });
+  if (error) fail(error.code === "42703" || error.code === "PGRST204" ? "Falta ejecutar la migración 0060_valor_razonable_nic41.sql en Supabase." : error);
+  await db.rpc("accounting_rebuild", { cid, d1: "2000-01-01", d2: "2999-12-31" });
+  revalidatePath("/diarios");
+  revalidatePath("/costos/valor-razonable");
+  done("Cuentas de Valor Razonable (NIC 41) guardadas");
+}
+
 /** Crea o cambia las cuentas de un producto. */
 export async function saveAccount(f: FormData) {
   const { db, cid } = await admin();

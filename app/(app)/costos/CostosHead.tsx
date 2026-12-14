@@ -5,6 +5,7 @@ import type { PeriodStatus } from "@/lib/costos-data";
 const TABS = [
   { href: "/costos", label: "Centros y libro" },
   { href: "/costos/prorrateo", label: "Prorrateo" },
+  { href: "/costos/valor-razonable", label: "Valor razonable" },
   { href: "/costos/contabilidad", label: "Cierre y ERP" },
   { href: "/costos/cuadre", label: "Cuadre de producción" },
   { href: "/cuentas-contables", label: "Cuentas contables" },
