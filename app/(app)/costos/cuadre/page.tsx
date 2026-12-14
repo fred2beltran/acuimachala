@@ -5,7 +5,7 @@ import { FarmPondSelects, FilterForm } from "@/components/FilterForm";
 import { Metric } from "@/components/Metric";
 import { fmt, requireCompany } from "@/lib/data";
 import { fmtDate } from "@/lib/format";
-import { estadoCuadre } from "@/lib/cuadre";
+import { cadenaActivo, estadoCuadre } from "@/lib/cuadre";
 import { loadCuadre, type CuadreFila } from "@/lib/cuadre-data";
 import { prodQuery, type ProdSearch } from "@/lib/produccion-data";
 import { CostosTabs } from "../CostosHead";
@@ -40,6 +40,10 @@ export default async function CuadrePage({ searchParams }: { searchParams: Promi
   const cif = p.libro && !p.pondId
     ? p.libro.filas.filter((f) => (p.farmId ? f.farmId === p.farmId : true)).reduce((a, f) => a + f.indirectos, 0)
     : null;
+  const k = cadenaActivo(p.filas, cif ?? 0);
+  const linea = (label: string, v: number, sub?: string, bad?: boolean) => (
+    <tr><th scope="row">{label}{bad && <> <span className="status rojo">No cuadra</span></>}{sub && <span className="cell-sub">{sub}</span>}</th><td className="num">{fmt(v, 2)}</td></tr>
+  );
   const cosechas = p.filas.flatMap((f) => f.cosechas.filter((h) => h.date >= p.desde && h.date <= p.hasta).map((h) => ({ ...h, fila: f })))
     .sort((a, b) => b.date.localeCompare(a.date));
 
@@ -95,6 +99,29 @@ export default async function CuadrePage({ searchParams }: { searchParams: Promi
               </dl>
             </div>
             <p className="panel-foot explica">Costo total = costos directos de las corridas + costos indirectos (CIF) prorrateados a los centros 901–905 de la camaronera. Debe cumplirse: costo directo = llevado a cosechas + mortalidad y cierre + saldo en piscinas. Una corrida cerrada queda con saldo cero. Cada cosecha debe tener el mismo valor en su diario y en su ingreso 005 del ERP, y las mismas libras.</p>
+          </section>
+
+          <section className="panel" aria-labelledby="cadena">
+            <header className="panel-head"><h2 id="cadena">Del activo biológico al inventario de camarón</h2><span className="panel-meta">USD · corridas del filtro</span></header>
+            <div className="table-wrap">
+              <table className="data">
+                <tbody>
+                  {linea("Activo biológico cargado (1.2.03.01.001)", k.activo, "Directos (larva, alimento, insumos a la piscina) + indirectos prorrateados a las corridas")}
+                  {linea("Pasó a inventario de camarón por las cosechas", k.inventario, "1.1.07.01.001 / 1.1.07.01.002")}
+                  {linea("Mortalidad anormal (gasto)", k.mortalidad, "5.1.03.01.001")}
+                  {linea("Ajuste de cierre (costo de ventas)", k.cierre, "Costos llegados después de una final ya enviada al ERP")}
+                  {linea("Sigue en las piscinas", k.piscinas, "Corridas en curso")}
+                  {linea("Diferencia", k.diferencia, "Debe ser cero", Math.abs(k.diferencia) >= 0.5)}
+                </tbody>
+              </table>
+            </div>
+            <dl className="metric-grid metric-grid-4 panel-body">
+              <Metric label="Inventario por cosechas" value={`USD ${fmt(k.inventario, 2)}`} sub="Costo de las cosechas" />
+              <Metric label="Diarios de cosecha" value={`USD ${fmt(k.diarios, 2)}`} sub="Debe a inventario" bad={Math.abs(k.diarioVsInventario) >= 0.5} />
+              <Metric label="Ingresos 005 en el ERP" value={`USD ${fmt(k.erp, 2)}`} sub={k.erpPendientes ? `${k.erpPendientes} ${k.erpPendientes === 1 ? "cosecha aún no está" : "cosechas aún no están"} en el ERP` : "Todas en el ERP"} bad={Math.abs(k.erpVsInventario) >= 0.5} />
+              <Metric label="CIF aún en 901–905" value={`USD ${fmt(k.cifFuera, 2)}`} sub={k.cifFuera ? "Prorratéalos a las corridas para que entren al activo" : "Todo indirecto está en las corridas"} bad={k.cifFuera >= 0.5} />
+            </dl>
+            <p className="panel-foot explica">NIC 41 al costo: todo costo directo e indirecto de la corrida entra al activo biológico (Debe 1.2.03.01.001) y la cosecha lo pasa a inventario de camarón. El diario de cada cosecha y su ingreso 005 en el ERP deben tener el mismo valor. Solo la mortalidad anormal y el costo que llega después de una final ya enviada al ERP van a resultados.</p>
           </section>
 
           {p.libro ? (
