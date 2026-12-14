@@ -200,7 +200,12 @@ export async function syncIssues(db: Db, companyId: string, opts: { syncId?: str
   }
 
   const { conn, error: connError } = await inventoryConnection(db, companyId);
-  if (connError || !conn) return { ...base, preview, ok: false, mode: s.mode, message: connError ?? "Falta configurar la conexión del ERP en Bodega › Ajustes" };
+  if (connError || !conn) {
+    const message = connError ?? "Falta configurar la conexión del ERP en Bodega › Ajustes";
+    // Sin conexión el motivo queda en la bitácora de cada movimiento (antes se perdía y el movimiento seguía «pendiente»).
+    if (!opts.preview) for (const p of pend) await db.rpc("erp_inv_failed", { p_company: companyId, p_sync: p.sync_id, p_message: message });
+    return { ...base, preview, ok: false, mode: s.mode, message, resultados: pend.map((p) => ({ sync_id: p.sync_id, source: p.source, documento: p.documento, estado: "error", mensaje: message, num_comp: null, num_sec: null, total: 0, lineas: [] })) };
+  }
 
   const resultados: IssueOutcome[] = [];
   // Uno por uno: cada movimiento es su propia transacción en el ERP (si uno falla, los demás siguen).
@@ -255,6 +260,116 @@ export async function pushAfterSave(db: Db, companyId: string, ref: { issueId?: 
     if (data?.id) await syncIssues(db, companyId, { syncId: data.id as string });
   } catch {
     // La acción del usuario no se detiene por el ERP.
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Estado de cada cosecha en el ERP (pedido de Freddy 2026-12-14: COS-000007 no llegó al ERP y la app no lo decía).
+
+/** Fila de la bitácora de una cosecha (lo que muestra la corrida). */
+export type HarvestErpRow = {
+  harvest_id: string; status: InvStatus; message: string | null; erp_tran: string | null; erp_num_sec: string | null;
+  erp_num_comp: number | null; erp_voided_at: string | null;
+};
+export type HarvestErpState = { cls: "verde" | "amarillo" | "rojo" | "neutral"; text: string; detail: string | null; canSend: boolean; canCheck: boolean };
+
+/** Estado del comprobante en el ERP (minv_est_minv). */
+export const ERP_DOC_ESTADO: Record<string, string> = { "1": "pendiente de contabilizar", M: "contabilizado", "0": "anulado" };
+
+/**
+ * Qué decirle al usuario sobre una cosecha y el ERP. Nunca devuelve vacío para una cosecha que debería ir al ERP:
+ * si no llegó, dice por qué (migración, modo, costo, bitácora, error del ERP).
+ */
+export function harvestErpState(
+  r: HarvestErpRow | undefined,
+  h: { legacy?: boolean | null; cost: number | string | null; voided_at: string | null },
+  s: InvSettings | null,
+): HarvestErpState {
+  const st = (cls: HarvestErpState["cls"], text: string, detail: string | null = null, canSend = false, canCheck = false): HarvestErpState => ({ cls, text, detail, canSend, canCheck });
+  if (h.legacy) return st("neutral", "Histórico: no va al ERP");
+  if (!s || s.ingMode === null) return st("rojo", "No va al ERP", "Falta ejecutar la migración 0049_cosecha_ingreso_erp.sql en Supabase");
+  const mode = s.ingMode;
+  const modeNote = mode === "vista_previa"
+    ? "El envío de cosechas está en vista previa: no escribe en el ERP. Actívalo en Ajustes › Cosecha en el ERP"
+    : mode === "apagado" ? "El envío de cosechas está apagado (Ajustes › Cosecha en el ERP)" : null;
+  if (!r) {
+    if (h.voided_at) return st("neutral", "Anulada: no va al ERP");
+    if (h.cost == null) return st("rojo", "No entró al ERP", "La cosecha no tiene costo: revisa su valoración en la corrida", mode === "activo");
+    return st("rojo", "No entró al ERP", "No está en la bitácora del ERP (se registró antes de la migración 0049 o falló al entrar)" + (modeNote ? `. ${modeNote}` : ""), mode === "activo");
+  }
+  const doc = [r.erp_tran, r.erp_num_sec && `n.º ${r.erp_num_sec}`, r.erp_num_comp != null && `comprobante ${r.erp_num_comp}`].filter(Boolean).join(" · ");
+  switch (r.status) {
+    case "enviado": case "existia":
+      return st("verde", `En el ERP: ${doc}`, null, false, r.erp_num_comp != null);
+    case "error":
+      return st("rojo", "Error al enviar al ERP", (r.message ?? "Sin detalle") + (modeNote ? `. ${modeNote}` : ""), mode === "activo");
+    case "anulado":
+      return st("neutral", r.erp_voided_at ? `Anulada también en el ERP${doc ? `: ${doc}` : ""}` : "Anulada antes de enviarse al ERP");
+    default:
+      return modeNote
+        ? st(mode === "apagado" ? "neutral" : "amarillo", "No se envió al ERP", modeNote)
+        : st("amarillo", "Pendiente de enviar al ERP", r.message, true);
+  }
+}
+
+/**
+ * Envía (o reintenta) una cosecha al ERP en ese momento y devuelve el resultado en palabras. Si no estaba en la
+ * bitácora (registrada antes de 0049), la pone con erp_inv_harvest_enqueue (0050). No lanza errores.
+ */
+export async function sendHarvestToErp(db: Db, companyId: string, harvestId: string, cedula: string | null = null, fetchImpl: typeof fetch = fetch): Promise<{ ok: boolean; sent: boolean; message: string }> {
+  try {
+    const s = await invSettings(db, companyId);
+    if (!s || s.ingMode === null) return { ok: false, sent: false, message: "Falta ejecutar la migración 0049_cosecha_ingreso_erp.sql en Supabase" };
+    if (s.ingMode === "apagado") return { ok: false, sent: false, message: "El envío de cosechas al ERP está apagado (Ajustes › Cosecha en el ERP)" };
+    if (s.ingMode === "vista_previa") return { ok: false, sent: false, message: "El envío de cosechas está en vista previa y no escribe en el ERP: actívalo en Ajustes › Cosecha en el ERP" };
+    let { data: row } = await db.from("erp_inventory_sync").select("id, status").eq("company_id", companyId).eq("harvest_id", harvestId).maybeSingle();
+    if (!row) {
+      const { data: id, error } = await db.rpc("erp_inv_harvest_enqueue", { p_harvest: harvestId });
+      if (error) {
+        return { ok: false, sent: false, message: error.code === "PGRST202" || error.code === "42883"
+          ? "La cosecha no está en la bitácora del ERP: ejecuta la migración 0050_cosecha_erp_estado.sql en Supabase y vuelve a enviarla"
+          : error.message };
+      }
+      row = { id: id as string, status: "pendiente" };
+    }
+    if (row.status === "enviado" || row.status === "existia") return { ok: true, sent: true, message: "Ya está en el ERP" };
+    if (row.status === "anulado") return { ok: false, sent: false, message: "La cosecha está anulada en la bitácora del ERP" };
+    const r = await syncIssues(db, companyId, { syncId: row.id as string, cedula }, fetchImpl);
+    const one = r.resultados[0];
+    if (!one) return { ok: false, sent: false, message: r.message };
+    const ok = one.estado === "enviado" || one.estado === "existia";
+    return { ok, sent: ok, message: ok ? one.mensaje || "Grabada en el ERP" : one.mensaje };
+  } catch (e) {
+    return { ok: false, sent: false, message: `No se pudo enviar al ERP: ${(e as Error)?.message ?? "error desconocido"}` };
+  }
+}
+
+/** Texto del comprobante leído en el ERP. */
+export function erpDocText(e: Pick<EgresoCosto, "num_comp" | "encontrado" | "estado" | "total" | "lineas">, tran: string): string {
+  if (!e.encontrado) return `El comprobante ${e.num_comp} de la transacción ${tran} no está en el ERP con la referencia de esta cosecha`;
+  const estado = e.estado ? ERP_DOC_ESTADO[e.estado] ?? `estado «${e.estado}»` : "sin estado";
+  const cant = e.lineas.reduce((a, l) => a + (Number.isFinite(l.cantidad) ? l.cantidad : 0), 0);
+  const total = e.total != null && Number.isFinite(e.total) ? `, USD ${e.total.toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "";
+  return `Comprobante ${e.num_comp} (${tran}) en el ERP: ${estado}${cant ? `, ${cant.toLocaleString("es-EC", { maximumFractionDigits: 2 })} lb` : ""}${total}`;
+}
+
+/** Lee en el ERP (solo lectura) el comprobante 005 de una cosecha y devuelve su estado en palabras. No lanza errores. */
+export async function checkHarvestInErp(db: Db, companyId: string, harvestId: string, fetchImpl: typeof fetch = fetch): Promise<{ ok: boolean; message: string }> {
+  try {
+    const { data: row } = await db.from("erp_inventory_sync").select("status, erp_tran, erp_num_comp, reference").eq("company_id", companyId).eq("harvest_id", harvestId).maybeSingle();
+    if (!row || !(row.status === "enviado" || row.status === "existia") || row.erp_num_comp == null) return { ok: false, message: "La cosecha no tiene comprobante en el ERP" };
+    const { conn, error: connError } = await inventoryConnection(db, companyId);
+    if (connError || !conn) return { ok: false, message: connError ?? "Falta configurar la conexión del ERP en Bodega › Ajustes" };
+    const tran = (row.erp_tran as string | null) ?? "005";
+    const pedido = costosParams({ empresa: conn.erp_company, transaccion: tran, egresos: [{ num_comp: row.erp_num_comp, referencia: row.reference }] });
+    if (typeof pedido === "string") return { ok: false, message: pedido };
+    const r = await callErp(conn, "/v1/costos-movimientos", pedido, (c) => costosEgresos(c, pedido), fetchImpl, OLD_AGENT_COSTS);
+    if (!r.ok) return { ok: false, message: r.message };
+    const e = ((r.body as { egresos?: EgresoCosto[] }).egresos ?? [])[0];
+    if (!e) return { ok: false, message: "El ERP no devolvió el comprobante" };
+    return { ok: e.encontrado && e.estado !== "0", message: erpDocText(e, tran) };
+  } catch (e) {
+    return { ok: false, message: `No se pudo consultar el ERP: ${(e as Error)?.message ?? "error desconocido"}` };
   }
 }
 

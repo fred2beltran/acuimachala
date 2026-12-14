@@ -7,6 +7,17 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.44.0 — sin publicar
+
+La cosecha dice siempre si llegó al ERP y, si no, por qué (Freddy, 2026-12-14: COS-000007 no se registró en el ERP y la app no avisó).
+
+- **Registrar › Cosechas** ahora envía la cosecha al ERP al subirla. Antes solo la mandaba el formulario de la corrida: la registrada desde Registrar se quedaba «pendiente» en la bitácora sin enviarse ni avisar.
+- Al guardar o corregir una cosecha, el envío al ERP corre en ese momento y el aviso dice el resultado: grabada (con transacción, número y comprobante) o «se guardó, pero no entró al ERP» con el motivo (vista previa, apagado, sin conexión, error del ERP, agente viejo).
+- **Costo de las cosechas** (corrida, administración): cada cosecha muestra su estado en el ERP con el motivo: no entró a la bitácora, sin costo, no enviada por modo vista previa o apagado, error, grabada o anulada. Botones **Enviar al ERP** (pendiente, error o fuera de la bitácora) y **Estado en el ERP**, que lee el comprobante 005 en el ERP (pendiente de contabilizar, contabilizado o anulado; solo lectura, agente 1.7 o más).
+- Sin conexión al ERP el motivo queda en la bitácora de cada movimiento (antes se perdía y seguía «pendiente»).
+
+Migraciones: `0050_cosecha_erp_estado.sql` (función `erp_inv_harvest_enqueue`: pone en la bitácora una cosecha que no entró, por ejemplo una registrada antes de 0049). Sin ella todo lo demás funciona, salvo enviar una cosecha que no está en la bitácora.
+
 ## 0.43.0 — sin publicar
 
 Nueva opción **Producción** en el menú (bloque Piscinas, también en «Más» del celular): lo producido por cada camaronera y piscina y los índices de control (pedido de Freddy, 2026-12-12).

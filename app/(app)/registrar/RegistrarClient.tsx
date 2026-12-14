@@ -12,6 +12,7 @@ import type { ActionCycle, FarmOption } from "@/lib/acciones-data";
 import { confirmRecord, formValues, RecordFields } from "@/components/RecordFields";
 import type { WaterRanges } from "@/lib/kpis";
 import { Ruta } from "@/components/Ruta";
+import { sendHarvestsToErpAction } from "../actions";
 import { corridaLabel, etapaActual } from "@/lib/estructura";
 
 /** Lista de piscinas guardada en el teléfono para registrar sin señal. */
@@ -119,6 +120,13 @@ export default function RegistrarClient({ companyId, companyName, cycles: server
     if (result.sent > 0) setMsg({ text: `Se enviaron ${result.sent} registro(s).` });
     else if (result.offline) setMsg({ text: "Sin conexión. Se enviarán cuando vuelva la señal." });
     if (result.remaining.some((p) => p.error)) setMsg({ text: "Algunos registros fueron rechazados. Revísalos abajo.", error: true });
+    // Cosechas subidas: entran al ERP como ingreso de producción y aquí se dice si llegaron (antes no se enviaban).
+    const left = new Set(result.remaining.map((p) => p.id));
+    const harvests = items.filter((p) => p.kind === "harvests" && !left.has(p.id)).map((p) => p.id);
+    if (harvests.length > 0) {
+      const erp = await sendHarvestsToErpAction(harvests).catch(() => [{ ok: false, message: "La cosecha se guardó, pero no se pudo consultar el envío al ERP: revisa Bodega › En el ERP" }]);
+      if (erp.length > 0) setMsg({ text: erp.map((r) => r.message).join(" · "), error: erp.some((r) => !r.ok) });
+    }
   }, []);
 
   useEffect(() => {
