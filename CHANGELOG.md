@@ -7,6 +7,16 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.49.0 — sin publicar
+
+Los diarios de cosecha no tenían los CIF: los prorrateos se habían hecho a los centros 901–905, que ninguna cosecha recoge. Freddy eligió (2026-12-14) prorratear directo a las corridas, con el único prorrateo que existe, el de descargos.
+
+- **Prorrateo «Va a: Corridas» también a corridas cerradas en el mes** (etapa 30; con hectáreas-día o días cuentan hasta su cierre). La corrida aparece como «cerrada dd/mm/aaaa».
+- Al prorratear o anular, una corrida cerrada o con cosecha final se vuelve a valorar: el costo entra a la cosecha final y a su diario si no está en el ERP; si ya está en el ERP, va al ajuste de cierre (5.1.01.01.001).
+- Para llevar los CIF a las cosechas: en Costos › Prorrateo anular cada prorrateo a CIF y prorratear de nuevo con «Va a: Corridas» y una fecha del mes en que las corridas estuvieron en cultivo.
+
+Migraciones: `0055_prorrateo_corridas_cerradas.sql`.
+
 ## 0.48.1 — sin publicar
 
 - **Cuadre › Resumen:** «Costo total» = costos directos de las corridas + indirectos CIF (901–905) ya prorrateados (10.248,68), con el desglose. Antes decía «Costo cargado … e indirectos» pero mostraba solo lo directo (Freddy, 2026-12-14). Con una piscina elegida se muestra el costo directo. Sin migración.
