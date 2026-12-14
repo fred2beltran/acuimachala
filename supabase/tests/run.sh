@@ -12,7 +12,7 @@ P="psql -h $TMP -p $PORT -U postgres -v ON_ERROR_STOP=1 -q"
 $P -c "create database t" >/dev/null
 $P -d t -f "$DIR/auth_stub.sql"
 # 0039 (quita el prorrateo por reglas) va después de las pruebas que lo usan.
-for f in "$DIR"/../migrations/*.sql; do case "$f" in *0039_*|*0040_*|*0041_*|*0042_*|*0043_*|*0044_*|*0046_*|*0047_*|*0048_*|*0049_*|*0050_*|*0051_*|*0052_*|*0053_*|*0054_*|*0055_*|*0056_*) continue;; esac; $P -d t -f "$f"; done
+for f in "$DIR"/../migrations/*.sql; do case "$f" in *0039_*|*0040_*|*0041_*|*0042_*|*0043_*|*0044_*|*0046_*|*0047_*|*0048_*|*0049_*|*0050_*|*0051_*|*0052_*|*0053_*|*0054_*|*0055_*|*0056_*|*0057_*) continue;; esac; $P -d t -f "$f"; done
 # Las pruebas anteriores a 0028 crean alimento, costos y movimientos a mano: se corren sin esos bloqueos.
 $P -d t -c "alter table public.feedings disable trigger feedings_only_from_issue; alter table public.expenses disable trigger expenses_no_manual; alter table public.cost_movements disable trigger cost_movements_no_manual;"
 $P -d t -f "$DIR/rls_test.sql"
@@ -94,10 +94,12 @@ $P -d t -f "$DIR/../migrations/0055_prorrateo_corridas_cerradas.sql"
 $P -d t -f "$DIR/prorrateo_cerradas_test.sql"
 # 0056 (todo descargo a piscina entra al activo biológico; corre dos veces dentro de la prueba).
 $P -d t -f "$DIR/activo_biologico_test.sql"
+# 0057 (CIF al activo a pedido y validación al cosechar; corre dos veces dentro de la prueba).
+$P -d t -f "$DIR/cif_al_activo_test.sql"
 # Recodificación (0033) sobre datos con la codificación anterior; dos veces para ver que es repetible.
 $P -c "create database t2" >/dev/null
 $P -d t2 -f "$DIR/auth_stub.sql"
-for f in "$DIR"/../migrations/*.sql; do case "$f" in *0033_*|*0034_*|*0035_*|*0036_*|*0037_*|*0038_*|*0039_*|*0040_*|*0041_*|*0042_*|*0043_*|*0044_*|*0046_*|*0047_*|*0048_*|*0049_*|*0050_*|*0051_*|*0052_*|*0053_*|*0054_*|*0055_*|*0056_*) continue;; esac; $P -d t2 -f "$f"; done
+for f in "$DIR"/../migrations/*.sql; do case "$f" in *0033_*|*0034_*|*0035_*|*0036_*|*0037_*|*0038_*|*0039_*|*0040_*|*0041_*|*0042_*|*0043_*|*0044_*|*0046_*|*0047_*|*0048_*|*0049_*|*0050_*|*0051_*|*0052_*|*0053_*|*0054_*|*0055_*|*0056_*|*0057_*) continue;; esac; $P -d t2 -f "$f"; done
 $P -d t2 -f "$DIR/recodificar_test.sql"
 $P -d t2 -f "$DIR/../migrations/0033_codificacion_centros_costo.sql"
 $P -d t2 -f "$DIR/recodificar_check.sql"
@@ -126,3 +128,4 @@ $P -d t2 -f "$DIR/../migrations/0053_liquidacion_cif.sql"
 $P -d t2 -f "$DIR/../migrations/0054_quitar_liquidacion_cif.sql"
 $P -d t2 -f "$DIR/../migrations/0055_prorrateo_corridas_cerradas.sql"
 $P -d t2 -f "$DIR/../migrations/0056_activo_biologico.sql"
+$P -d t2 -f "$DIR/../migrations/0057_cif_al_activo.sql"
