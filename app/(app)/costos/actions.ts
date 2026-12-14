@@ -453,29 +453,3 @@ export async function anularProrrateo(f: FormData) {
   revalidatePath("/diarios");
   done(PRO_PATH, "Prorrateo anulado: los descargos vuelven a quedar por prorratear");
 }
-
-// Pasar CIF al activo biológico (migración 0057) ---------------------------------------------
-const liqFriendly = (e: { code?: string; message: string }) =>
-  e.code === "PGRST202" || e.code === "42883" || e.code === "42P01" ? "Falta ejecutar la migración 0057_cif_al_activo.sql en Supabase." : friendly(e);
-
-/** Lleva el saldo de los centros CIF (901–905) de una camaronera a sus corridas del mes y arma su diario. */
-export async function liquidarCif(f: FormData) {
-  const { db, cid } = await admin();
-  const volver = back(f, PRO_PATH);
-  const p = { date: str(f, "fecha"), farm_id: str(f, "cam"), basis: str(f, "base") ?? "hectareas_dia", note: str(f, "nota") };
-  if (!p.farm_id) fail(volver, "Elige la camaronera.");
-  const { error } = await db.rpc("liquidar_cif", { cid, p });
-  if (error) fail(volver, liqFriendly(error));
-  revalidatePath("/diarios");
-  revalidatePath("/costos/cuadre");
-  done(PRO_PATH, "CIF pasado al activo biológico de las corridas: su diario de tipo CIF al activo biológico está en Diarios");
-}
-
-export async function anularLiquidacionCif(f: FormData) {
-  const { db } = await admin();
-  const { error } = await db.rpc("anular_liquidacion_cif", { lid: str(f, "id"), reason: str(f, "motivo") ?? "" });
-  if (error) fail(PRO_PATH, liqFriendly(error));
-  revalidatePath("/diarios");
-  revalidatePath("/costos/cuadre");
-  done(PRO_PATH, "Traslado anulado: el costo vuelve a los centros CIF");
-}
