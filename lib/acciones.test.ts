@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, bulkTotals, checkFeedLine, checkSamplingLine, checkWaterLine, samplingPreview, waterOutOfRange, dayIn, feedDropWarning, feedRef, accionHref, parseAccion, pendingCounts, stageOf } from "./acciones";
+import { addDays, bulkTotals, checkFeedLine, checkSamplingLine, checkWaterLine, samplingPreview, waterOutOfRange, dayIn, feedDropWarning, feedRef, accionHref, parseAccion, pendingCounts, stageOf, harvestSummary } from "./acciones";
 
 describe("parseAccion", () => {
   it("acepta las acciones conocidas y por defecto es agua (el alimento va por descargo)", () => {
@@ -134,5 +134,29 @@ describe("checkWaterLine", () => {
     expect(c.status).toBe("aviso");
     expect(c.warnings.join(" ")).toMatch(/pH fuera del rango/);
     expect(checkWaterLine({ oxygen_mg_l: "5" }, { taken_at: "2026-12-03T05:00" }, ctx).status).toBe("listo");
+  });
+});
+
+describe("harvestSummary", () => {
+  it("sin cosechas no hay final", () => {
+    expect(harvestSummary([], [])).toEqual({ final: null, raleos: 0, raleoPounds: 0 });
+  });
+  it("cuenta raleos y encuentra la final guardada", () => {
+    const s = harvestSummary([
+      { doc_number: 3, date: "2026-12-01", harvest_type: "raleo", pounds: 4000 },
+      { doc_number: 7, date: "2026-12-12", harvest_type: "final", pounds: 12500 },
+    ]);
+    expect(s.raleos).toBe(1);
+    expect(s.raleoPounds).toBe(4000);
+    expect(s.final).toEqual({ doc_number: 7, date: "2026-12-12", pounds: 12500, pending: false });
+  });
+  it("una final en el teléfono por enviar también bloquea; la rechazada no", () => {
+    const ok = harvestSummary([], [{ row: { date: "2026-12-14", harvest_type: "final", pounds: 9000 } }]);
+    expect(ok.final).toMatchObject({ pending: true, pounds: 9000 });
+    const rejected = harvestSummary([], [{ row: { date: "2026-12-14", harvest_type: "final", pounds: 9000 }, error: "ya tiene final" }]);
+    expect(rejected.final).toBeNull();
+  });
+  it("una cosecha vieja sin tipo no es final", () => {
+    expect(harvestSummary([{ date: "2026-10-01", harvest_type: null, pounds: 100 }]).final).toBeNull();
   });
 });
