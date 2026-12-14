@@ -33,7 +33,7 @@ export function DescargosReport({ rows, warehouses, initialStatus = "todos" }: P
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [query, setQuery] = useState("");
-  const [sortKey, setSortKey] = useState<IssueSortKey>("doc_number");
+  const [sortKey, setSortKey] = useState<IssueSortKey>("date");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
 
   const requesters = useMemo(() => {
@@ -209,7 +209,20 @@ export function DescargosReport({ rows, warehouses, initialStatus = "todos" }: P
                   <tr key={r.id} className={r.status === "anulado" ? "is-voided" : undefined}>
                     <td className="col-idx">{idx + 1}</td>
                     <td>{r.erp_num_sec ?? <span className="muted">—</span>}</td>
-                    <td><Link className="row-link" href={`/bodega/descargo/${r.id}`}>{issueLabel(r.doc_number)}</Link></td>
+                    <td>
+                      {r.kind === "siembra" ? (
+                        <>
+                          <Link className="row-link" href={r.href ?? "/piscinas"} title="Descargo emitido desde Siembra: no se anula desde Bodega">
+                            {r.doc_label ?? "Siembra"}
+                          </Link>
+                          <span className="cell-sub">Desde Siembra (no anulable aquí)</span>
+                        </>
+                      ) : (
+                        <Link className="row-link" href={r.href ?? `/bodega/descargo/${r.id}`}>
+                          {r.doc_label ?? issueLabel(r.doc_number)}
+                        </Link>
+                      )}
+                    </td>
                     <td>{fmtDate(r.date)}</td>
                     <td>{r.requester}</td>
                     <td className="num">{fmtQty(r.qty)}</td>
