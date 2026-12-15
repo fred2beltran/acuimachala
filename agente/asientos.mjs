@@ -40,6 +40,64 @@ WHERE asto_cod_empr = $1 AND asto_cod_sucu = $2 AND left(asto_det_asto, length($
 ORDER BY asto_fec_serv DESC NULLS LAST
 LIMIT 1`;
 
+/**
+ * Lo que el usuario necesita ver del asiento en el ERP (consulta de solo lectura): tipo de diario y su nombre, fecha,
+ * estado, total, detalle, usuario y hora de grabación, número de líneas y movimientos de inventario que contabiliza.
+ */
+export const AS_INFO_SQL = `
+SELECT a.asto_cod_asto AS codigo, a.asto_cod_tidu AS tipo, t.tidu_des_tidu AS tipo_nombre, a.asto_fec_asto AS fecha,
+       a.asto_est_asto AS estado, a.asto_vat_asto AS total, a.asto_det_asto AS detalle, a.asto_usu_asto AS usuario,
+       a.asto_fec_serv AS grabado,
+       (SELECT count(*) FROM public.saedasi d WHERE d.asto_cod_empr = a.asto_cod_empr AND d.asto_cod_sucu = a.asto_cod_sucu
+           AND d.asto_cod_ejer = a.asto_cod_ejer AND d.asto_cod_asto = a.asto_cod_asto) AS lineas,
+       (SELECT count(*) FROM public.saeminv m WHERE m.minv_cod_empr = a.asto_cod_empr AND m.minv_cod_sucu = a.asto_cod_sucu
+           AND m.minv_comp_cont = a.asto_cod_asto) AS mayorizados
+FROM public.saeasto a
+LEFT JOIN public.saetidu t ON t.tidu_cod_empr = a.asto_cod_empr AND t.tidu_cod_tidu = a.asto_cod_tidu AND t.tidu_cod_modu = a.asto_cod_modu
+WHERE a.asto_cod_empr = $1 AND a.asto_cod_sucu = $2 AND a.asto_cod_asto = ANY($3::varchar[])`;
+
+/** Estado del asiento en palabras: MY mayorizado, PE pendiente, AN anulado. */
+export const ESTADO_ASIENTO = { MY: "Mayorizado", PE: "Pendiente", AN: "Anulado" };
+
+/** Fila de AS_INFO_SQL como JSON (fechas en texto, números como números). */
+export function infoAsiento(r) {
+  if (!r) return null;
+  const fecha = (v) => (v instanceof Date ? v.toISOString().slice(0, 10) : v == null ? null : String(v).slice(0, 10));
+  const hora = (v) => (v instanceof Date ? v.toISOString() : v == null ? null : String(v));
+  const estado = limpio(r.estado);
+  return {
+    codigo: limpio(r.codigo), tipo: limpio(r.tipo), tipo_nombre: limpio(r.tipo_nombre) || null, fecha: fecha(r.fecha),
+    estado, estado_nombre: ESTADO_ASIENTO[estado] ?? estado, total: r2(num(r.total) || 0), detalle: limpio(r.detalle) || null,
+    usuario: limpio(r.usuario) || null, grabado: hora(r.grabado), lineas: Number(r.lineas) || 0, mayorizados: Number(r.mayorizados) || 0,
+  };
+}
+
+/** Pedido de consulta de asientos: empresa, sucursal y hasta 500 códigos. */
+export function consultaParams(b) {
+  const empresa = Number(b?.empresa);
+  const sucursal = Number(b?.sucursal);
+  if (!Number.isInteger(empresa) || empresa < 1) return "Falta la empresa del ERP (Bodega › Ajustes)";
+  if (!Number.isInteger(sucursal) || sucursal < 0) return "Falta la sucursal del ERP (Bodega › Ajustes)";
+  if (!Array.isArray(b?.codigos) || b.codigos.length === 0 || b.codigos.length > 500) return "Faltan los códigos de asiento (hasta 500)";
+  const codigos = [...new Set(b.codigos.map(limpio))];
+  if (codigos.some((c) => !/^\d{13}$/.test(c))) return "Código de asiento no válido";
+  return { empresa, sucursal, codigos };
+}
+
+/** Lee del ERP, en solo lectura, cómo están los asientos (POST /v1/asientos-estado). */
+export async function consultarAsientos(client, p) {
+  try {
+    await client.query("BEGIN READ ONLY");
+    const rows = (await client.query(AS_INFO_SQL, [p.empresa, p.sucursal, p.codigos])).rows;
+    await client.query("COMMIT");
+    const por = new Map(rows.map((r) => [limpio(r.codigo), infoAsiento(r)]));
+    return { ok: true, estado: "consultado", asientos: p.codigos.map((c) => por.get(c) ?? { codigo: c, encontrado: false }) };
+  } catch (e) {
+    await client.query("ROLLBACK").catch(() => {});
+    return { ok: false, code: e?.code ?? "", message: String(e?.message ?? e).slice(0, 300) };
+  }
+}
+
 export const AS_USUARIO_SQL = `
 SELECT usua_cod_usua AS codigo_usuario, usuario_id AS usuario_web, usuario_user AS usuario
 FROM comercial.usuario
@@ -224,8 +282,9 @@ export async function grabarAsiento(client, p) {
 
     const ya = (await client.query(AS_YA_SQL, [p.empresa, p.sucursal, p.referencia])).rows[0];
     if (ya) {
+      const info = infoAsiento((await client.query(AS_INFO_SQL, [p.empresa, p.sucursal, [limpio(ya.codigo)]])).rows[0]);
       return await salir({ ok: true, estado: "existia", mensaje: `Ya estaba en el ERP: asiento ${limpio(ya.codigo)}`,
-        codigo: limpio(ya.codigo), total: r2(num(ya.total) || 0), lineas: 0 });
+        codigo: limpio(ya.codigo), total: r2(num(ya.total) || 0), lineas: info?.lineas ?? 0, info });
     }
 
     const usu = (await client.query(AS_USUARIO_SQL, [p.cedula])).rows[0];
@@ -292,7 +351,10 @@ export async function grabarAsiento(client, p) {
     const diario = siguienteTexto(secu?.diario, 8);
     if (!activo) {
       return await salir({ ok: true, estado: "se_enviaria", mensaje: `Se grabaría el asiento ${codigo} (${limpio(tidu.nombre)}) por ${total.toFixed(2)}${avisoCuentas}${avisoSecu}`,
-        codigo, total, lineas: p.lineas.length });
+        codigo, total, lineas: p.lineas.length,
+        info: { codigo, tipo: p.tidu, tipo_nombre: limpio(tidu.nombre) || null, fecha: p.fecha, estado: p.estado, estado_nombre: ESTADO_ASIENTO[p.estado] ?? p.estado,
+          total, detalle: `${p.referencia} | ${p.detalle}`.slice(0, 1500), usuario: limpio(usu.usuario).toUpperCase().slice(0, 10) || null, grabado: null,
+          lineas: p.lineas.length, mayorizados: p.comprobantes.length } });
     }
 
     const usuario = limpio(usu.usuario).toUpperCase().slice(0, 10) || String(usu.codigo_usuario);
@@ -338,7 +400,9 @@ export async function grabarAsiento(client, p) {
     }
     await client.query("COMMIT");
     const mayo = p.comprobantes.length ? `; ${marcados} de ${p.comprobantes.length} movimientos de inventario quedaron mayorizados` : "";
-    return { ok: true, estado: "enviado", mensaje: `Grabado en el ERP: asiento ${codigo} por ${total.toFixed(2)}${mayo}${avisoCuentas}`, codigo, total, lineas: p.lineas.length };
+    return { ok: true, estado: "enviado", mensaje: `Grabado en el ERP: asiento ${codigo} por ${total.toFixed(2)}${mayo}${avisoCuentas}`, codigo, total, lineas: p.lineas.length,
+      info: { codigo, tipo: p.tidu, tipo_nombre: limpio(tidu.nombre) || null, fecha: p.fecha, estado: p.estado, estado_nombre: ESTADO_ASIENTO[p.estado] ?? p.estado,
+        total, detalle: det, usuario, grabado: new Date().toISOString(), lineas: p.lineas.length, mayorizados: marcados } };
   } catch (e) {
     await client.query("ROLLBACK").catch(() => {});
     return { ok: false, code: e?.code ?? "", message: String(e?.message ?? e).slice(0, 300) };

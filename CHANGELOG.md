@@ -7,6 +7,16 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.53.0 — sin publicar
+
+Freddy (2026-12-15): en Diarios hace falta ver la información del ERP: qué diario quedó registrado, con qué código, en qué fecha y lo importante para el usuario.
+
+- **Cada diario enviado muestra su asiento del ERP:** código, tipo de diario con su nombre (por ejemplo 010 · INVENTARIOS - EGRESOS), fecha del asiento, estado (Mayorizado, Pendiente o Anulado; en rojo si no está mayorizado), valor, número de líneas, movimientos de inventario que dejó mayorizados, y quién y cuándo lo grabó (hora de Ecuador). En el lote mensual de descargos aparece bajo el diario; en los de un movimiento, en el detalle del movimiento, y su código en la tabla.
+- **Consultar en el ERP:** lee en vivo, en solo lectura, cómo están hoy los asientos del mes en el ERP (por si alguien los anuló o cambió allá) y lo guarda.
+- Agente 1.12.0: el asiento devuelve esa información al grabarse y la ruta nueva `/v1/asientos-estado` la consulta. No hacen falta permisos nuevos.
+
+Migraciones: `0064_diarios_erp_info.sql`.
+
 ## 0.52.1 — sin publicar
 
 - Agente 1.11.1: en `saesecu` el ERP guarda el código completo del asiento (tipo + mes + 8 dígitos) en `secu_asi_comp` y `secu_dia_comp`, los dos iguales (consulta de Freddy del 2026-12-15). El agente guarda ahora el código en los dos; antes `secu_dia_comp` solo sumaba 1 a su propio valor y podía quedar distinto.

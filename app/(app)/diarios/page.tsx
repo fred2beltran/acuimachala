@@ -9,14 +9,15 @@ import { CostosTabs } from "../costos/CostosHead";
 import { fmtDate } from "@/lib/format";
 import { entryStatus, entryTotals, journalsBySource, monthRange, monthStatus, sourceDoc, SOURCES, type MonthLine, type Source } from "@/lib/diarios";
 import { markExported, rebuildEntries, sendEntriesToErp, sendToErp } from "./actions";
-import { astoSettings, isBatch } from "@/lib/diarios-erp";
+import { astoSettings, checkJournalsInErp, isBatch } from "@/lib/diarios-erp";
+import { ErpAsiento, type ErpJournal } from "./ErpAsiento";
 import { checkErpCosts } from "@/lib/descargos-erp";
 
 export const metadata: Metadata = { title: "Diarios contables" };
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-type Search = { periodo?: string; ver?: string; ok?: string; error?: string };
+type Search = { periodo?: string; ver?: string; ok?: string; error?: string; erp?: string };
 type Entry = {
   id: string; source: Source; date: string; doc: string | null; description: string | null; status: string; missing: string | null;
   total_debit: number; total_credit: number; exported_at: string | null;
@@ -88,17 +89,35 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
 
   // Diarios al ERP (0063): modo de envío y asientos ya grabados en el mes.
   const asto = await astoSettings(db, cid);
-  const sent = asto
-    ? (((await db.from("erp_journals").select("id, source, part, asto_code, tidu, total, status, sent_at").eq("company_id", cid).eq("month", r.month).order("part")).data ?? []) as
-        { id: string; source: Source; part: number; asto_code: string | null; tidu: string; total: number; status: string; sent_at: string }[])
-    : [];
+  type Sent = ErpJournal & { source: Source; status: string };
+  const sentQuery = (cols: string) => db.from("erp_journals").select(cols).eq("company_id", cid).eq("month", r.month).order("part");
+  let sent: Sent[] = [];
+  if (asto) {
+    // Con 0064 trae también lo leído del ERP (info); sin ella, lo básico.
+    const full = await sentQuery("id, source, part, asto_code, tidu, total, lines, status, sent_at, info");
+    sent = ((full.error ? (await sentQuery("id, source, part, asto_code, tidu, total, lines, status, sent_at")).data : full.data) ?? []) as unknown as Sent[];
+  }
+  // «Consultar en el ERP»: cómo están hoy los asientos del mes en el ERP (solo lectura); lo leído queda guardado.
+  let erpCheck: string | null = null;
+  if (sp.erp === "1" && sent.length) {
+    const live = await checkJournalsInErp(db, cid, sent.map((x) => x.asto_code ?? ""));
+    if (live.ok) {
+      for (const x of sent) if (x.asto_code && live.asientos.has(x.asto_code)) x.info = live.asientos.get(x.asto_code) ?? { estado: "NE", estado_nombre: "No está en el ERP" };
+      const raros = sent.filter((x) => (x.info?.estado ?? "MY") !== "MY").length;
+      erpCheck = raros ? `${raros} ${raros === 1 ? "asiento no está mayorizado" : "asientos no están mayorizados"} en el ERP: revisa los marcados en rojo` : `Consultado en el ERP: los ${sent.length} asientos del mes están mayorizados`;
+    } else erpCheck = `No se pudo consultar el ERP: ${live.message}`;
+  }
   // Asiento de cada movimiento (solo con 0063).
   const entryAsto = new Map<string, string>();
+  const entryJournal = new Map<string, Sent>();
   if (asto && entries.length) {
-    const codes = new Map(sent.map((x) => [x.id, x.asto_code ?? ""]));
+    const byId = new Map(sent.map((x) => [x.id, x]));
     const ej = ((await db.from("accounting_entries").select("id, erp_journal_id").eq("company_id", cid).gte("date", r.from).lte("date", r.to)
       .not("erp_journal_id", "is", null).range(0, 4999)).data ?? []) as { id: string; erp_journal_id: string }[];
-    for (const x of ej) if (codes.get(x.erp_journal_id)) entryAsto.set(x.id, codes.get(x.erp_journal_id)!);
+    for (const x of ej) {
+      const j = byId.get(x.erp_journal_id);
+      if (j?.asto_code) { entryAsto.set(x.id, j.asto_code); entryJournal.set(x.id, j); }
+    }
   }
   const erpOn = !!asto && asto.mode !== "apagado";
 
@@ -140,6 +159,9 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
               <p><b>{costAlerts} {costAlerts === 1 ? "movimiento tiene" : "movimientos tienen"} un costo distinto en el ERP que no se recalculó</b> (mes cerrado o diario ya exportado). Revísalo en <Link href="/bodega/erp">Bodega › En el ERP</Link>.</p>
             </section>
           )}
+          {erpCheck && (
+            <section className={`notice stack${erpCheck.startsWith("Consultado") ? "" : " amarillo"}`} role="status"><p>{erpCheck}</p></section>
+          )}
           {incomplete.length > 0 && (
             <section className="notice amarillo stack" role="status">
               <p><b>{incomplete.length} {incomplete.length === 1 ? "movimiento sin cuentas" : "movimientos sin cuentas"}: hay diarios del mes sin completar.</b> Configúralas en <Link href="/cuentas-contables">Cuentas contables</Link> y luego pulsa «Actualizar diarios del mes».</p>
@@ -152,6 +174,7 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
               <SubmitButton className="secondary" pending="Actualizando…">Actualizar diarios del mes</SubmitButton>
             </form>
             {diarios.length > 1 && <a className="btn btn-ghost" href={`/diarios/excel?periodo=${r.month}`}>Descargar todos en Excel</a>}
+            {sent.length > 0 && <Link className="btn btn-ghost" href={`${`/diarios?periodo=${r.month}`}&erp=1`}>Consultar en el ERP</Link>}
           </div>
 
           {diarios.length === 0 && (
@@ -177,11 +200,9 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
                 </header>
                 <LinesTable rows={d.lines} />
                 {asientos.length > 0 && lote && (
-                  <p className="panel-note">
-                    En el ERP: {asientos.map((x, i) => (
-                      <span key={x.part}>{i > 0 && " · "}asiento <b>{x.asto_code}</b> ({x.tidu}{x.part > 1 ? `, parte ${x.part}` : ""}) por {fmt(Number(x.total), 2)}</span>
-                    ))}
-                  </p>
+                  <div className="panel-body stack">
+                    {asientos.map((x) => <ErpAsiento key={x.id} j={{ ...x, info: { fecha: r.to, ...(x.info ?? {}) } }} inventario />)}
+                  </div>
                 )}
                 <div className="panel-actions">
                   <a className="btn btn-ghost" href={`/diarios/excel?periodo=${r.month}&tipo=${d.source}`}>Descargar Excel</a>
@@ -274,7 +295,10 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
           {open.missing && open.status !== "anulado" && <p className="alert">{open.missing}</p>}
           <p className="panel-note">Así entra este movimiento en el {sourceDoc(r.month, open.source)}.</p>
           <LinesTable rows={lines} />
-          {entryAsto.get(open.id) && <p className="panel-note">En el ERP: asiento <b>{entryAsto.get(open.id)}</b>.</p>}
+          {entryJournal.get(open.id) && (
+            <ErpAsiento j={{ ...entryJournal.get(open.id)!, info: { fecha: open.date, ...(entryJournal.get(open.id)!.info ?? {}) } }}
+              inventario={["siembra", "cosecha"].includes(open.source)} />
+          )}
           {erpOn && !isBatch(open.source) && open.status === "listo" && !open.exported_at && (
             <div className="panel-actions">
               <form action={sendEntriesToErp}>

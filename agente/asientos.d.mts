@@ -11,7 +11,18 @@ export type PedidoAsiento = {
   comprobantes?: { transaccion: string; num_comp: number }[];
 };
 export type EstadoAsiento = "enviado" | "se_enviaria" | "existia" | "error";
-export type ResultadoAsiento = { ok: true; estado: EstadoAsiento; mensaje: string; codigo: string | null; total: number; lineas: number };
+export type InfoAsiento = {
+  codigo: string; tipo: string; tipo_nombre: string | null; fecha: string | null; estado: string; estado_nombre: string; total: number;
+  detalle: string | null; usuario: string | null; grabado: string | null; lineas: number; mayorizados: number;
+};
+export type ResultadoAsiento = { ok: true; estado: EstadoAsiento; mensaje: string; codigo: string | null; total: number; lineas: number; info?: InfoAsiento | null };
+export type PedidoConsulta = { empresa: number; sucursal: number; codigos: string[] };
+export type RespuestaConsulta = { ok: true; estado: "consultado"; asientos: (InfoAsiento | { codigo: string; encontrado: false })[] } | { ok: false; code: string; message: string };
+export const AS_INFO_SQL: string;
+export const ESTADO_ASIENTO: Record<string, string>;
+export function infoAsiento(r: unknown): InfoAsiento | null;
+export function consultaParams(b: unknown): string | PedidoConsulta;
+export function consultarAsientos(client: Consulta, p: PedidoConsulta): Promise<RespuestaConsulta>;
 export type RespuestaAsiento = ResultadoAsiento | { ok: false; code: string; message: string };
 type Consulta = { query(sql: string, values?: unknown[]): Promise<{ rows: any[]; rowCount?: number | null }> };
 
