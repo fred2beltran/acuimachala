@@ -154,9 +154,10 @@ export async function DescargoBodegaAjustes({ db, cid }: { db: Db; cid: string }
       <section className="panel" id="diarios-erp" aria-labelledby="diarios-erp-t">
         <header className="panel-head"><h2 id="diarios-erp-t">Diarios en el ERP</h2></header>
         <p className="panel-note">
-          Cada diario del mes (uno por tipo de movimiento) entra al ERP como asiento: cabecera en saeasto y una línea por cuenta y centro de costo
-          en saedasi, con el tipo de diario de abajo. Antes de grabar se revisa que cuadre, que existan las cuentas y los centros y que el periodo esté
-          abierto. Por agente hace falta la versión 1.11.
+          Los diarios entran al ERP como asientos (saeasto y saedasi), igual que cuando el ERP mayoriza: los descargos de bodega en un asiento por
+          mes («Enviar al ERP» en Diarios); siembras, cosechas y prorrateos, uno por movimiento al registrarlo. Los egresos e ingresos de inventario
+          que contabiliza cada asiento quedan mayorizados en el ERP. Antes de grabar se revisa que cuadre, que existan las cuentas y los centros y que
+          el periodo esté abierto. Por agente hace falta la versión 1.11.
         </p>
         {st && !("erp_asto_mode" in st) ? (
           <p className="panel-body muted">Falta ejecutar la migración <code>0063_diarios_erp.sql</code> en Supabase.</p>
@@ -180,7 +181,7 @@ export async function DescargoBodegaAjustes({ db, cid }: { db: Db; cid: string }
                 </label>
               ))}
             </div>
-            <p className="field-hint">Tipo de diario del ERP (saetidu): 010 Inventarios - Egresos, 009 Inventarios - Ingresos, 051 Producción - Diarios, 001 Contabilidad - Diarios.</p>
+            <p className="field-hint">Tipo de diario del ERP (saetidu): egresos 010, ingresos 009 (Freddy); 051 Producción - Diarios y 001 Contabilidad - Diarios para lo que no es inventario.</p>
             <div><SubmitButton>Guardar</SubmitButton></div>
           </form>
         )}

@@ -2,11 +2,13 @@
 --
 -- Pedido de Freddy (2026-12-15): insertar los diarios en el ERP de forma transparente, sin pasar por Excel.
 -- - inventory_settings.erp_asto_mode: apagado | vista_previa (por defecto) | activo.
--- - inventory_settings.erp_asto_tidu: tipo de diario del ERP (saetidu) por tipo de movimiento. Freddy eligió:
---   descargo y siembra 010 (Inventarios - Egresos), cosecha 009 (Inventarios - Ingresos), lo demás 051 (Producción - Diarios).
+-- - inventory_settings.erp_asto_tidu: tipo de diario del ERP (saetidu) por tipo de movimiento. Freddy: egresos 010
+--   (descargo, siembra), ingresos 009 (cosecha); lo que no es inventario, 051 (Producción - Diarios).
+-- - Freddy: el diario de descargos de bodega va en lote, uno por mes; siembra, cosecha, prorrateo y lo demás, uno por
+--   movimiento, al registrarlo.
 -- - inventory_settings.erp_asto_estado: estado con que entra el asiento (MY = mayorizado, como los asientos del ERP).
--- - erp_journals: cada asiento grabado en el ERP (un tipo de movimiento en un mes; si después entran más movimientos
---   de ese mes, van en una parte 2, 3…). Los movimientos enviados quedan como exportados y apuntan a su asiento.
+-- - erp_journals: cada asiento grabado en el ERP (el lote mensual de descargos, con partes 2, 3… si después entran más
+--   descargos de ese mes, o el de un movimiento). Los movimientos enviados quedan como exportados y apuntan a su asiento.
 --
 -- Se ejecuta una vez en el editor SQL de Supabase. Se puede repetir.
 

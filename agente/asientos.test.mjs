@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   AS_CABECERA_SQL, AS_CENTROS_SQL, AS_CUENTAS_SQL, AS_EJERCICIO_SQL, AS_LINEAS_SQL, AS_LOCK_SQL, AS_MAX_SQL, AS_PERIODO_SQL, AS_TIDU_SQL,
-  AS_USUARIO_SQL, AS_YA_SQL, asientoParams, grabarAsiento, siguienteCodigo,
+  AS_USUARIO_SQL, AS_YA_SQL, AS_SECU_SQL, AS_SECU_UPDATE_SQL, AS_SECU_INSERT_SQL, AS_MAYORIZAR_MINV_SQL, asientoParams, grabarAsiento, siguienteCodigo, numeroAsiento, siguienteTexto,
 } from "./asientos.mjs";
 
 const PEDIDO = {
@@ -16,7 +16,7 @@ const PEDIDO = {
 };
 
 function fakeClient({ ya = null, usuario = true, ejer = "A", prdo = "A", tidu = true, centros = ["1.12.001.2612.30", "1.12.002.2612.30"],
-  cuentas = ["1.2.03.01.001", "1.1.03.01.001"], sinPlan = false, ultimo = "0101200000007", repetidos = 0 } = {}) {
+  cuentas = ["1.2.03.01.001", "1.1.03.01.001"], sinPlan = false, ultimo = "0101200000007", repetidos = 0, secu = { asiento: "00000005", diario: "00000005" }, sinSecu = false, pendientes = [4400] } = {}) {
   const log = [];
   return {
     log,
@@ -33,6 +33,11 @@ function fakeClient({ ya = null, usuario = true, ejer = "A", prdo = "A", tidu = 
         return { rows: cuentas.filter((c) => values[1].includes(c)).map((codigo) => ({ codigo, nombre: `CUENTA ${codigo}` })) };
       }
       if (sql === AS_MAX_SQL) return { rows: [{ codigo: ultimo }] };
+      if (sql.replace(/ FOR UPDATE$/, "") === AS_SECU_SQL) {
+        if (sinSecu) throw Object.assign(new Error('relation "public.saesecu" does not exist'), { code: "42P01" });
+        return { rows: secu ? [secu] : [] };
+      }
+      if (sql === AS_MAYORIZAR_MINV_SQL) return { rows: [], rowCount: pendientes.includes(values[3]) ? 1 : 0 };
       if (sql === AS_CABECERA_SQL && repetidos-- > 0) throw Object.assign(new Error("duplicada"), { code: "23505" });
       return { rows: [] };
     },
@@ -72,6 +77,16 @@ describe("siguienteCodigo", () => {
   });
 });
 
+describe("secuencial de saesecu", () => {
+  it("lee el número con o sin el código completo y suma con ceros", () => {
+    expect(numeroAsiento("00000012")).toBe(12);
+    expect(numeroAsiento("0101200000012")).toBe(12);
+    expect(numeroAsiento(null)).toBe(0);
+    expect(siguienteTexto("00000009")).toBe("00000010");
+    expect(siguienteTexto(null)).toBe("00000001");
+  });
+});
+
 describe("grabarAsiento", () => {
   it("graba cabecera y líneas en una transacción", async () => {
     const c = fakeClient();
@@ -85,10 +100,11 @@ describe("grabarAsiento", () => {
     expect(cab.slice(0, 7)).toEqual(["0101200000008", 1, 1, 27, 12, 38, 10]);
     expect(cab[10]).toBe("ACUIMACHALA DIARIO DESCARGO 2026-12 | Diario Descargo de bodega 12/2026 · Acuimachala");
     expect(cab[11]).toBe("MY");
-    expect(cab.slice(12)).toEqual(["DI", "0924973191", "010", "FBELTRAN", 42]);
+    expect(cab.slice(12)).toEqual(["DI", "0924973191", "010", "FBELTRAN", 42, null]);
     const lin = c.log.find((x) => x.sql === AS_LINEAS_SQL).values;
     expect(lin.slice(0, 6)).toEqual(["0101200000008", 1, 1, 12, 27, 42]);
     expect(lin[8]).toEqual([100.5, 50.25, 0]);
+    expect(lin.slice(12)).toEqual([null, null]);
     expect(lin[9]).toEqual([0, 0, 150.75]);
     expect(lin[11][2]).toBe("CUENTA 1.1.03.01.001");
   });
@@ -125,6 +141,35 @@ describe("grabarAsiento", () => {
     expect((await grabarAsiento(fakeClient({ tidu: false }), asientoParams(PEDIDO))).mensaje).toMatch(/010 no existe/);
     expect((await grabarAsiento(fakeClient({ usuario: false }), asientoParams(PEDIDO))).mensaje).toMatch(/no tiene usuario/);
   });
+  it("toma el secuencial de saesecu si va adelante y lo guarda", async () => {
+    const c = fakeClient({ secu: { asiento: "00000020", diario: "00000020" } });
+    const r = await grabarAsiento(c, asientoParams(PEDIDO));
+    expect(r.codigo).toBe("0101200000021");
+    expect(c.log.find((x) => x.sql === AS_SECU_UPDATE_SQL).values).toEqual(["1", 1, "010", 10, 27, 12, "00000021", "00000021"].map((v, i) => (i === 0 ? 1 : v)));
+  });
+  it("sin fila en saesecu la crea con el número usado", async () => {
+    const c = fakeClient({ secu: null });
+    const r = await grabarAsiento(c, asientoParams(PEDIDO));
+    expect(r.codigo).toBe("0101200000008");
+    expect(c.log.find((x) => x.sql === AS_SECU_INSERT_SQL).values.slice(6)).toEqual(["00000008", "00000001"]);
+  });
+  it("sin saesecu legible: activo no graba, vista previa avisa", async () => {
+    expect((await grabarAsiento(fakeClient({ sinSecu: true }), asientoParams(PEDIDO))).mensaje).toMatch(/saesecu/);
+    const v = await grabarAsiento(fakeClient({ sinSecu: true }), asientoParams({ ...PEDIDO, modo: "vista_previa" }));
+    expect(v).toMatchObject({ estado: "se_enviaria" });
+    expect(v.mensaje).toMatch(/saesecu/);
+  });
+  it("marca mayorizados los egresos que contabiliza, como el ERP", async () => {
+    const c = fakeClient();
+    const r = await grabarAsiento(c, asientoParams({ ...PEDIDO, transaccion: "c001", documento: "DIARIO 12/2026", comprobantes: [{ transaccion: "C001", num_comp: 4400 }, { transaccion: "C001", num_comp: 4401 }] }));
+    expect(r.mensaje).toMatch(/1 de 2 movimientos de inventario quedaron mayorizados/);
+    const upd = c.log.filter((x) => x.sql === AS_MAYORIZAR_MINV_SQL);
+    expect(upd.map((x) => x.values)).toEqual([[1, 1, "C001", 4400, "0101200000008"], [1, 1, "C001", 4401, "0101200000008"]]);
+    const lin = c.log.find((x) => x.sql === AS_LINEAS_SQL).values;
+    expect(lin.slice(12)).toEqual(["C001", "DIARIO 12/2026"]);
+    expect(c.log.find((x) => x.sql === AS_CABECERA_SQL).values[17]).toBe("C001");
+  });
+
   it("código repetido: toma el siguiente", async () => {
     const c = fakeClient({ repetidos: 1 });
     const r = await grabarAsiento(c, asientoParams(PEDIDO));

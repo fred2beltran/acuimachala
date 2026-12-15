@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireCompany } from "@/lib/data";
 import { isSource, monthRange, sourceDoc } from "@/lib/diarios";
-import { sendJournal } from "@/lib/diarios-erp";
+import { sendEntries, sendJournal } from "@/lib/diarios-erp";
 
 const MISSING = "Falta ejecutar las migraciones 0023_cuentas_contables_producto.sql y 0024_diarios_por_movimiento.sql en Supabase.";
 
@@ -57,6 +57,24 @@ export async function sendToErp(f: FormData) {
   const { data: me } = await db.from("memberships").select("cedula").eq("company_id", cid).eq("user_id", uid).maybeSingle();
   const res = await sendJournal(db, cid, { month: r.month, source: tipo as Parameters<typeof sendJournal>[2]["source"], preview: f.get("vista_previa") === "1",
     cedula: (me as { cedula?: string | null } | null)?.cedula ?? null });
+  revalidatePath("/diarios");
+  go(r.month, res.ok ? "ok" : "error", res.message);
+}
+
+/**
+ * Diarios de un movimiento (siembra, cosecha, prorrateo…): envía al ERP, uno por asiento, los pendientes del tipo en el mes
+ * o solo el movimiento elegido. Con «vista previa» solo revisa.
+ */
+export async function sendEntriesToErp(f: FormData) {
+  const { db, cid, uid } = await admin();
+  const r = monthRange(String(f.get("periodo") ?? ""));
+  const tipo = f.get("tipo");
+  const entry = String(f.get("entry") ?? "") || undefined;
+  const { data: me } = await db.from("memberships").select("cedula").eq("company_id", cid).eq("user_id", uid).maybeSingle();
+  const res = await sendEntries(db, cid, {
+    source: isSource(tipo) ? tipo : undefined, month: r.month, entryId: entry, preview: f.get("vista_previa") === "1",
+    cedula: (me as { cedula?: string | null } | null)?.cedula ?? null,
+  });
   revalidatePath("/diarios");
   go(r.month, res.ok ? "ok" : "error", res.message);
 }

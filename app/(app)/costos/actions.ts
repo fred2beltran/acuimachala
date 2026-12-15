@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { requireCompany } from "@/lib/data";
+import { pushEntriesAfterSave } from "@/lib/diarios-erp";
 import { pushCostCentersAfterChange } from "@/lib/centros-erp";
 import ExcelJS from "exceljs";
 import { buildJournalLines, movementsFor, parseErpStructure, periodLabel, pondNameFor, pondNumber, type JournalKind } from "@/lib/costos";
@@ -53,7 +54,7 @@ function friendly(error: { code?: string; message: string }): string {
 async function admin() {
   const ctx = await requireCompany();
   if (ctx.membership.role !== "admin") redirect("/");
-  return { db: ctx.supabase, cid: ctx.membership.company_id };
+  return { db: ctx.supabase, cid: ctx.membership.company_id, uid: ctx.user.id };
 }
 
 // Árbol --------------------------------------------------------------------------
@@ -424,7 +425,7 @@ const proFriendly = (e: { code?: string; message: string }) =>
 
 /** Reparte los descargos elegidos entre las corridas con los parámetros elegidos y arma su diario. */
 export async function prorratearDescargos(f: FormData) {
-  const { db, cid } = await admin();
+  const { db, cid, uid } = await admin();
   const volver = back(f, PRO_PATH);
   const p = {
     date: str(f, "fecha"),
@@ -442,8 +443,12 @@ export async function prorratearDescargos(f: FormData) {
   if (p.destino === "cif" && p.center_ids.length === 0) fail(volver, "Elige al menos un centro de costos indirectos (901 a 905).");
   const { error } = await db.rpc("prorratear", { cid, p });
   if (error) fail(volver, proFriendly(error));
+  // Freddy (2026-12-15): el diario del prorrateo entra al ERP en ese momento, si el envío de diarios está activo.
+  const erp = await pushEntriesAfterSave(db, cid, uid, { source: "prorrateo" });
   revalidatePath("/diarios");
-  done(PRO_PATH, `Prorrateo aplicado: el costo quedó en ${p.destino === "cif" ? "los centros de costos indirectos" : "las corridas"} y su diario de tipo Prorrateo está en Diarios`);
+  const base = `Prorrateo aplicado: el costo quedó en ${p.destino === "cif" ? "los centros de costos indirectos" : "las corridas"} y su diario de tipo Prorrateo está en Diarios`;
+  if (erp && !erp.ok) fail(volver, `${base}, pero no entró al ERP: ${erp.message}`);
+  done(PRO_PATH, erp ? `${base}. ERP: ${erp.message}` : base);
 }
 
 export async function anularProrrateo(f: FormData) {

@@ -8,8 +8,8 @@ import { fmt, requireCompany } from "@/lib/data";
 import { CostosTabs } from "../costos/CostosHead";
 import { fmtDate } from "@/lib/format";
 import { entryStatus, entryTotals, journalsBySource, monthRange, monthStatus, sourceDoc, SOURCES, type MonthLine, type Source } from "@/lib/diarios";
-import { markExported, rebuildEntries, sendToErp } from "./actions";
-import { astoSettings } from "@/lib/diarios-erp";
+import { markExported, rebuildEntries, sendEntriesToErp, sendToErp } from "./actions";
+import { astoSettings, isBatch } from "@/lib/diarios-erp";
 import { checkErpCosts } from "@/lib/descargos-erp";
 
 export const metadata: Metadata = { title: "Diarios contables" };
@@ -89,9 +89,17 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
   // Diarios al ERP (0063): modo de envío y asientos ya grabados en el mes.
   const asto = await astoSettings(db, cid);
   const sent = asto
-    ? (((await db.from("erp_journals").select("source, part, asto_code, tidu, total, status, sent_at").eq("company_id", cid).eq("month", r.month).order("part")).data ?? []) as
-        { source: Source; part: number; asto_code: string | null; tidu: string; total: number; status: string; sent_at: string }[])
+    ? (((await db.from("erp_journals").select("id, source, part, asto_code, tidu, total, status, sent_at").eq("company_id", cid).eq("month", r.month).order("part")).data ?? []) as
+        { id: string; source: Source; part: number; asto_code: string | null; tidu: string; total: number; status: string; sent_at: string }[])
     : [];
+  // Asiento de cada movimiento (solo con 0063).
+  const entryAsto = new Map<string, string>();
+  if (asto && entries.length) {
+    const codes = new Map(sent.map((x) => [x.id, x.asto_code ?? ""]));
+    const ej = ((await db.from("accounting_entries").select("id, erp_journal_id").eq("company_id", cid).gte("date", r.from).lte("date", r.to)
+      .not("erp_journal_id", "is", null).range(0, 4999)).data ?? []) as { id: string; erp_journal_id: string }[];
+    for (const x of ej) if (codes.get(x.erp_journal_id)) entryAsto.set(x.id, codes.get(x.erp_journal_id)!);
+  }
   const erpOn = !!asto && asto.mode !== "apagado";
 
   const here = `/diarios?periodo=${r.month}`;
@@ -105,7 +113,7 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
       <div className="page-head">
         <div>
           <h1>Diarios contables</h1>
-          <p className="page-sub">Diarios previos para el ERP: uno por tipo de movimiento en el mes, con fecha del último día y cada línea con su centro de costo.</p>
+          <p className="page-sub">Diarios del mes por tipo de movimiento, cada línea con su centro de costo. En el ERP, los descargos de bodega entran en un asiento por mes; siembras, cosechas, prorrateos y lo demás, un asiento por movimiento.</p>
         </div>
         {!missingTable && (
           <form className="page-actions" method="get">
@@ -159,6 +167,7 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
             const blocked = own.some((e) => e.status === "incompleto" && !e.exported_at);
             const doc = sourceDoc(r.month, d.source);
             const asientos = sent.filter((x) => x.source === d.source);
+            const lote = isBatch(d.source);
             return (
               <section key={d.source} className="panel" aria-labelledby={`diario-${d.source}`}>
                 <header className="panel-head">
@@ -167,7 +176,7 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
                   <span className={`status ${st.cls}`}>{st.text}</span>
                 </header>
                 <LinesTable rows={d.lines} />
-                {asientos.length > 0 && (
+                {asientos.length > 0 && lote && (
                   <p className="panel-note">
                     En el ERP: {asientos.map((x, i) => (
                       <span key={x.part}>{i > 0 && " · "}asiento <b>{x.asto_code}</b> ({x.tidu}{x.part > 1 ? `, parte ${x.part}` : ""}) por {fmt(Number(x.total), 2)}</span>
@@ -176,7 +185,25 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
                 )}
                 <div className="panel-actions">
                   <a className="btn btn-ghost" href={`/diarios/excel?periodo=${r.month}&tipo=${d.source}`}>Descargar Excel</a>
-                  {pending > 0 && !blocked && erpOn && (
+                  {!lote && erpOn && asientos.length > 0 && <span className="muted">{asientos.length} en el ERP (un asiento por movimiento)</span>}
+                  {pending > 0 && erpOn && !lote && (
+                    <>
+                      <form action={sendEntriesToErp}>
+                        <input type="hidden" name="periodo" value={r.month} />
+                        <input type="hidden" name="tipo" value={d.source} />
+                        <input type="hidden" name="vista_previa" value="1" />
+                        <SubmitButton className="secondary" pending="Revisando en el ERP…">Vista previa en el ERP</SubmitButton>
+                      </form>
+                      {asto?.mode === "activo" && (
+                        <form action={sendEntriesToErp}>
+                          <input type="hidden" name="periodo" value={r.month} />
+                          <input type="hidden" name="tipo" value={d.source} />
+                          <SubmitButton pending="Enviando al ERP…" confirm={`¿Enviar al ERP los ${pending} movimientos pendientes del ${doc}? Cada uno entra como un asiento ${asto.tidu[d.source]}.`}>Enviar pendientes al ERP</SubmitButton>
+                        </form>
+                      )}
+                    </>
+                  )}
+                  {pending > 0 && !blocked && erpOn && lote && (
                     <>
                       <form action={sendToErp}>
                         <input type="hidden" name="periodo" value={r.month} />
@@ -214,7 +241,7 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
                   <thead>
                     <tr>
                       <th scope="col">Fecha</th><th scope="col">Documento</th><th scope="col">Movimiento</th><th scope="col">Detalle</th>
-                      <th scope="col" className="num">Valor</th><th scope="col">Estado</th><th scope="col"><span className="sr-only">Acciones</span></th>
+                      <th scope="col" className="num">Valor</th><th scope="col">Estado</th>{erpOn && <th scope="col">Asiento ERP</th>}<th scope="col"><span className="sr-only">Acciones</span></th>
                     </tr>
                   </thead>
                   <tbody>
@@ -228,6 +255,7 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
                           <td><span className="cell-main">{e.description}</span>{e.missing && e.status !== "anulado" && <span className="cell-sub">{e.missing}</span>}</td>
                           <td className="num">{fmt(Number(e.total_debit), 2)}</td>
                           <td><span className={`status ${st.cls}`}>{st.text}</span></td>
+                          {erpOn && <td>{entryAsto.get(e.id) ?? ""}</td>}
                           <td className="row-actions"><Link className="btn btn-ghost btn-sm" href={`${here}&ver=${e.id}`} scroll={false}>Ver</Link></td>
                         </tr>
                       );
@@ -246,6 +274,24 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
           {open.missing && open.status !== "anulado" && <p className="alert">{open.missing}</p>}
           <p className="panel-note">Así entra este movimiento en el {sourceDoc(r.month, open.source)}.</p>
           <LinesTable rows={lines} />
+          {entryAsto.get(open.id) && <p className="panel-note">En el ERP: asiento <b>{entryAsto.get(open.id)}</b>.</p>}
+          {erpOn && !isBatch(open.source) && open.status === "listo" && !open.exported_at && (
+            <div className="panel-actions">
+              <form action={sendEntriesToErp}>
+                <input type="hidden" name="periodo" value={r.month} />
+                <input type="hidden" name="entry" value={open.id} />
+                <input type="hidden" name="vista_previa" value="1" />
+                <SubmitButton className="secondary" pending="Revisando en el ERP…">Vista previa en el ERP</SubmitButton>
+              </form>
+              {asto?.mode === "activo" && (
+                <form action={sendEntriesToErp}>
+                  <input type="hidden" name="periodo" value={r.month} />
+                  <input type="hidden" name="entry" value={open.id} />
+                  <SubmitButton pending="Enviando al ERP…">Enviar al ERP</SubmitButton>
+                </form>
+              )}
+            </div>
+          )}
         </Drawer>
       )}
     </>

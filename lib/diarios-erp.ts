@@ -16,7 +16,14 @@ export const ASTO_MODE_LABEL: Record<InvMode, string> = {
   activo: "Activo (botón «Enviar al ERP» en Diarios)",
 };
 
-/** Tipo de diario del ERP (saetidu) por tipo de movimiento: lo eligió Freddy el 2026-12-15. */
+/**
+ * Freddy (2026-12-15): solo el diario de descargos de bodega va en lote (uno por mes). Siembra, cosecha, prorrateo y los
+ * demás van uno por movimiento, al registrarlo («en lineal»).
+ */
+export const BATCH_SOURCES: ReadonlySet<Source> = new Set<Source>(["descargo"]);
+export const isBatch = (s: Source) => BATCH_SOURCES.has(s);
+
+/** Tipo de diario del ERP (saetidu) por tipo de movimiento (Freddy, 2026-12-15): ingresos 009, egresos 010; lo demás 051. */
 export const DEFAULT_TIDU: Record<Source, string> = {
   descargo: "010", siembra: "010", cosecha: "009", transferencia: "051", prorrateo: "051", valor_razonable: "051", ajuste_corrida: "051",
 };
@@ -35,22 +42,57 @@ export async function astoSettings(db: Db, companyId: string): Promise<AstoSetti
 export function journalReference(month: string, source: Source, part: number): string {
   return `ACUIMACHALA DIARIO ${source.toUpperCase().replace(/_/g, " ")} ${month}${part > 1 ? ` P${part}` : ""}`;
 }
+/** Referencia del diario de un movimiento: su documento en la app (o su id). */
+export function entryReference(source: Source, doc: string | null, id: string): string {
+  return `ACUIMACHALA ${source.toUpperCase().replace(/_/g, " ")} ${(doc ?? "").trim() || id}`;
+}
 
 /** Pedido para el agente a partir de las líneas del diario. Devuelve el texto del error o el pedido validado. */
 export function toPedidoAsiento(
   conn: { erp_company: string | number | null; erp_branch: string | number | null }, s: AstoSettings,
-  j: { month: string; source: Source; part: number; lines: ConsolidatedLine[]; cedula: string | null; preview: boolean },
+  j: { month: string; source: Source; part: number; lines: ConsolidatedLine[]; cedula: string | null; preview: boolean;
+       entry?: { id: string; date: string; doc: string | null; description: string | null }; comprobantes?: Comprobante[] },
 ): string | PedidoAsiento {
   const sinCuenta = j.lines.filter((l) => !l.account_code);
   if (sinCuenta.length) return "Hay líneas sin cuenta contable: configúralas en Cuentas contables y actualiza los diarios del mes";
-  const doc = sourceDoc(j.month, j.source) + (j.part > 1 ? ` (parte ${j.part})` : "");
+  const e = j.entry;
+  const doc = e
+    ? [SOURCES[j.source], e.doc, e.description].filter(Boolean).join(" · ").slice(0, 200)
+    : sourceDoc(j.month, j.source) + (j.part > 1 ? ` (parte ${j.part})` : "");
   return asientoParams({
     empresa: conn.erp_company, sucursal: conn.erp_branch, modo: j.preview ? "vista_previa" : "activo",
-    tidu: s.tidu[j.source], estado: s.estado, referencia: journalReference(j.month, j.source, j.part),
-    fecha: monthRange(j.month).to, cedula: j.cedula ?? "", detalle: `${doc} · Acuimachala`,
+    tidu: s.tidu[j.source], estado: s.estado, referencia: e ? entryReference(j.source, e.doc, e.id) : journalReference(j.month, j.source, j.part),
+    fecha: e ? e.date : monthRange(j.month).to, cedula: j.cedula ?? "", detalle: `${doc} · Acuimachala`,
+    transaccion: j.comprobantes?.[0]?.transaccion ?? null, comprobantes: j.comprobantes ?? [],
+    documento: e ? e.doc : `${j.source.slice(0, 3).toUpperCase()} ${j.month}${j.part > 1 ? ` P${j.part}` : ""}`,
     lineas: j.lines.map((l) => ({ cuenta: l.account_code, nombre: l.account_name, centro: l.cost_center_code, debe: l.debit, haber: l.credit, detalle: doc })),
   });
 }
+
+type Comprobante = { transaccion: string; num_comp: number };
+const SYNC_COLUMN: Partial<Record<Source, "issue_id" | "cycle_id" | "harvest_id">> = { descargo: "issue_id", siembra: "cycle_id", cosecha: "harvest_id" };
+
+/**
+ * Egresos e ingresos de inventario que ya están en el ERP (bitácora erp_inventory_sync) para los movimientos del diario:
+ * el asiento los deja mayorizados en el ERP, como hace el ERP al contabilizar (minv_est_minv 'M', minv_comp_cont).
+ */
+export async function inventoryComprobantes(db: Db, companyId: string, source: Source, sourceIds: string[]): Promise<{ comprobantes: Comprobante[]; pendientes: number }> {
+  const col = SYNC_COLUMN[source];
+  const out = { comprobantes: [] as Comprobante[], pendientes: 0 };
+  if (!col || sourceIds.length === 0) return out;
+  for (let i = 0; i < sourceIds.length; i += 150) {
+    const { data } = await db.from("erp_inventory_sync").select("status, erp_tran, erp_num_comp, erp_voided_at")
+      .eq("company_id", companyId).in(col, sourceIds.slice(i, i + 150));
+    for (const r of (data ?? []) as { status: string; erp_tran: string | null; erp_num_comp: number | null; erp_voided_at: string | null }[]) {
+      // Aún no entra al ERP (o falló): el asiento espera, para no contabilizar algo que el ERP todavía no tiene.
+      if (r.status === "pendiente" || r.status === "error") out.pendientes++;
+      else if (["enviado", "existia"].includes(r.status) && !r.erp_voided_at && r.erp_tran && r.erp_num_comp)
+        out.comprobantes.push({ transaccion: r.erp_tran, num_comp: Number(r.erp_num_comp) });
+    }
+  }
+  return out;
+}
+const PEND_INV = (n: number) => `${n === 1 ? "su movimiento de inventario aún no entra" : `${n} movimientos de inventario aún no entran`} al ERP (Bodega › En el ERP): envíalos primero`;
 
 const OLD_AGENT = "El agente es de una versión anterior: actualízalo a la 1.11 (agente/actualizar.ps1) para enviar diarios al ERP";
 
@@ -69,12 +111,13 @@ export async function sendJournal(
   if (!s) return { ok: false, preview, message: "Falta ejecutar la migración 0063_diarios_erp.sql en Supabase" };
   if (s.mode === "apagado") return { ok: false, preview, message: "El envío de diarios al ERP está apagado (Ajustes › Diarios en el ERP)" };
   if (!Object.hasOwn(SOURCES, j.source)) return { ok: false, preview, message: "Tipo de diario desconocido" };
+  if (!isBatch(j.source)) return { ok: false, preview, message: `${doc}: este diario va uno por movimiento («Enviar pendientes al ERP»)` };
 
   const r = monthRange(j.month);
-  const { data: rows, error } = await db.from("accounting_entries").select("id, status")
+  const { data: rows, error } = await db.from("accounting_entries").select("id, status, source_id")
     .eq("company_id", companyId).eq("source", j.source).gte("date", r.from).lte("date", r.to).is("exported_at", null).neq("status", "anulado").range(0, 9999);
   if (error) return { ok: false, preview, message: error.message };
-  const all = (rows ?? []) as { id: string; status: string }[];
+  const all = (rows ?? []) as { id: string; status: string; source_id: string }[];
   const faltan = all.filter((e) => e.status !== "listo").length;
   if (faltan) return { ok: false, preview, message: `${doc}: ${faltan} ${faltan === 1 ? "movimiento no tiene" : "movimientos no tienen"} cuentas completas. Configúralas en Cuentas contables y actualiza los diarios del mes` };
   const ids = new Set(all.map((e) => e.id));
@@ -93,7 +136,10 @@ export async function sendJournal(
   if (partErr) return { ok: false, preview, message: partErr.message };
   const part = Number(next) || 1;
 
-  const pedido = toPedidoAsiento(conn, s, { month: j.month, source: j.source, part, lines, cedula: j.cedula, preview });
+  const inv = await inventoryComprobantes(db, companyId, j.source, all.map((e) => e.source_id));
+  if (inv.pendientes && !preview) return { ok: false, preview, message: `${doc}: ${PEND_INV(inv.pendientes)}` };
+  const comprobantes = inv.comprobantes;
+  const pedido = toPedidoAsiento(conn, s, { month: j.month, source: j.source, part, lines, cedula: j.cedula, preview, comprobantes });
   if (typeof pedido === "string") return { ok: false, preview, message: `${doc}: ${pedido}` };
   const res = await callErp(conn, "/v1/asiento", pedido, (c) => grabarAsiento(c, pedido), fetchImpl, OLD_AGENT);
   if (!res.ok) return { ok: false, preview, message: `${doc}: ${res.message}` };
@@ -110,4 +156,89 @@ export async function sendJournal(
   });
   if (recErr) return { ok: false, preview, estado: out.estado, codigo: out.codigo, message: `${doc}: ${out.mensaje}, pero la app no pudo marcarlo (${recErr.message}). Vuelve a enviarlo: el ERP no lo duplica` };
   return { ok: true, preview: false, estado: out.estado, codigo: out.codigo, message: `${doc}: ${out.mensaje} (${n ?? ids.size} movimientos marcados como exportados)` };
+}
+
+export type EntriesSend = { ok: boolean; preview: boolean; enviados: number; errores: number; message: string };
+
+/**
+ * Diarios de un movimiento (siembra, cosecha, prorrateo…): envía al ERP cada movimiento listo y sin exportar, uno por
+ * asiento, con su fecha y su documento. Filtra por tipo y, si se da, por movimiento de origen (source_id) o por mes.
+ * El descargo de bodega no entra aquí: va en lote mensual (sendJournal).
+ */
+export async function sendEntries(
+  db: Db, companyId: string, f: { source?: Source; sourceId?: string; month?: string; entryId?: string; preview?: boolean; cedula: string | null },
+  fetchImpl: typeof fetch = fetch,
+): Promise<EntriesSend> {
+  const s = await astoSettings(db, companyId);
+  const preview = !!f.preview || s?.mode !== "activo";
+  const base = { preview, enviados: 0, errores: 0 };
+  if (!s) return { ...base, ok: false, message: "Falta ejecutar la migración 0063_diarios_erp.sql en Supabase" };
+  if (s.mode === "apagado") return { ...base, ok: false, message: "El envío de diarios al ERP está apagado (Ajustes › Diarios en el ERP)" };
+
+  let q = db.from("accounting_entries").select("id, source, source_id, date, doc, description")
+    .eq("company_id", companyId).eq("status", "listo").is("exported_at", null).not("source", "in", `(${[...BATCH_SOURCES].join(",")})`);
+  if (f.entryId) q = q.eq("id", f.entryId);
+  if (f.source) q = q.eq("source", f.source);
+  if (f.sourceId) q = q.eq("source_id", f.sourceId);
+  if (f.month) { const r = monthRange(f.month); q = q.gte("date", r.from).lte("date", r.to); }
+  const { data, error } = await q.order("date").order("doc").range(0, 499);
+  if (error) return { ...base, ok: false, message: error.message };
+  const entries = ((data ?? []) as { id: string; source: Source; source_id: string; date: string; doc: string | null; description: string | null }[])
+    .filter((e) => Object.hasOwn(SOURCES, e.source));
+  if (entries.length === 0) return { ...base, ok: true, message: "No hay diarios de movimientos pendientes de enviar" };
+
+  const { conn, error: connErr } = await inventoryConnection(db, companyId);
+  if (!conn) return { ...base, ok: false, message: connErr ?? "Elige la conexión del ERP en Bodega › Ajustes" };
+  const { data: lineRows, error: lErr } = await db.from("accounting_entry_lines")
+    .select("entry_id, account_code, account_name, cost_center_code, debit, credit").in("entry_id", entries.map((e) => e.id)).range(0, 49999);
+  if (lErr) return { ...base, ok: false, message: lErr.message };
+  const byEntry = new Map<string, MonthLine[]>();
+  for (const l of (lineRows ?? []) as (MonthLine & { entry_id: string })[]) byEntry.set(l.entry_id, [...(byEntry.get(l.entry_id) ?? []), l]);
+
+  const fallas: string[] = [];
+  const hechos: string[] = [];
+  for (const e of entries) {
+    const month = e.date.slice(0, 7);
+    const name = [SOURCES[e.source], e.doc].filter(Boolean).join(" ");
+    const lines = consolidateMonth(byEntry.get(e.id) ?? []);
+    const inv = await inventoryComprobantes(db, companyId, e.source, [e.source_id]);
+    if (inv.pendientes && !preview) { fallas.push(`${name}: ${PEND_INV(inv.pendientes)}`); continue; }
+    const comprobantes = inv.comprobantes;
+    const pedido = toPedidoAsiento(conn, s, { month, source: e.source, part: 1, lines, cedula: f.cedula, preview, entry: e, comprobantes });
+    if (typeof pedido === "string") { fallas.push(`${name}: ${pedido}`); continue; }
+    const res = await callErp(conn, "/v1/asiento", pedido, (c) => grabarAsiento(c, pedido), fetchImpl, OLD_AGENT);
+    if (!res.ok) { fallas.push(`${name}: ${res.message}`); if (res.message === OLD_AGENT) break; continue; }
+    const out = res.body as ResultadoAsiento;
+    if (out.estado === "error") { fallas.push(`${name}: ${out.mensaje}`); continue; }
+    if (out.estado === "se_enviaria") { hechos.push(`${name} → ${out.codigo}`); continue; }
+    const { data: part } = await db.rpc("erp_journal_next_part", { p_company: companyId, p_month: month, p_source: e.source });
+    const { error: recErr } = await db.rpc("erp_journal_record", {
+      p_company: companyId, p_month: month, p_source: e.source, p_part: Number(part) || 1, p_referencia: pedido.referencia, p_tidu: pedido.tidu,
+      p_code: out.codigo, p_status: out.estado, p_total: out.total, p_lines: lines.length, p_message: out.mensaje, p_entries: [e.id],
+    });
+    if (recErr) fallas.push(`${name}: quedó en el ERP como ${out.codigo}, pero la app no pudo marcarlo (${recErr.message}); vuelve a enviarlo, no se duplica`);
+    else hechos.push(`${name} → ${out.codigo}`);
+  }
+  const lista = (xs: string[]) => xs.slice(0, 5).join("; ") + (xs.length > 5 ? ` y ${xs.length - 5} más` : "");
+  const parts = [
+    hechos.length ? `${preview ? "Vista previa, se grabarían" : "Grabados en el ERP"} ${hechos.length}: ${lista(hechos)}` : "",
+    fallas.length ? `No ${fallas.length === 1 ? "entró" : "entraron"} ${fallas.length}: ${lista(fallas)}` : "",
+  ].filter(Boolean);
+  return { ok: fallas.length === 0, preview, enviados: hechos.length, errores: fallas.length, message: parts.join(". ") + (preview && hechos.length ? ". No se escribió en el ERP" : "") };
+}
+
+/** Después de grabar un movimiento (siembra, cosecha, prorrateo): su diario va al ERP si el envío está activo. Nunca lanza. */
+export async function pushEntriesAfterSave(db: Db, companyId: string, userId: string | null, f: { source: Source; sourceId?: string }): Promise<EntriesSend | null> {
+  try {
+    const s = await astoSettings(db, companyId);
+    if (s?.mode !== "activo" || isBatch(f.source)) return null;
+    let cedula: string | null = null;
+    if (userId) {
+      const { data } = await db.from("memberships").select("cedula").eq("company_id", companyId).eq("user_id", userId).maybeSingle();
+      cedula = (data as { cedula?: string | null } | null)?.cedula ?? null;
+    }
+    return await sendEntries(db, companyId, { source: f.source, sourceId: f.sourceId, cedula });
+  } catch {
+    return null;
+  }
 }

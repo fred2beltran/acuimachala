@@ -39,11 +39,13 @@ Acuimachala (Vercel) ──HTTPS──► Cloudflare ──túnel──► cloud
   ```sql
   GRANT UPDATE (prbo_dis_prod, prbo_uco_prod) ON public.saeprbo TO <usuario_del_agente>;
   ```
-- `POST /v1/asiento` (versión 1.11): graba un diario contable de la app como asiento del ERP: cabecera en `saeasto` y una línea por cuenta y centro de costo en `saedasi` (debe `dasi_dml_dasi`, haber `dasi_cml_dasi`), en una sola transacción y con las líneas en un solo `INSERT`. Tipo de diario de `saetidu` (descargo y siembra 010, cosecha 009, lo demás 051; se cambia en Ajustes), código tipo + mes + 8 dígitos (mayor del mes + 1, con bloqueo), ejercicio y periodo abiertos, usuario por la cédula. Revisa que el diario cuadre y que existan las cuentas (`saecuen`) y los centros de costo (`saeccosn`); si falta algo no graba nada. No graba dos veces el mismo diario (referencia de la app al inicio de `asto_det_asto`). En `vista_previa` corre `READ ONLY`. Permisos nuevos:
+- `POST /v1/asiento` (versión 1.11): graba un diario contable de la app como asiento del ERP, igual que la mayorización del ERP: cabecera en `saeasto` (estado MY) y una línea por cuenta y centro de costo en `saedasi` (debe y haber en `dml`/`cml` y en `dme`/`cme`, `dasi_cru_dasi` AC, transacción y documento), en una sola transacción y con las líneas en un solo `INSERT`. Tipo de diario de `saetidu` (egresos 010, ingresos 009, lo demás 051; se cambia en Ajustes), código tipo + mes + 8 dígitos con el secuencial de `saesecu` (se actualiza allí), ejercicio y periodo abiertos, usuario por la cédula. Los egresos e ingresos que contabiliza (C001, 005) quedan con `minv_est_minv = 'M'` y `minv_comp_cont` = código del asiento, como los deja el ERP. Revisa que el diario cuadre y que existan las cuentas (`saecuen`) y los centros de costo (`saeccosn`); si falta algo no graba nada. No graba dos veces el mismo diario (referencia de la app al inicio de `asto_det_asto`). En `vista_previa` corre `READ ONLY`. Permisos nuevos:
   ```sql
   GRANT SELECT ON public.saeasto, public.saetidu, public.saecuen TO <usuario_del_agente>;
   GRANT INSERT ON public.saeasto, public.saedasi TO <usuario_del_agente>;
   GRANT USAGE ON SEQUENCE public.saedasi_dasi_cod_dasi_seq TO <usuario_del_agente>;
+  GRANT SELECT, INSERT, UPDATE (secu_asi_comp, secu_dia_comp) ON public.saesecu TO <usuario_del_agente>;
+  GRANT UPDATE (minv_est_minv, minv_comp_cont, minv_tran_minv) ON public.saeminv TO <usuario_del_agente>;
   -- El disparador de auditoría (audit.if_modified_func) escribe en el esquema audit: si no es SECURITY DEFINER,
   -- el usuario también necesita INSERT en su tabla (ver grants_1.11.sql).
   ```

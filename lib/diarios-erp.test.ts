@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_TIDU, journalReference, toPedidoAsiento } from "./diarios-erp";
+import { DEFAULT_TIDU, isBatch, journalReference, toPedidoAsiento } from "./diarios-erp";
 
 const S = { mode: "activo" as const, tidu: DEFAULT_TIDU, estado: "MY" };
 const CONN = { erp_company: "1", erp_branch: "1" };
@@ -9,6 +9,10 @@ const LINES = [
 ];
 
 describe("diarios al ERP", () => {
+  it("solo el descargo va en lote mensual", () => {
+    expect(isBatch("descargo")).toBe(true);
+    expect(isBatch("siembra") || isBatch("cosecha") || isBatch("prorrateo")).toBe(false);
+  });
   it("referencia por tipo, mes y parte", () => {
     expect(journalReference("2026-12", "descargo", 1)).toBe("ACUIMACHALA DIARIO DESCARGO 2026-12");
     expect(journalReference("2026-12", "valor_razonable", 2)).toBe("ACUIMACHALA DIARIO VALOR RAZONABLE 2026-12 P2");
@@ -19,6 +23,14 @@ describe("diarios al ERP", () => {
     if (typeof p === "string") return;
     expect(p).toMatchObject({ tidu: "009", fecha: "2026-12-31", modo: "activo", estado: "MY", referencia: "ACUIMACHALA DIARIO COSECHA 2026-12" });
     expect(p.lineas[0]).toMatchObject({ cuenta: "1.2.03.01.001", centro: "1.12.001.2612.30", debe: 80, haber: 0, detalle: "Diario Cosecha 12/2026" });
+  });
+  it("un movimiento: su fecha, su documento y los comprobantes de inventario que mayoriza", () => {
+    const p = toPedidoAsiento(CONN, S, { month: "2026-12", source: "siembra", part: 1, lines: LINES, cedula: "0924973191", preview: false,
+      entry: { id: "e1", date: "2026-12-05", doc: "SI-000003", description: "Siembra P01" }, comprobantes: [{ transaccion: "C001", num_comp: 4390 }] });
+    if (typeof p === "string") throw new Error(p);
+    expect(p).toMatchObject({ tidu: "010", fecha: "2026-12-05", referencia: "ACUIMACHALA SIEMBRA SI-000003", documento: "SI-000003", transaccion: "C001",
+      comprobantes: [{ transaccion: "C001", num_comp: 4390 }] });
+    expect(p.detalle).toBe("Siembra · SI-000003 · Siembra P01 · Acuimachala");
   });
   it("no envía líneas sin cuenta", () => {
     const p = toPedidoAsiento(CONN, S, { month: "2026-12", source: "descargo", part: 1, lines: [{ ...LINES[0], account_code: null }, LINES[1]], cedula: "0924973191", preview: true });

@@ -11,10 +11,11 @@ Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden 
 
 Freddy (2026-12-15): insertar los diarios contables en el ERP de la forma más transparente posible, sin pasar por Excel.
 
-- **Diarios › Enviar al ERP:** cada diario del mes (uno por tipo de movimiento) entra al ERP como asiento: cabecera en `saeasto` y una línea por cuenta y centro de costo en `saedasi`, en una sola transacción. Código como el ERP (tipo + mes + 8 dígitos), estado MY, fecha del último día del mes. Los movimientos enviados quedan como exportados y el diario muestra su número de asiento.
-- **Vista previa en el ERP:** revisa sin escribir que el diario cuadre, que existan las cuentas y los centros de costo, que el ejercicio y el periodo estén abiertos y qué número tomaría.
-- Un diario no se graba dos veces (la referencia de la app va al inicio de `asto_det_asto`). Si después entran más movimientos de ese mes, se envían como parte 2, 3…, solo con lo que faltaba.
-- **Ajustes › Diarios en el ERP:** modo (apagado, vista previa, activo), estado del asiento y tipo de diario por movimiento. Freddy eligió descargo y siembra 010, cosecha 009 y lo demás 051. Apagado, Diarios sigue con «Marcar como exportado».
+- **Descargos de bodega: un asiento por mes** (Diarios › Enviar al ERP), con fecha del último día. Si después entran más descargos de ese mes, van como parte 2, 3…, solo con lo que faltaba.
+- **Siembra, cosecha, prorrateo y lo demás: un asiento por movimiento**, con su fecha y documento, que entra al ERP en el momento de registrarlo (la siembra y la cosecha, después de su egreso/ingreso de inventario). En Diarios, «Enviar pendientes al ERP» y, en cada movimiento, «Enviar al ERP» para lo que haya quedado pendiente.
+- Igual que la mayorización del ERP: cabecera en `saeasto` (MY) y una línea por cuenta y centro de costo en `saedasi`, en una transacción; número del asiento con el secuencial de `saesecu` (tipo + mes + 8 dígitos). Los egresos C001 e ingresos 005 que contabiliza quedan mayorizados en el ERP (`minv_est_minv` M y `minv_comp_cont`), así el ERP no los contabiliza otra vez. Si el movimiento de inventario aún no entró al ERP, el asiento espera.
+- **Vista previa en el ERP:** revisa sin escribir que cuadre, que existan las cuentas y los centros de costo, que el ejercicio y el periodo estén abiertos y qué número tomaría. Un asiento no se graba dos veces (referencia de la app al inicio de `asto_det_asto`).
+- **Ajustes › Diarios en el ERP:** modo (apagado, vista previa, activo; empieza en vista previa), estado del asiento y tipo de diario por movimiento: egresos 010, ingresos 009 (Freddy); 051 para lo que no es inventario. Apagado, Diarios sigue con «Marcar como exportado».
 - Agente 1.11.0: ruta `/v1/asiento` (`agente/asientos.mjs`) y permisos nuevos en `agente/grants_1.11.sql`.
 
 Migraciones: `0063_diarios_erp.sql`.
