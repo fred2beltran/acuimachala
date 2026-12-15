@@ -298,7 +298,7 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
                 <LinesTable rows={d.lines} />
                 {asientos.length > 0 && (
                   <div className="panel-body stack">
-                    {asientos.map((x) => <ErpAsiento key={x.id} j={{ ...x, info: { fecha: r.to, ...(x.info ?? {}) } }} inventario />)}
+                    {asientos.map((x) => <ErpAsiento key={x.id} j={{ ...x, info: { fecha: r.to, ...(x.info ?? {}) } }} inventario lote />)}
                   </div>
                 )}
                 <div className="panel-actions">

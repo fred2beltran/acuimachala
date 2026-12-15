@@ -42,9 +42,13 @@ export async function astoSettings(db: Db, companyId: string): Promise<AstoSetti
 export function journalReference(month: string, source: Source, part: number): string {
   return `ACUIMACHALA DIARIO ${source.toUpperCase().replace(/_/g, " ")} ${month}${part > 1 ? ` P${part}` : ""}`;
 }
-/** Referencia del diario de un movimiento: su documento en la app (o su id). */
+/**
+ * Referencia del diario de un movimiento: su documento y SIEMPRE su id. El documento solo no es único (dos camaroneras
+ * tienen «Siembra PISCINA 01»): con él, la 2.ª siembra se tomó por la 1.ª y quedó con su asiento (Freddy, 2026-12-15).
+ */
 export function entryReference(source: Source, doc: string | null, id: string): string {
-  return `ACUIMACHALA ${source.toUpperCase().replace(/_/g, " ")} ${(doc ?? "").trim() || id}`;
+  const d = (doc ?? "").replace(/\s+/g, " ").replace(/\|/g, "/").trim().slice(0, 40);
+  return `ACUIMACHALA ${source.toUpperCase().replace(/_/g, " ")} ${d ? `${d} ` : ""}#${id}`;
 }
 
 /** Pedido para el agente a partir de las líneas del diario. Devuelve el texto del error o el pedido validado. */
