@@ -17,25 +17,53 @@ export const ASTO_MODE_LABEL: Record<InvMode, string> = {
 };
 
 /**
- * Freddy (2026-12-15): solo el diario de descargos de bodega va en lote (uno por mes). Siembra, cosecha, prorrateo y los
- * demás van uno por movimiento, al registrarlo («en lineal»).
+ * Integración de cada tipo de movimiento (Freddy, 2026-12-15, tabla en Ajustes › Diarios en el ERP):
+ *  - «linea»: el movimiento de inventario y su asiento contable se integran al mismo tiempo (un asiento por movimiento,
+ *    al registrarlo).
+ *  - «lote»: al registrar solo va el movimiento de inventario; la parte contable la integra el usuario al cerrar el
+ *    periodo o cuando lo requiera (un asiento por tipo y mes, «Enviar al ERP» en Diarios).
+ * Por defecto, como se acordó antes: descargos de bodega en lote, todo lo demás en línea.
  */
-export const BATCH_SOURCES: ReadonlySet<Source> = new Set<Source>(["descargo"]);
-export const isBatch = (s: Source) => BATCH_SOURCES.has(s);
+export type Integracion = "linea" | "lote";
+export const INTEGRACION_LABEL: Record<Integracion, string> = {
+  linea: "En línea (inventario y contabilidad al registrar)",
+  lote: "En lote (contabilidad al cerrar el periodo o a pedido)",
+};
+export const DEFAULT_INTEGRACION: Record<Source, Integracion> = {
+  descargo: "lote", siembra: "linea", cosecha: "linea", transferencia: "linea", prorrateo: "linea", valor_razonable: "linea", ajuste_corrida: "linea",
+};
+/** ¿El tipo va en lote? Sin ajustes, lo de DEFAULT_INTEGRACION. */
+export const isBatch = (s: Source, cfg?: { integracion: Record<Source, Integracion> } | null) =>
+  (cfg?.integracion ?? DEFAULT_INTEGRACION)[s] === "lote";
+/** Tipos que van en lote según los ajustes. */
+export const batchSources = (cfg?: { integracion: Record<Source, Integracion> } | null) =>
+  (Object.keys(SOURCES) as Source[]).filter((s) => isBatch(s, cfg));
 
 /** Tipo de diario del ERP (saetidu) por tipo de movimiento (Freddy, 2026-12-15): ingresos 009, egresos 010; lo demás 051. */
 export const DEFAULT_TIDU: Record<Source, string> = {
   descargo: "010", siembra: "010", cosecha: "009", transferencia: "051", prorrateo: "051", valor_razonable: "051", ajuste_corrida: "051",
 };
 
-export type AstoSettings = { mode: InvMode; tidu: Record<Source, string>; estado: string };
+export type AstoSettings = { mode: InvMode; tidu: Record<Source, string>; estado: string; integracion: Record<Source, Integracion> };
 
-/** Modo, tipos de diario y estado del asiento (null si falta la migración 0063). */
+/** Solo valores válidos; lo que falte, por defecto. */
+export function integracionDe(v: unknown): Record<Source, Integracion> {
+  const out = { ...DEFAULT_INTEGRACION };
+  if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) if (Object.hasOwn(SOURCES, k) && (x === "linea" || x === "lote")) out[k as Source] = x;
+  return out;
+}
+
+/** Modo, tipos de diario, estado del asiento e integración por tipo (null si falta la migración 0063; sin 0067, por defecto). */
 export async function astoSettings(db: Db, companyId: string): Promise<AstoSettings | null> {
-  const { data, error } = await db.from("inventory_settings").select("erp_asto_mode, erp_asto_tidu, erp_asto_estado").eq("company_id", companyId).maybeSingle();
+  const q = (cols: string) => db.from("inventory_settings").select(cols).eq("company_id", companyId).maybeSingle();
+  let { data, error } = await q("erp_asto_mode, erp_asto_tidu, erp_asto_estado, erp_asto_integracion");
+  if (error && ["42703", "PGRST204"].includes(error.code ?? "")) ({ data, error } = await q("erp_asto_mode, erp_asto_tidu, erp_asto_estado"));
   if (error) return null;
-  const d = (data ?? {}) as { erp_asto_mode?: InvMode; erp_asto_tidu?: Record<string, string> | null; erp_asto_estado?: string };
-  return { mode: d.erp_asto_mode ?? "vista_previa", tidu: { ...DEFAULT_TIDU, ...(d.erp_asto_tidu ?? {}) }, estado: d.erp_asto_estado ?? "MY" };
+  const d = (data ?? {}) as { erp_asto_mode?: InvMode; erp_asto_tidu?: Record<string, string> | null; erp_asto_estado?: string; erp_asto_integracion?: unknown };
+  return {
+    mode: d.erp_asto_mode ?? "vista_previa", tidu: { ...DEFAULT_TIDU, ...(d.erp_asto_tidu ?? {}) }, estado: d.erp_asto_estado ?? "MY",
+    integracion: integracionDe(d.erp_asto_integracion),
+  };
 }
 
 /** Referencia del asiento en el ERP (al inicio de asto_det_asto): evita grabar dos veces el mismo diario. */
@@ -115,7 +143,7 @@ export async function sendJournal(
   if (!s) return { ok: false, preview, message: "Falta ejecutar la migración 0063_diarios_erp.sql en Supabase" };
   if (s.mode === "apagado") return { ok: false, preview, message: "El envío de diarios al ERP está apagado (Ajustes › Diarios en el ERP)" };
   if (!Object.hasOwn(SOURCES, j.source)) return { ok: false, preview, message: "Tipo de diario desconocido" };
-  if (!isBatch(j.source)) return { ok: false, preview, message: `${doc}: este diario va uno por movimiento («Enviar pendientes al ERP»)` };
+  if (!isBatch(j.source, s)) return { ok: false, preview, message: `${doc}: este tipo se integra en línea, un asiento por movimiento («Enviar pendientes al ERP»)` };
 
   const r = monthRange(j.month);
   const { data: rows, error } = await db.from("accounting_entries").select("id, status, source_id")
@@ -179,8 +207,10 @@ export async function sendEntries(
   if (!s) return { ...base, ok: false, message: "Falta ejecutar la migración 0063_diarios_erp.sql en Supabase" };
   if (s.mode === "apagado") return { ...base, ok: false, message: "El envío de diarios al ERP está apagado (Ajustes › Diarios en el ERP)" };
 
+  const enLinea = (Object.keys(SOURCES) as Source[]).filter((x) => !isBatch(x, s));
+  if (enLinea.length === 0 || (f.source && !enLinea.includes(f.source))) return { ...base, ok: true, message: "Ese tipo se integra en lote: usa «Enviar al ERP» de su diario del mes" };
   let q = db.from("accounting_entries").select("id, source, source_id, date, doc, description")
-    .eq("company_id", companyId).eq("status", "listo").is("exported_at", null).not("source", "in", `(${[...BATCH_SOURCES].join(",")})`);
+    .eq("company_id", companyId).eq("status", "listo").is("exported_at", null).in("source", enLinea);
   if (f.entryId) q = q.eq("id", f.entryId);
   if (f.source) q = q.eq("source", f.source);
   if (f.sourceId) q = q.eq("source_id", f.sourceId);
@@ -235,7 +265,7 @@ export async function sendEntries(
 export async function pushEntriesAfterSave(db: Db, companyId: string, userId: string | null, f: { source: Source; sourceId?: string }): Promise<EntriesSend | null> {
   try {
     const s = await astoSettings(db, companyId);
-    if (s?.mode !== "activo" || isBatch(f.source)) return null;
+    if (s?.mode !== "activo" || isBatch(f.source, s)) return null;
     let cedula: string | null = null;
     if (userId) {
       const { data } = await db.from("memberships").select("cedula").eq("company_id", companyId).eq("user_id", userId).maybeSingle();

@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireCompany } from "@/lib/data";
 import { isSource, monthRange, sourceDoc } from "@/lib/diarios";
-import { BATCH_SOURCES, sendEntries, sendJournal, voidJournal } from "@/lib/diarios-erp";
+import { astoSettings, batchSources, sendEntries, sendJournal, voidJournal } from "@/lib/diarios-erp";
 
 const MISSING = "Falta ejecutar las migraciones 0023_cuentas_contables_producto.sql y 0024_diarios_por_movimiento.sql en Supabase.";
 
@@ -106,7 +106,7 @@ export async function sendAllToErp(f: FormData) {
   const cedula = (me as { cedula?: string | null } | null)?.cedula ?? null;
   const msgs: string[] = [];
   let ok = true;
-  for (const source of BATCH_SOURCES) {
+  for (const source of batchSources(await astoSettings(db, cid))) {
     const { count } = await db.from("accounting_entries").select("id", { count: "exact", head: true }).eq("company_id", cid).eq("source", source)
       .gte("date", r.from).lte("date", r.to).is("exported_at", null).neq("status", "anulado");
     if (!count) continue;

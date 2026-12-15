@@ -107,10 +107,17 @@ export async function saveAstoErp(f: FormData) {
     if (!/^\d{3}$/.test(v)) back("error", `El tipo de diario de ${SOURCES[k as keyof typeof SOURCES]} son 3 dígitos (por ejemplo 051)`, H);
     tidu[k] = v;
   }
-  const { data, error } = await db.from("inventory_settings")
-    .update({ erp_asto_mode: mode, erp_asto_estado: estado, erp_asto_tidu: tidu })
-    .eq("company_id", cid).select("company_id");
-  if (error) back("error", ["42703", "PGRST204"].includes(error.code ?? "") ? "Falta ejecutar la migración 0063_diarios_erp.sql en Supabase" : dbError(error), H);
+  // Integración por tipo (0067): solo si el formulario la trae (sin la migración, la tabla no muestra los selectores).
+  const integracion: Record<string, string> = {};
+  for (const k of Object.keys(SOURCES)) {
+    const v = s(f, `integ_${k}`);
+    if (v && v !== "linea" && v !== "lote") back("error", `Elige en línea o en lote para ${SOURCES[k as keyof typeof SOURCES]}`, H);
+    if (v) integracion[k] = v;
+  }
+  const cambios: Record<string, unknown> = { erp_asto_mode: mode, erp_asto_estado: estado, erp_asto_tidu: tidu };
+  if (Object.keys(integracion).length) cambios.erp_asto_integracion = integracion;
+  const { data, error } = await db.from("inventory_settings").update(cambios).eq("company_id", cid).select("company_id");
+  if (error) back("error", ["42703", "PGRST204"].includes(error.code ?? "") ? `Falta ejecutar la migración ${cambios.erp_asto_integracion ? "0067_integracion_linea_lote.sql" : "0063_diarios_erp.sql"} en Supabase` : dbError(error), H);
   if (!data?.length) back("error", "Primero guarda la conexión del ERP en Descargo de bodega", H);
   revalidatePath("/diarios");
   back("ok", mode === "activo" ? "Diarios en el ERP activos: en Diarios aparece «Enviar al ERP»" : mode === "apagado" ? "Envío de diarios al ERP apagado: se exportan en Excel" : "Diarios en vista previa: se revisan en el ERP sin escribir", H);

@@ -7,6 +7,16 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+
+## 0.57.0 — sin publicar
+
+Migración: `0067_integracion_linea_lote.sql`.
+
+Freddy (2026-12-15): tabla de configuración para integrar cada movimiento en línea (movimiento de inventario y contable al mismo tiempo) o en lote (al registrar va el inventario; la parte contable la integra el usuario al cerrar el periodo o cuando lo requiera).
+
+- Ajustes › Diarios en el ERP: tabla con cada tipo de movimiento, su integración (En línea / En lote) y su tipo de diario (saetidu). Por defecto, lo acordado: descargos en lote, lo demás en línea.
+- En línea: el asiento va al ERP después del movimiento de inventario al registrar (descargo, siembra, cosecha, transferencia, prorrateo y valor razonable). En lote: un asiento por tipo y mes con «Enviar al ERP» en Diarios.
+- Diarios y «Enviar pendientes al ERP» siguen la tabla (antes los descargos eran el único tipo en lote, fijo en el código).
 ## 0.56.1 — sin publicar
 
 Sin migración.
