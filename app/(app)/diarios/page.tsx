@@ -79,13 +79,16 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
 
   const monthLines = live.length
     ? ((await db.from("accounting_entry_lines")
-        .select("account_code, account_name, cost_center_code, debit, credit, accounting_entries!inner(date, status, source)")
+        .select("entry_id, line_no, account_code, account_name, cost_center_code, debit, credit, accounting_entries!inner(date, status, source)")
         .eq("company_id", cid).gte("accounting_entries.date", r.from).lte("accounting_entries.date", r.to)
-        .neq("accounting_entries.status", "anulado").range(0, 49999)).data ?? []) as unknown as (MonthLine & { accounting_entries: { source: Source } })[]
+        .neq("accounting_entries.status", "anulado").order("line_no").range(0, 49999)).data ?? []) as unknown as (Line & { entry_id: string; accounting_entries: { source: Source } })[]
     : [];
   const order = Object.keys(SOURCES);
   const byType = [...entries].sort((a, b) => order.indexOf(a.source) - order.indexOf(b.source));
   const diarios = journalsBySource(monthLines.map((l) => ({ ...l, source: l.accounting_entries.source })));
+  // Siembras, cosechas, prorrateos…: un diario por movimiento, igual que en el ERP (1 a 1). Solo descargos van por lote.
+  const linesByEntry = new Map<string, Line[]>();
+  for (const l of monthLines) linesByEntry.set(l.entry_id, [...(linesByEntry.get(l.entry_id) ?? []), l]);
 
   // Diarios al ERP (0063): modo de envío y asientos ya grabados en el mes.
   const asto = await astoSettings(db, cid);
@@ -98,7 +101,13 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
     sent = ((full.error ? (await sentQuery("id, source, part, asto_code, tidu, total, lines, status, sent_at")).data : full.data) ?? []) as unknown as Sent[];
   }
   // «Consultar en el ERP»: cómo están hoy los asientos del mes en el ERP (solo lectura); lo leído queda guardado.
+  // Los asientos grabados sin esa información (antes de 0064 o del agente 1.12) se consultan solos una vez.
   let erpCheck: string | null = null;
+  const sinInfo = sent.filter((x) => x.asto_code && !x.info && "info" in x);
+  if (sp.erp !== "1" && sinInfo.length) {
+    const live = await checkJournalsInErp(db, cid, sinInfo.map((x) => x.asto_code ?? ""));
+    if (live.ok) for (const x of sinInfo) x.info = live.asientos.get(x.asto_code!) ?? x.info;
+  }
   if (sp.erp === "1" && sent.length) {
     const live = await checkJournalsInErp(db, cid, sent.map((x) => x.asto_code ?? ""));
     if (live.ok) {
@@ -132,7 +141,7 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
       <div className="page-head">
         <div>
           <h1>Diarios contables</h1>
-          <p className="page-sub">Diarios del mes por tipo de movimiento, cada línea con su centro de costo. En el ERP, los descargos de bodega entran en un asiento por mes; siembras, cosechas, prorrateos y lo demás, un asiento por movimiento.</p>
+          <p className="page-sub">Los descargos de bodega van en un diario por mes; siembras, cosechas, prorrateos y lo demás, un diario por movimiento. Cada diario es un asiento en el ERP, con su código, fecha y estado.</p>
         </div>
         {!missingTable && (
           <form className="page-actions" method="get">
@@ -191,6 +200,94 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
             const doc = sourceDoc(r.month, d.source);
             const asientos = sent.filter((x) => x.source === d.source);
             const lote = isBatch(d.source);
+            if (!lote) {
+              const movs = own.filter((e) => e.status !== "anulado" || entryJournal.has(e.id));
+              const enErp = movs.filter((e) => entryJournal.has(e.id)).length;
+              return (
+                <section key={d.source} className="stack" aria-labelledby={`diario-${d.source}`}>
+                  <section className="panel">
+                    <header className="panel-head">
+                      <h2 id={`diario-${d.source}`}>Diarios de {(SOURCES[d.source] ?? d.source).toLowerCase()} · {r.month.slice(5, 7)}/{r.month.slice(0, 4)}</h2>
+                      <span className="count">{movs.length}</span>
+                      <span className={`status ${st.cls}`}>{st.text}</span>
+                    </header>
+                    <p className="panel-body">Un diario por movimiento, con su propio asiento en el ERP{erpOn ? `: ${enErp} de ${movs.length} ya están en el ERP` : ""}.</p>
+                    <div className="panel-actions">
+                      <a className="btn btn-ghost" href={`/diarios/excel?periodo=${r.month}&tipo=${d.source}`}>Descargar Excel</a>
+                      {pending > 0 && erpOn && (
+                        <>
+                          <form action={sendEntriesToErp}>
+                            <input type="hidden" name="periodo" value={r.month} />
+                            <input type="hidden" name="tipo" value={d.source} />
+                            <input type="hidden" name="vista_previa" value="1" />
+                            <SubmitButton className="secondary" pending="Revisando en el ERP…">Vista previa en el ERP</SubmitButton>
+                          </form>
+                          {asto?.mode === "activo" && (
+                            <form action={sendEntriesToErp}>
+                              <input type="hidden" name="periodo" value={r.month} />
+                              <input type="hidden" name="tipo" value={d.source} />
+                              <SubmitButton pending="Enviando al ERP…" confirm={`¿Enviar al ERP los ${pending} movimientos pendientes? Cada uno entra como su propio asiento ${asto.tidu[d.source]}.`}>Enviar pendientes al ERP</SubmitButton>
+                            </form>
+                          )}
+                        </>
+                      )}
+                      {pending > 0 && !blocked && !erpOn && (
+                        <form action={markExported}>
+                          <input type="hidden" name="periodo" value={r.month} />
+                          <input type="hidden" name="tipo" value={d.source} />
+                          <SubmitButton className="secondary" pending="Marcando…" confirm={`¿Marcar los diarios de ${(SOURCES[d.source] ?? d.source).toLowerCase()} del mes como exportados? Sus movimientos ya no se volverán a armar.`}>Marcar como exportados</SubmitButton>
+                        </form>
+                      )}
+                    </div>
+                  </section>
+                  {movs.map((e) => {
+                    const est = entryStatus(e);
+                    const j = entryJournal.get(e.id);
+                    const rows = linesByEntry.get(e.id) ?? [];
+                    return (
+                      <section key={e.id} className="panel" aria-labelledby={`mov-${e.id}`}>
+                        <header className="panel-head">
+                          <h3 id={`mov-${e.id}`}>{SOURCES[e.source] ?? e.source} {e.doc ?? ""} · {fmtDate(e.date)}</h3>
+                          <span className={`status ${est.cls}`}>{est.text}</span>
+                        </header>
+                        <div className="panel-body stack">
+                          {e.description && <p>{e.description}</p>}
+                          {e.missing && e.status !== "anulado" && <p className="alert">{e.missing}</p>}
+                          {j ? (
+                            <ErpAsiento j={{ ...j, info: { fecha: e.date, ...(j.info ?? {}) } }} inventario={e.source === "siembra" || e.source === "cosecha"} />
+                          ) : erpOn ? (
+                            <p className="muted">{e.exported_at ? "Marcado como exportado sin asiento en el ERP." : e.status === "anulado" ? "Anulado: no va al ERP." : e.status === "incompleto" ? "Aún no está en el ERP: faltan cuentas contables." : "Aún no está en el ERP: se envía solo al grabar el movimiento, o con «Enviar al ERP»."}</p>
+                          ) : null}
+                          {rows.length > 0 && (
+                            <details>
+                              <summary>Líneas del diario ({rows.length}) · USD {fmt(Number(e.total_debit), 2)}</summary>
+                              <LinesTable rows={rows} />
+                            </details>
+                          )}
+                        </div>
+                        {erpOn && !j && e.status === "listo" && !e.exported_at && (
+                          <div className="panel-actions">
+                            <form action={sendEntriesToErp}>
+                              <input type="hidden" name="periodo" value={r.month} />
+                              <input type="hidden" name="entry" value={e.id} />
+                              <input type="hidden" name="vista_previa" value="1" />
+                              <SubmitButton className="secondary" pending="Revisando en el ERP…">Vista previa en el ERP</SubmitButton>
+                            </form>
+                            {asto?.mode === "activo" && (
+                              <form action={sendEntriesToErp}>
+                                <input type="hidden" name="periodo" value={r.month} />
+                                <input type="hidden" name="entry" value={e.id} />
+                                <SubmitButton pending="Enviando al ERP…">Enviar al ERP</SubmitButton>
+                              </form>
+                            )}
+                          </div>
+                        )}
+                      </section>
+                    );
+                  })}
+                </section>
+              );
+            }
             return (
               <section key={d.source} className="panel" aria-labelledby={`diario-${d.source}`}>
                 <header className="panel-head">
@@ -199,32 +296,14 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
                   <span className={`status ${st.cls}`}>{st.text}</span>
                 </header>
                 <LinesTable rows={d.lines} />
-                {asientos.length > 0 && lote && (
+                {asientos.length > 0 && (
                   <div className="panel-body stack">
                     {asientos.map((x) => <ErpAsiento key={x.id} j={{ ...x, info: { fecha: r.to, ...(x.info ?? {}) } }} inventario />)}
                   </div>
                 )}
                 <div className="panel-actions">
                   <a className="btn btn-ghost" href={`/diarios/excel?periodo=${r.month}&tipo=${d.source}`}>Descargar Excel</a>
-                  {!lote && erpOn && asientos.length > 0 && <span className="muted">{asientos.length} en el ERP (un asiento por movimiento)</span>}
-                  {pending > 0 && erpOn && !lote && (
-                    <>
-                      <form action={sendEntriesToErp}>
-                        <input type="hidden" name="periodo" value={r.month} />
-                        <input type="hidden" name="tipo" value={d.source} />
-                        <input type="hidden" name="vista_previa" value="1" />
-                        <SubmitButton className="secondary" pending="Revisando en el ERP…">Vista previa en el ERP</SubmitButton>
-                      </form>
-                      {asto?.mode === "activo" && (
-                        <form action={sendEntriesToErp}>
-                          <input type="hidden" name="periodo" value={r.month} />
-                          <input type="hidden" name="tipo" value={d.source} />
-                          <SubmitButton pending="Enviando al ERP…" confirm={`¿Enviar al ERP los ${pending} movimientos pendientes del ${doc}? Cada uno entra como un asiento ${asto.tidu[d.source]}.`}>Enviar pendientes al ERP</SubmitButton>
-                        </form>
-                      )}
-                    </>
-                  )}
-                  {pending > 0 && !blocked && erpOn && lote && (
+                  {pending > 0 && !blocked && erpOn && (
                     <>
                       <form action={sendToErp}>
                         <input type="hidden" name="periodo" value={r.month} />

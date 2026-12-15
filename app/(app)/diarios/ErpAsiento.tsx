@@ -26,7 +26,7 @@ export function ErpAsiento({ j, inventario }: { j: ErpJournal; inventario: boole
       <Metric label={`Asiento en el ERP${j.part > 1 ? ` (parte ${j.part})` : ""}`} value={j.asto_code ?? "—"} sub={tipo} />
       <Metric label="Fecha del asiento" value={i.fecha ? fmtDate(i.fecha, { year: true }) : "—"} sub={`Estado: ${nombre}`} bad={estado !== "MY"} />
       <Metric label="Valor" value={`USD ${fmt(Number(i.total ?? j.total), 2)}`} sub={`${i.lineas ?? j.lines} líneas`} />
-      <Metric label="Grabado" value={fmtDateTime(grabado)} sub={[i.usuario ? `por ${i.usuario}` : "", inventario ? `${i.mayorizados ?? 0} movimientos de inventario mayorizados` : ""].filter(Boolean).join(" · ")} />
+      <Metric label="Grabado" value={fmtDateTime(grabado)} sub={[i.usuario ? `por ${i.usuario}` : "", inventario && i.mayorizados != null ? `${i.mayorizados} ${i.mayorizados === 1 ? "movimiento de inventario mayorizado" : "movimientos de inventario mayorizados"}` : ""].filter(Boolean).join(" · ")} />
     </dl>
   );
 }
