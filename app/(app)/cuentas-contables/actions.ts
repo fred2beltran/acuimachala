@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import ExcelJS from "exceljs";
 import { requireCompany } from "@/lib/data";
 import { clean, isAccount, isMovement, parseAccountRows } from "@/lib/cuentas-contables";
+import type { Source } from "@/lib/diarios";
 
 const PATH = "/cuentas-contables";
 const MISSING = "Falta ejecutar la migración 0023_cuentas_contables_producto.sql en Supabase.";
@@ -48,7 +49,7 @@ export async function saveTransferAccounts(f: FormData) {
   const { error } = await db.from("inventory_settings").upsert({ company_id: cid, ...row }, { onConflict: "company_id" });
   if (error) fail(error.code === "42703" || error.code === "PGRST204" ? "Falta ejecutar la migración 0034_precriaderos_transferencias.sql en Supabase." : error);
   // Los diarios de transferencias no exportados se vuelven a armar con las cuentas nuevas.
-  await db.rpc("accounting_rebuild", { cid, d1: "2000-01-01", d2: "2999-12-31" });
+  await db.rpc("accounting_rebuild", { cid, d1: "2000-01-01", d2: "2999-12-31", p_sources: ["transferencia"] satisfies Source[] });
   revalidatePath("/diarios");
   done("Cuentas de transferencias guardadas");
 }
@@ -60,7 +61,7 @@ export async function saveProrrateoAccount(f: FormData) {
   if (!account || !isAccount(account)) fail("La cuenta del prorrateo debe ser un código como 1.2.03.01.001.");
   const { error } = await db.from("inventory_settings").upsert({ company_id: cid, prorrateo_account: account, prorrateo_account_name: str(f, "prorrateo_account_name") }, { onConflict: "company_id" });
   if (error) fail(error.code === "42703" || error.code === "PGRST204" ? "Falta ejecutar la migración 0038_prorrateo_contrapartida.sql en Supabase." : error);
-  await db.rpc("accounting_rebuild", { cid, d1: "2000-01-01", d2: "2999-12-31" });
+  await db.rpc("accounting_rebuild", { cid, d1: "2000-01-01", d2: "2999-12-31", p_sources: ["prorrateo"] satisfies Source[] });
   revalidatePath("/diarios");
   done("Cuenta del prorrateo guardada");
 }
@@ -80,7 +81,7 @@ export async function saveHarvestAccounts(f: FormData) {
   const { error } = await db.from("inventory_settings").upsert({ company_id: cid, ...row }, { onConflict: "company_id" });
   if (error) fail(error.code === "42703" || error.code === "PGRST204" ? "Falta ejecutar la migración 0048_cosecha_costeo.sql en Supabase." : error);
   // Los diarios de cosechas, mortalidades y cierres no exportados se vuelven a armar con las cuentas nuevas.
-  await db.rpc("accounting_rebuild", { cid, d1: "2000-01-01", d2: "2999-12-31" });
+  await db.rpc("accounting_rebuild", { cid, d1: "2000-01-01", d2: "2999-12-31", p_sources: ["cosecha", "ajuste_corrida"] satisfies Source[] });
   revalidatePath("/diarios");
   done("Cuentas de la cosecha guardadas");
 }
@@ -104,7 +105,7 @@ export async function saveVrAccounts(f: FormData) {
   row.vr_min_weight_g = minW;
   const { error } = await db.from("inventory_settings").upsert({ company_id: cid, ...row }, { onConflict: "company_id" });
   if (error) fail(error.code === "42703" || error.code === "PGRST204" ? "Falta ejecutar la migración 0060_valor_razonable_nic41.sql en Supabase." : error);
-  await db.rpc("accounting_rebuild", { cid, d1: "2000-01-01", d2: "2999-12-31" });
+  await db.rpc("accounting_rebuild", { cid, d1: "2000-01-01", d2: "2999-12-31", p_sources: ["valor_razonable"] satisfies Source[] });
   revalidatePath("/diarios");
   revalidatePath("/costos/valor-razonable");
   done("Cuentas de Valor Razonable (NIC 41) guardadas");

@@ -18,7 +18,7 @@ flowchart LR
 | Fase | Enfoque | Hallazgos cubiertos | Rama propuesta | Riesgo de regresión | Estado |
 | :---: | --- | --- | --- | :---: | :---: |
 | **1** | Seguridad RPC `anon`, `middleware.ts` y fix Vitest Windows | `DB-01`, `DB-06`, `DB-08`, `INF-01`, `INF-02`, `QA-01` | `fix/fase1-seguridad-middleware` | Bajo | Completada |
-| **2** | Índices PostgreSQL, políticas RLS y `accounting_rebuild` | `DB-02`, `DB-03`, `DB-04`, `DB-05`, `DB-07` | `perf/fase2-bd-indices-rls` | Bajo | Pendiente |
+| **2** | Índices PostgreSQL, políticas RLS y `accounting_rebuild` | `DB-02`, `DB-03`, `DB-04`, `DB-05`, `DB-07` | `perf/fase2-bd-indices-rls` | Bajo | Completada |
 | **3** | Rendimiento SSR (`AppLayout`, Streaming, Prefetch) y Error Boundaries | `FE-01`, `FE-02`, `FE-04`, `FE-05` | `perf/fase3-frontend-ssr` | Bajo | Pendiente |
 | **4** | Bundle `/registrar`, Service Worker automático, Excel `maxDuration` y tipado | `FE-03`, `FE-06`, `INF-03`, `QA-02` | `perf/fase4-pwa-bundle-tipos` | Bajo-Medio | Pendiente |
 
@@ -56,7 +56,7 @@ flowchart LR
 **Objetivo:** Eliminar los 65k+ `seq_scan` en `cost_centers`, resolver las 54 alertas `WARN` del Performance Advisor y prevenir futuros timeouts al reconstruir diarios.
 
 ### Tareas concretas
-1. **Migración `supabase/migrations/0064_indices_rls_performance.sql` (`DB-02`, `DB-03`, `DB-04`, `DB-07`)**:
+1. **Migración `supabase/migrations/0068_indices_rls_performance.sql` (`DB-02`, `DB-03`, `DB-04`, `DB-07`)**:
    - Índice `text_pattern_ops` en `cost_centers (company_id, path text_pattern_ops)` para acelerar `LIKE k.path || '.%'` en `corrida_saldos`, `cuadre_corridas`, `cuadre_libro`, `cycles_ledger_cost` y `farm_cif_saldos`.
    - Índices cubridores en FKs críticas: `accounting_entry_lines(entry_id)`, `accounting_entry_lines(company_id)`, `cost_centers(cycle_id)`, `cost_centers(parent_id)`, `cost_centers(farm_id)`, `cost_movements(cost_center_id)`, `cost_movements(cost_element_id)`, `harvest_cost_lines(center_id)`, `bio_transfer_lines(origin_cycle_id, dest_cycle_id)`.
    - Optimizar las 4 políticas `auth_rls_initplan` (`feedings_modify`, `samplings_modify`, `water_modify`, `platform_admins_self`) reemplazando `auth.uid()` por `(select auth.uid())`.
@@ -121,6 +121,6 @@ flowchart LR
 | Fase | PR / Commit | Fecha cierre | Resultado de verificación |
 | :---: | --- | :---: | --- |
 | **Fase 1** | `fix/fase1-seguridad-middleware` | 2026-12-15 | 36/36 suites Vitest (388/388), `tsc` 0 errores, migración `0063` aplicada (`mutable_search_path: 18→0`, `anon_secdef: 56→8`) |
-| **Fase 2** | — | Pendiente | — |
+| **Fase 2** | `perf/fase2-bd-indices-rls` | 2026-12-15 | 36/36 suites Vitest (389/389), `tsc` 0 errores, migración `0068` aplicada (`WARN` Performance Advisor: `54→0`, `unindexed_fks: 84→59`, 7 RPCs `cost_centers` con `Index Cond`, `accounting_rebuild` acotado por `p_sources`) |
 | **Fase 3** | — | Pendiente | — |
 | **Fase 4** | — | Pendiente | — |
