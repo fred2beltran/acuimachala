@@ -12,8 +12,12 @@ async function admin() {
   if (ctx.membership.role !== "admin") redirect("/");
   return { db: ctx.supabase, cid: ctx.membership.company_id, uid: ctx.user.id };
 }
-const go = (periodo: string, key: "ok" | "error", msg: string): never =>
-  redirect(`/diarios?periodo=${periodo}&${key}=${encodeURIComponent(msg)}`);
+/** Vuelve a Diarios con el resultado; `en` = el diario o movimiento donde se pulsó, para mostrarlo ahí. */
+const go = (periodo: string, key: "ok" | "error", msg: string, en?: FormDataEntryValue | null): never => {
+  const donde = typeof en === "string" && /^[a-z0-9_-]{1,80}$/i.test(en) ? `&en=${en}` : "";
+  // t: cada resultado es nuevo aunque el texto se repita, así la página vuelve a ir hasta él.
+  return redirect(`/diarios?periodo=${periodo}&${key}=${encodeURIComponent(msg)}${donde}&t=${Date.now().toString(36)}`);
+};
 const errMsg = (e: { code?: string; message: string }) =>
   ["42P01", "PGRST205", "PGRST202", "42883"].includes(e.code ?? "") ? MISSING
     : e.code === "42501" ? "Solo la administración puede generar diarios." : e.message;
@@ -53,12 +57,12 @@ export async function sendToErp(f: FormData) {
   const { db, cid, uid } = await admin();
   const r = monthRange(String(f.get("periodo") ?? ""));
   const tipo = f.get("tipo");
-  if (!isSource(tipo)) go(r.month, "error", "Tipo de diario desconocido");
+  if (!isSource(tipo)) go(r.month, "error", "Tipo de diario desconocido", f.get("en"));
   const { data: me } = await db.from("memberships").select("cedula").eq("company_id", cid).eq("user_id", uid).maybeSingle();
   const res = await sendJournal(db, cid, { month: r.month, source: tipo as Parameters<typeof sendJournal>[2]["source"], preview: f.get("vista_previa") === "1",
     cedula: (me as { cedula?: string | null } | null)?.cedula ?? null });
   revalidatePath("/diarios");
-  go(r.month, res.ok ? "ok" : "error", res.message);
+  go(r.month, res.ok ? "ok" : "error", res.message, f.get("en"));
 }
 
 /**
@@ -76,7 +80,7 @@ export async function sendEntriesToErp(f: FormData) {
     cedula: (me as { cedula?: string | null } | null)?.cedula ?? null,
   });
   revalidatePath("/diarios");
-  go(r.month, res.ok ? "ok" : "error", res.message);
+  go(r.month, res.ok ? "ok" : "error", res.message, f.get("en"));
 }
 
 /** Anula en el ERP un asiento que grabó la app (o lo revisa, con vista previa). */
@@ -87,5 +91,5 @@ export async function voidErpJournal(f: FormData) {
   const res = await voidJournal(db, cid, { journalId: String(f.get("asiento") ?? ""), preview: f.get("vista_previa") === "1",
     cedula: (me as { cedula?: string | null } | null)?.cedula ?? null });
   revalidatePath("/diarios");
-  go(r.month, res.ok ? "ok" : "error", res.message);
+  go(r.month, res.ok ? "ok" : "error", res.message, f.get("en"));
 }
