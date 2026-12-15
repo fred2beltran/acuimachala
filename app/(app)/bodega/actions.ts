@@ -8,6 +8,7 @@ import { requireCompany } from "@/lib/data";
 import { toPayload, type IssueHeader, type IssueLine, type StockItem } from "@/lib/bodega";
 import { loadWarehouseStock } from "@/lib/inventario-erp";
 import { pushAfterSave, syncIssues, voidInErp } from "@/lib/descargos-erp";
+import { pushEntriesAfterSave } from "@/lib/diarios-erp";
 
 export type SaveResult = { ok: true; id: string; doc_number: number; saved_at: string } | { ok: false; message: string };
 export type ConfirmResult = { ok: true; id: string; doc_number: number; lines: number } | { ok: false; message: string; id?: string; doc_number?: number; items?: StockItem[] };
@@ -56,7 +57,7 @@ export async function confirmIssueAction(id: string | null, header: IssueHeader,
 }
 
 async function confirmIssue(id: string | null, header: IssueHeader, lines: IssueLine[], clientId?: string | null): Promise<ConfirmResult> {
-  const { supabase, membership } = await requireCompany();
+  const { supabase, membership, user } = await requireCompany();
   // Descargo hecho sin señal que ya llegó en un envío anterior (se cortó antes de la respuesta): no se graba dos veces.
   if (!id && clientId) {
     const prev = await supabase.from("feed_issues").select("id, doc_number, status").eq("id", clientId).eq("company_id", membership.company_id).maybeSingle();
@@ -77,7 +78,11 @@ async function confirmIssue(id: string | null, header: IssueHeader, lines: Issue
   const d = data as { id: string; doc_number: number; lines: number };
   revalidatePath("/registrar");
   const cid = membership.company_id;
-  after(() => pushAfterSave(supabase, cid, { issueId: d.id }));
+  // Integración en línea (Ajustes › Diarios en el ERP): tras el egreso, su asiento. En lote (por defecto) no hace nada aquí.
+  after(async () => {
+    await pushAfterSave(supabase, cid, { issueId: d.id });
+    await pushEntriesAfterSave(supabase, cid, user.id, { source: "descargo", sourceId: d.id });
+  });
   return { ok: true, ...d };
 }
 

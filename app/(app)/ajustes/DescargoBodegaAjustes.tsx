@@ -1,7 +1,7 @@
 import { SubmitButton } from "@/components/SubmitButton";
 import type { requireCompany } from "@/lib/data";
 import { ING_MODE_LABEL, INV_MODE_LABEL, type InvMode } from "@/lib/descargos-erp";
-import { ASTO_MODE_LABEL, DEFAULT_TIDU } from "@/lib/diarios-erp";
+import { ASTO_MODE_LABEL, DEFAULT_TIDU, INTEGRACION_LABEL, integracionDe, type Integracion } from "@/lib/diarios-erp";
 import { SOURCES, type Source } from "@/lib/diarios";
 import { saveAstoErp, saveIngErp, saveInvErp, saveSettings, saveWarehouse } from "./bodega-actions";
 
@@ -27,6 +27,8 @@ export async function DescargoBodegaAjustes({ db, cid }: { db: Db; cid: string }
     );
   }
   const st = settings.data as Record<string, any> | null;
+  // Integración en línea o en lote por tipo (0067); sin la columna, la tabla avisa.
+  const integ = st && "erp_asto_integracion" in st ? integracionDe(st.erp_asto_integracion) : null;
   const connections = (conns.data ?? []) as { id: string; name: string; mode: string; last_test_ok: boolean | null }[];
   const warehouses = (whs.data ?? []) as { id: string; erp_code: string; name: string; farm_id: string | null; active: boolean }[];
   const farmList = (farms.data ?? []) as { id: string; code: string; name: string }[];
@@ -154,10 +156,11 @@ export async function DescargoBodegaAjustes({ db, cid }: { db: Db; cid: string }
       <section className="panel" id="diarios-erp" aria-labelledby="diarios-erp-t">
         <header className="panel-head"><h2 id="diarios-erp-t">Diarios en el ERP</h2></header>
         <p className="panel-note">
-          Los diarios entran al ERP como asientos (saeasto y saedasi), igual que cuando el ERP mayoriza: los descargos de bodega en un asiento por
-          mes («Enviar al ERP» en Diarios); siembras, cosechas y prorrateos, uno por movimiento al registrarlo. Los egresos e ingresos de inventario
-          que contabiliza cada asiento quedan mayorizados en el ERP. Antes de grabar se revisa que cuadre, que existan las cuentas y los centros y que
-          el periodo esté abierto. Por agente hace falta la versión 1.11.
+          Los diarios entran al ERP como asientos (saeasto y saedasi), igual que cuando el ERP mayoriza. En la tabla eliges cómo se integra cada
+          movimiento: <b>en línea</b>, el movimiento de inventario y su asiento contable se graban al mismo tiempo, uno por movimiento; <b>en lote</b>,
+          al registrar solo va el inventario y la parte contable la integras tú al cerrar el periodo o cuando lo requieras (un asiento por tipo y mes,
+          «Enviar al ERP» en Diarios). Los egresos e ingresos de inventario que contabiliza cada asiento quedan mayorizados en el ERP. Antes de grabar
+          se revisa que cuadre, que existan las cuentas y los centros y que el periodo esté abierto.
         </p>
         {st && !("erp_asto_mode" in st) ? (
           <p className="panel-body muted">Falta ejecutar la migración <code>0063_diarios_erp.sql</code> en Supabase.</p>
@@ -174,12 +177,32 @@ export async function DescargoBodegaAjustes({ db, cid }: { db: Db; cid: string }
                 <span className="field-hint">MY = mayorizado, como los asientos del ERP.</span>
               </label>
             </div>
-            <div className="form-row">
-              {(Object.keys(SOURCES) as Source[]).map((k) => (
-                <label key={k}>{SOURCES[k]}
-                  <input name={`tidu_${k}`} defaultValue={st?.erp_asto_tidu?.[k] ?? DEFAULT_TIDU[k]} required maxLength={3} pattern="[0-9]{3}" inputMode="numeric" />
-                </label>
-              ))}
+            <div className="table-wrap">
+              <table className="data">
+                <caption className="sr-only">Integración de cada tipo de movimiento con el ERP</caption>
+                <thead>
+                  <tr><th scope="col">Movimiento</th><th scope="col">Integración</th><th scope="col">Tipo de diario (saetidu)</th></tr>
+                </thead>
+                <tbody>
+                  {(Object.keys(SOURCES) as Source[]).map((k) => (
+                    <tr key={k}>
+                      <th scope="row">{SOURCES[k]}</th>
+                      <td>
+                        <label className="sr-only" htmlFor={`integ_${k}`}>Integración de {SOURCES[k]}</label>
+                        {integ ? (
+                          <select id={`integ_${k}`} name={`integ_${k}`} defaultValue={integ[k]}>
+                            {(Object.keys(INTEGRACION_LABEL) as Integracion[]).map((m) => <option key={m} value={m}>{INTEGRACION_LABEL[m]}</option>)}
+                          </select>
+                        ) : <span className="muted">Falta la migración 0067</span>}
+                      </td>
+                      <td>
+                        <label className="sr-only" htmlFor={`tidu_${k}`}>Tipo de diario de {SOURCES[k]}</label>
+                        <input id={`tidu_${k}`} name={`tidu_${k}`} defaultValue={st?.erp_asto_tidu?.[k] ?? DEFAULT_TIDU[k]} required maxLength={3} pattern="[0-9]{3}" inputMode="numeric" size={4} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
             <p className="field-hint">Tipo de diario del ERP (saetidu): egresos 010, ingresos 009 (Freddy); 051 Producción - Diarios y 001 Contabilidad - Diarios para lo que no es inventario.</p>
             <div><SubmitButton>Guardar</SubmitButton></div>

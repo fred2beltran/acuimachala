@@ -1,6 +1,8 @@
 "use server";
 // Transferencias biológicas pre-criadero → piscina: la base reparte el costo, hace el asiento y cierra el lote (0034).
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
+import { pushEntriesAfterSave } from "@/lib/diarios-erp";
 import { redirect } from "next/navigation";
 import { requireCompany } from "@/lib/data";
 import { dayIn } from "@/lib/acciones";
@@ -23,7 +25,7 @@ function refresh() {
 }
 
 export async function createTransfer(f: FormData) {
-  const { supabase, membership } = await requireCompany();
+  const { supabase, membership, user } = await requireCompany();
   if (membership.role !== "admin") redirect(back({ error: "Solo la administración registra transferencias." }));
   let lines: TransferLine[] = [];
   try { lines = JSON.parse(String(f.get("lines") ?? "[]")); } catch { lines = []; }
@@ -39,6 +41,8 @@ export async function createTransfer(f: FormData) {
   });
   if (error) redirect(back({ ...keep, error: friendly(error) }));
   const r = data as { id: string; doc_number: number };
+  // Integración en línea (Ajustes › Diarios en el ERP): su asiento va al ERP después de responder.
+  after(() => pushEntriesAfterSave(supabase, membership.company_id, user.id, { source: "transferencia", sourceId: r.id }));
   refresh();
   redirect(back({ ver: r.id, ok: `Transferencia ${transferLabel(r.doc_number)} registrada` }));
 }

@@ -1,5 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
+import { pushEntriesAfterSave } from "@/lib/diarios-erp";
 import { redirect } from "next/navigation";
 import { requireCompany } from "@/lib/data";
 
@@ -18,11 +20,11 @@ function friendly(e: { code?: string; message: string }) {
 async function admin() {
   const ctx = await requireCompany();
   if (ctx.membership.role !== "admin") redirect("/");
-  return { db: ctx.supabase, cid: ctx.membership.company_id };
+  return { db: ctx.supabase, cid: ctx.membership.company_id, uid: ctx.user.id };
 }
 
 export async function crearValorRazonable(f: FormData) {
-  const { db, cid } = await admin();
+  const { db, cid, uid } = await admin();
   const date = String(f.get("date") ?? "").trim();
   const note = String(f.get("note") ?? "").trim();
   const rawLines = String(f.get("lines_json") ?? "[]");
@@ -39,6 +41,8 @@ export async function crearValorRazonable(f: FormData) {
     p: { date, note, lines },
   });
   if (error) redirect(withMsg("error", friendly(error)));
+  // Integración en línea (Ajustes › Diarios en el ERP): su asiento va al ERP después de responder.
+  after(() => pushEntriesAfterSave(db, cid, uid, { source: "valor_razonable" }));
   revalidatePath(PATH);
   revalidatePath("/diarios");
   redirect(withMsg("ok", "Valuación a Valor Razonable (NIC 41) registrada y diario generado en Diarios"));

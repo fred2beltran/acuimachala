@@ -132,7 +132,7 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
         .neq("accounting_entries.status", "anulado").order("line_no").range(0, 49999)).data ?? []) as unknown as (Line & { entry_id: string; accounting_entries: { source: Source } })[]
     : [];
   const diarios = journalsBySource(monthLines.map((l) => ({ ...l, source: l.accounting_entries.source })));
-  // Siembras, cosechas, prorrateos…: un diario por movimiento, igual que en el ERP (1 a 1). Solo descargos van por lote.
+  // Siembras, cosechas, prorrateos…: un diario por movimiento, igual que en el ERP (1 a 1). Lo que va en lote, según Ajustes (0067).
   const linesByEntry = new Map<string, Line[]>();
   for (const l of monthLines) linesByEntry.set(l.entry_id, [...(linesByEntry.get(l.entry_id) ?? []), l]);
 
@@ -178,7 +178,7 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
   const base = `/diarios?periodo=${r.month}`;
 
   const filas = filasDiarios({
-    month: r.month, to: r.to, entries, erpOn, isBatch,
+    month: r.month, to: r.to, entries, erpOn, isBatch: (x) => isBatch(x, asto),
     journalOf: (id) => entryJournal.get(id), batchJournals: (s) => sent.filter((x) => x.source === s),
   });
   const keys = new Set(filas.map((x) => x.key));
@@ -197,7 +197,7 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
           {activo && (
             <form action={sendAllToErp}>
               <Ocultos month={r.month} en="todo" />
-              <SubmitButton pending="Enviando al ERP…" confirm={`¿Enviar al ERP los ${pendientes} movimientos pendientes del mes? Los descargos entran en un asiento del mes y lo demás, un asiento por movimiento.`}>Enviar {pendientes} al ERP</SubmitButton>
+              <SubmitButton pending="Enviando al ERP…" confirm={`¿Enviar al ERP los ${pendientes} movimientos pendientes del mes? Lo que se integra en lote entra en un asiento del mes por tipo y lo que va en línea, un asiento por movimiento (Ajustes › Diarios en el ERP).`}>Enviar {pendientes} al ERP</SubmitButton>
             </form>
           )}
         </>
@@ -308,7 +308,7 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
           {flash}
           {meta}
           {fila.motivo && <p className="alert">{fila.motivo}</p>}
-          <p className="muted">Los descargos de bodega del mes van juntos en un asiento con fecha {fmtDate(r.to, { year: true })}. Si entra otro descargo con fecha de este mes después de enviarlo, va como una parte nueva.</p>
+          <p className="muted">Este tipo se integra en lote: sus movimientos del mes van juntos en un asiento con fecha {fmtDate(r.to, { year: true })}. Si entra otro con fecha de este mes después de enviarlo, va como una parte nueva. Se cambia en Ajustes › Diarios en el ERP.</p>
           {asientos.map((x) => (
             <div key={x.id} className="drawer-sec">
               <ErpAsiento j={{ ...x, info: { fecha: r.to, ...(x.info ?? {}) } }} inventario lote />
@@ -371,7 +371,7 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
 
     const e = entries.find((x) => `mov-${x.id}` === k)!;
     const j = entryJournal.get(e.id);
-    const lote = isBatch(e.source);
+    const lote = isBatch(e.source, asto);
     const rows = linesByEntry.get(e.id)
       ?? ((await db.from("accounting_entry_lines").select("line_no, account_code, account_name, cost_center_code, debit, credit").eq("entry_id", e.id).order("line_no")).data ?? []) as Line[];
     return (

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_TIDU, entryReference, isBatch, journalReference, toPedidoAsiento } from "./diarios-erp";
+import { batchSources, DEFAULT_INTEGRACION, DEFAULT_TIDU, entryReference, integracionDe, isBatch, journalReference, toPedidoAsiento } from "./diarios-erp";
 
-const S = { mode: "activo" as const, tidu: DEFAULT_TIDU, estado: "MY" };
+const S = { mode: "activo" as const, tidu: DEFAULT_TIDU, estado: "MY", integracion: DEFAULT_INTEGRACION };
 const CONN = { erp_company: "1", erp_branch: "1" };
 const LINES = [
   { line_no: 1, account_code: "1.2.03.01.001", account_name: "ANIMALES VIVOS", cost_center_code: "1.12.001.2612.30", debit: 80, credit: 0 },
@@ -12,6 +12,14 @@ describe("diarios al ERP", () => {
   it("solo el descargo va en lote mensual", () => {
     expect(isBatch("descargo")).toBe(true);
     expect(isBatch("siembra") || isBatch("cosecha") || isBatch("prorrateo")).toBe(false);
+  });
+  it("la tabla de integración manda: cada tipo en línea o en lote", () => {
+    const cfg = { integracion: integracionDe({ descargo: "linea", siembra: "lote", cosecha: "x", otro: "lote" }) };
+    expect(isBatch("descargo", cfg)).toBe(false);
+    expect(isBatch("siembra", cfg)).toBe(true);
+    expect(isBatch("cosecha", cfg)).toBe(false);
+    expect(batchSources(cfg)).toEqual(["siembra"]);
+    expect(batchSources(null)).toEqual(["descargo"]);
   });
   it("referencia por tipo, mes y parte", () => {
     expect(journalReference("2026-12", "descargo", 1)).toBe("ACUIMACHALA DIARIO DESCARGO 2026-12");
