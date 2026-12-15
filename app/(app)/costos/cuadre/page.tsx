@@ -250,7 +250,7 @@ export default async function CuadrePage({ searchParams }: { searchParams: Promi
                         </li>
                       ))}
                     </ul>
-                    <p className="muted"><Link href={`/ciclos/${f.id}#costo-cosechas`}>Abrir la corrida</Link> · <Link href="/diarios">Diarios</Link> · <Link href="/bodega/erp">Bodega › En el ERP</Link></p>
+                    <p className="muted"><Link href={`/ciclos/${f.id}#costo-cosechas`} prefetch={false}>Abrir la corrida</Link> · <Link href="/diarios" prefetch={false}>Diarios</Link> · <Link href="/bodega/erp" prefetch={false}>Bodega › En el ERP</Link></p>
                   </details>
                 ))}
               </div>
@@ -284,7 +284,7 @@ export default async function CuadrePage({ searchParams }: { searchParams: Promi
                       const txt = errs ? (errs === 1 ? "1 diferencia" : `${errs} diferencias`) : h.legacy ? "Histórica" : h.diferencias.length ? "Aviso" : "Cuadra";
                       return (
                         <tr key={h.id}>
-                          <td className="doc-num"><Link href={`/ciclos/${h.fila.id}?tab=historial&editar=harvests.${h.id}`}>{h.doc}</Link></td>
+                          <td className="doc-num"><Link href={`/ciclos/${h.fila.id}?tab=historial&editar=harvests.${h.id}`} prefetch={false}>{h.doc}</Link></td>
                           <td data-l="Fecha">{fmtDate(h.date)}</td>
                           <td data-l="Piscina">{h.fila.pond}<span className="cell-sub">{h.tipo} · {h.presentacion.toLowerCase()}</span></td>
                           <td className="num" data-l="Libras">{fmt(h.lb)}</td>
@@ -313,7 +313,7 @@ function FilaCorrida({ f }: { f: CuadreFila }) {
   return (
     <tr>
       <th scope="row">
-        <Link href={`/ciclos/${f.id}`} className="row-link">{f.pond}</Link>
+        <Link href={`/ciclos/${f.id}`} prefetch={false} className="row-link">{f.pond}</Link>
         <span className="cell-sub">{f.label} · {f.closedAt ? `cerrada ${fmtDate(f.closedAt)}` : "en curso"}</span>
       </th>
       <td className="num">{fmt(f.lb)}</td>

@@ -19,7 +19,7 @@ flowchart LR
 | :---: | --- | --- | --- | :---: | :---: |
 | **1** | Seguridad RPC `anon`, `middleware.ts` y fix Vitest Windows | `DB-01`, `DB-06`, `DB-08`, `INF-01`, `INF-02`, `QA-01` | `fix/fase1-seguridad-middleware` | Bajo | Completada |
 | **2** | Índices PostgreSQL, políticas RLS y `accounting_rebuild` | `DB-02`, `DB-03`, `DB-04`, `DB-05`, `DB-07` | `perf/fase2-bd-indices-rls` | Bajo | Completada |
-| **3** | Rendimiento SSR (`AppLayout`, Streaming, Prefetch) y Error Boundaries | `FE-01`, `FE-02`, `FE-04`, `FE-05` | `perf/fase3-frontend-ssr` | Bajo | Pendiente |
+| **3** | Rendimiento SSR (`AppLayout`, Streaming, Prefetch) y Error Boundaries | `FE-01`, `FE-02`, `FE-04`, `FE-05` | `perf/fase3-frontend-ssr` | Bajo | Completada |
 | **4** | Bundle `/registrar`, Service Worker automático, Excel `maxDuration` y tipado | `FE-03`, `FE-06`, `INF-03`, `QA-02` | `perf/fase4-pwa-bundle-tipos` | Bajo-Medio | Pendiente |
 
 ---
@@ -81,7 +81,7 @@ flowchart LR
 2. **Consolidar consultas de `AppLayout` en `requireCompany()` (`FE-02`)**:
    - Incluir `explain_mode, water_lab, harvest_target_g` en `companies(...)` y `usuario_erp, nombres, apellidos` en `memberships` dentro de `loadCompany()` (`lib/data.ts`, con fallback seguro si faltase alguna columna).
    - Eliminar las 3 consultas redundantes de `app/(app)/layout.tsx:15-19` y la consulta duplicada en `app/(app)/page.tsx:42`.
-   - Crear RPC `pending_action_counts(cid uuid, d date)` (migración `0065_pending_action_counts.sql`) que reemplace las 4 consultas en cascada de `loadPendingCounts` por 1 sola llamada (con `.is("voided_at", null)` corregido y fallback automático).
+   - Crear RPC `pending_action_counts(cid uuid, d date)` (migración `0069_pending_action_counts.sql`) que reemplace las 4 consultas en cascada de `loadPendingCounts` por 1 sola llamada (con filtro `voided_at is null` corregido y fallback automático).
 3. **Reactivar HTML Streaming y controlar prefetches (`FE-01`, `FE-05`)**:
    - Cambiar `htmlLimitedBots: /.*/` en `next.config.ts:12` a bots reales (`/Googlebot|Lighthouse|bingbot|facebookexternalhit|Twitterbot/i`).
    - Agregar `prefetch={false}` en `<Link>` dentro de tablas extensas (`DescargosReport.tsx`, `DiariosLista.tsx`, `cuadre/page.tsx`).
@@ -122,5 +122,5 @@ flowchart LR
 | :---: | --- | :---: | --- |
 | **Fase 1** | `fix/fase1-seguridad-middleware` | 2026-12-15 | 36/36 suites Vitest (388/388), `tsc` 0 errores, migración `0063` aplicada (`mutable_search_path: 18→0`, `anon_secdef: 56→8`) |
 | **Fase 2** | `perf/fase2-bd-indices-rls` | 2026-12-15 | 36/36 suites Vitest (389/389), `tsc` 0 errores, migración `0068` aplicada (`WARN` Performance Advisor: `54→0`, `unindexed_fks: 84→59`, 7 RPCs `cost_centers` con `Index Cond`, `accounting_rebuild` acotado por `p_sources`) |
-| **Fase 3** | — | Pendiente | — |
+| **Fase 3** | `perf/fase3-frontend-ssr` | 2026-12-15 | 37/37 suites Vitest (392/392), `tsc` 0 errores, migración `0069` aplicada (`pending_action_counts`), `AppLayout` e Inicio consolidados en `requireCompany()`, HTML Streaming activo, `prefetch={false}` en tablas extensas y Error Boundaries (`error.tsx`, `global-error.tsx`, `not-found.tsx`) |
 | **Fase 4** | — | Pendiente | — |

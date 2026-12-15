@@ -104,17 +104,31 @@ export async function loadActionData(db: Db, companyId: string) {
 }
 
 /** Piscinas sin registro de hoy (alimento, agua) o de la semana (muestreo), para el menú. */
-export async function loadPendingCounts(db: Db, companyId: string): Promise<Partial<Record<Accion, number>> | null> {
-  const today = dayIn();
+export async function loadPendingCounts(db: Db, companyId: string, today = dayIn()): Promise<Partial<Record<Accion, number>> | null> {
+  // Ruta rápida (migración 0069): 1 sola RPC en vez de 4 consultas en cascada, excluyendo anulados.
+  const rpcRes = await db.rpc("pending_action_counts", { cid: companyId, d: today });
+  if (!rpcRes.error) {
+    const row = (Array.isArray(rpcRes.data) ? rpcRes.data[0] : rpcRes.data) as
+      | { total_cycles?: number | string; alimento?: number | string; agua?: number | string; muestreos?: number | string }
+      | null
+      | undefined;
+    if (!row || Number(row.total_cycles ?? 0) === 0) return null;
+    return {
+      alimento: Number(row.alimento ?? 0),
+      agua: Number(row.agua ?? 0),
+      muestreos: Number(row.muestreos ?? 0),
+    };
+  }
+  // Respaldo para entornos sin la migración 0069: excluye también registros anulados (voided_at).
   const { data: cycles, error } = await db.from("cycles").select("id, stocking_date").eq("company_id", companyId).is("closed_at", null).not("stocking_date", "is", null);
   if (error || !cycles?.length) return null;
   const ids = cycles.map((c) => c.id as string);
   // Medianoche de Ecuador (UTC−5) para las lecturas de agua, que guardan fecha y hora.
   const [feeds, water, samples] = await Promise.all([
-    db.from("feedings").select("cycle_id").in("cycle_id", ids).eq("date", today),
-    db.from("water_readings").select("cycle_id").in("cycle_id", ids).gte("taken_at", `${today}T00:00:00-05:00`),
+    db.from("feedings").select("cycle_id").in("cycle_id", ids).eq("date", today).is("voided_at", null),
+    db.from("water_readings").select("cycle_id").in("cycle_id", ids).gte("taken_at", `${today}T00:00:00-05:00`).is("voided_at", null),
     // El pendiente semanal es el grameo: un conteo de población sin peso no lo cumple.
-    db.from("samplings").select("cycle_id").in("cycle_id", ids).gte("date", addDays(today, -6)).not("avg_weight_g", "is", null),
+    db.from("samplings").select("cycle_id").in("cycle_id", ids).gte("date", addDays(today, -6)).not("avg_weight_g", "is", null).is("voided_at", null),
   ]);
   const col = (r: { data: any[] | null }) => (r.data ?? []).map((x) => x.cycle_id as string);
   return pendingCounts(cycles as { id: string; stocking_date: string }[], { feedToday: col(feeds), waterToday: col(water), sampledWeek: col(samples) }, today);

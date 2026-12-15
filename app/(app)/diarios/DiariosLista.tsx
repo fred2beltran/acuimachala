@@ -133,7 +133,7 @@ export function DiariosLista({ filas, base, activa, erpOn, acciones }: {
                   <tr key={x.key} aria-current={activa === x.key || undefined} className={x.estado === "anulado" ? "is-void" : undefined}>
                     <td className="hide-sm">{fmtDate(x.fecha)}</td>
                     <td>
-                      <Link className="row-link cell-main" href={`${base}&ver=${x.key}`} scroll={false} title={x.doc}>{x.doc}</Link>
+                      <Link className="row-link cell-main" href={`${base}&ver=${x.key}`} prefetch={false} scroll={false} title={x.doc}>{x.doc}</Link>
                       <span className="cell-sub" title={`${x.tipo} · ${x.detalle}`}><span className="tipo-tag">{x.tipo}</span> {x.detalle}</span>
                       <span className="cell-sub show-sm">{fmtDate(x.fecha)}{x.asiento ? ` · ${x.asiento}` : ""}</span>
                       <span className="show-sm lista-sm"><span className={`status ${ESTADO_CLS[x.estado]}`}>{x.estadoTexto}</span><b className="num">USD {money(x.valor)}</b></span>
