@@ -17,11 +17,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
-import { asientoParams, consultaParams, consultarAsientos, grabarAsiento } from "./asientos.mjs";
+import { anularAsiento, anularParams, asientoParams, consultaParams, consultarAsientos, grabarAsiento } from "./asientos.mjs";
 import { centrosCosto, centrosParams } from "./centros-costo.mjs";
 import { anularEgreso, anularParams, costosEgresos, costosParams, movimientoInventario, movimientoParams } from "./movimientos-inventario.mjs";
 
-export const VERSION = "1.12.0";
+export const VERSION = "1.13.0";
 
 // Lee .env sin dependencias (las variables ya definidas tienen prioridad).
 const envFile = join(dirname(fileURLToPath(import.meta.url)), ".env");
@@ -275,7 +275,7 @@ function target(b, permitir) {
   return [null, { host, port, database: String(b.database), user: String(b.user), password: String(b.password ?? ""), ssl_mode: String(b.ssl_mode ?? "disable") }];
 }
 
-export function createAgent({ clave = CLAVE, permitir = PERMITIR, test = probar, inventory = inventario, user = usuario, costCenters = centros, inventoryMove = egreso, inventoryVoid = (t, p) => egreso(t, p, anularEgreso), inventoryCosts = (t, p) => egreso(t, p, costosEgresos), journal = (t, p) => egreso(t, p, grabarAsiento), journalInfo = (t, p) => egreso(t, p, consultarAsientos) } = {}) {
+export function createAgent({ clave = CLAVE, permitir = PERMITIR, test = probar, inventory = inventario, user = usuario, costCenters = centros, inventoryMove = egreso, inventoryVoid = (t, p) => egreso(t, p, anularEgreso), inventoryCosts = (t, p) => egreso(t, p, costosEgresos), journal = (t, p) => egreso(t, p, grabarAsiento), journalInfo = (t, p) => egreso(t, p, consultarAsientos), journalVoid = (t, p) => egreso(t, p, anularAsiento) } = {}) {
   return createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://agente");
     try {
@@ -354,6 +354,15 @@ export function createAgent({ clave = CLAVE, permitir = PERMITIR, test = probar,
         const p = consultaParams(b);
         if (typeof p === "string") return send(res, 400, { ok: false, error: "datos", message: p });
         return send(res, 200, await journalInfo(t, p));
+      }
+      // Anular un asiento que grabó la app (1.13): copia a saeasto_an/saedasi_an, estado AN, inventario a pendiente.
+      if (req.method === "POST" && url.pathname === "/v1/anular-asiento") {
+        const b = await readBody(req);
+        const [err, t] = target(b, permitir);
+        if (err) return send(res, ...err);
+        const p = anularParams(b);
+        if (typeof p === "string") return send(res, 400, { ok: false, error: "datos", message: p });
+        return send(res, 200, await journalVoid(t, p));
       }
       return send(res, 404, { ok: false, error: "ruta", message: "Ruta desconocida" });
     } catch (e) {

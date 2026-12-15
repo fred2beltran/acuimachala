@@ -8,7 +8,7 @@ import { fmt, requireCompany } from "@/lib/data";
 import { CostosTabs } from "../costos/CostosHead";
 import { fmtDate } from "@/lib/format";
 import { entryStatus, entryTotals, journalsBySource, monthRange, monthStatus, sourceDoc, SOURCES, type MonthLine, type Source } from "@/lib/diarios";
-import { markExported, rebuildEntries, sendEntriesToErp, sendToErp } from "./actions";
+import { markExported, rebuildEntries, sendEntriesToErp, sendToErp, voidErpJournal } from "./actions";
 import { astoSettings, checkJournalsInErp, isBatch } from "@/lib/diarios-erp";
 import { ErpAsiento, type ErpJournal } from "./ErpAsiento";
 import { checkErpCosts } from "@/lib/descargos-erp";
@@ -50,6 +50,27 @@ function LinesTable({ rows }: { rows: Line[] }) {
           </tr>
         </tfoot>
       </table>
+    </div>
+  );
+}
+
+/** Anular en el ERP un asiento que grabó la app: vista previa siempre; anular solo con el envío Activo. */
+function AnularAsiento({ id, code, month, activo }: { id: string; code: string | null; month: string; activo: boolean }) {
+  return (
+    <div className="panel-actions">
+      <form action={voidErpJournal}>
+        <input type="hidden" name="periodo" value={month} />
+        <input type="hidden" name="asiento" value={id} />
+        <input type="hidden" name="vista_previa" value="1" />
+        <SubmitButton className="secondary" pending="Revisando en el ERP…">Vista previa de anulación</SubmitButton>
+      </form>
+      {activo && (
+        <form action={voidErpJournal}>
+          <input type="hidden" name="periodo" value={month} />
+          <input type="hidden" name="asiento" value={id} />
+          <SubmitButton className="danger-ghost" pending="Anulando en el ERP…" confirm={`¿Anular el asiento ${code ?? ""} en el ERP? Queda en estado AN, sus movimientos de inventario vuelven a pendiente de contabilizar y el diario vuelve a pendiente de enviar en la app.`}>Anular en el ERP</SubmitButton>
+        </form>
+      )}
     </div>
   );
 }
@@ -254,7 +275,10 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
                           {e.description && <p>{e.description}</p>}
                           {e.missing && e.status !== "anulado" && <p className="alert">{e.missing}</p>}
                           {j ? (
-                            <ErpAsiento j={{ ...j, info: { fecha: e.date, ...(j.info ?? {}) } }} inventario={e.source === "siembra" || e.source === "cosecha"} />
+                            <>
+                              <ErpAsiento j={{ ...j, info: { fecha: e.date, ...(j.info ?? {}) } }} inventario={e.source === "siembra" || e.source === "cosecha"} />
+                              {j.status !== "anulado" && erpOn && <AnularAsiento id={j.id} code={j.asto_code} month={r.month} activo={asto?.mode === "activo"} />}
+                            </>
                           ) : erpOn ? (
                             <p className="muted">{e.exported_at ? "Marcado como exportado sin asiento en el ERP." : e.status === "anulado" ? "Anulado: no va al ERP." : e.status === "incompleto" ? "Aún no está en el ERP: faltan cuentas contables." : "Aún no está en el ERP: se envía solo al grabar el movimiento, o con «Enviar al ERP»."}</p>
                           ) : null}
@@ -265,7 +289,7 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
                             </details>
                           )}
                         </div>
-                        {erpOn && !j && e.status === "listo" && !e.exported_at && (
+                        {erpOn && (!j || j.status === "anulado") && e.status === "listo" && !e.exported_at && (
                           <div className="panel-actions">
                             <form action={sendEntriesToErp}>
                               <input type="hidden" name="periodo" value={r.month} />
@@ -298,7 +322,12 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
                 <LinesTable rows={d.lines} />
                 {asientos.length > 0 && (
                   <div className="panel-body stack">
-                    {asientos.map((x) => <ErpAsiento key={x.id} j={{ ...x, info: { fecha: r.to, ...(x.info ?? {}) } }} inventario lote />)}
+                    {asientos.map((x) => (
+                      <div key={x.id} className="stack">
+                        <ErpAsiento j={{ ...x, info: { fecha: r.to, ...(x.info ?? {}) } }} inventario lote />
+                        {x.status !== "anulado" && erpOn && <AnularAsiento id={x.id} code={x.asto_code} month={r.month} activo={asto?.mode === "activo"} />}
+                      </div>
+                    ))}
                   </div>
                 )}
                 <div className="panel-actions">

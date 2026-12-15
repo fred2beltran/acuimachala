@@ -1,8 +1,8 @@
 // Diarios contables de la app → asiento del ERP (saeasto + saedasi, migración 0063, agente 1.11). Corre solo en el servidor.
 // Un envío = los movimientos listos y sin exportar de un tipo en un mes, sumados por cuenta y centro (consolidateMonth),
 // con la conexión de Bodega › Ajustes (agente o directa) y las consultas fijas de agente/asientos.mjs.
-import { asientoParams, consultaParams, consultarAsientos, grabarAsiento } from "@/agente/asientos.mjs";
-import type { InfoAsiento, PedidoAsiento, RespuestaConsulta, ResultadoAsiento } from "@/agente/asientos.mjs";
+import { anularAsiento, anularParams, asientoParams, consultaParams, consultarAsientos, grabarAsiento } from "@/agente/asientos.mjs";
+import type { InfoAsiento, PedidoAsiento, RespuestaConsulta, ResultadoAnular, ResultadoAsiento } from "@/agente/asientos.mjs";
 import { callErp, type InvMode } from "./descargos-erp";
 import { consolidateMonth, monthRange, sourceDoc, SOURCES, type ConsolidatedLine, type MonthLine, type Source } from "./diarios";
 import { inventoryConnection } from "./inventario-erp";
@@ -272,4 +272,34 @@ export async function checkJournalsInErp(db: Db, companyId: string, codigos: str
     await db.rpc("erp_journal_set_info", { p_company: companyId, p_code: a.codigo, p_info: info ?? { codigo: a.codigo, estado: "NE", estado_nombre: "No está en el ERP" } });
   }
   return { ok: true, asientos: out };
+}
+
+const OLD_AGENT_VOID = "El agente es de una versión anterior: actualízalo a la 1.13 (agente/actualizar.ps1) para anular asientos en el ERP";
+
+/**
+ * Anula en el ERP un asiento que grabó la app (Freddy, 2026-12-15) y lo registra: el asiento queda «anulado» y sus
+ * movimientos vuelven a «pendiente de enviar». Con vista previa (o el envío en vista previa) solo revisa en el ERP.
+ */
+export async function voidJournal(db: Db, companyId: string, f: { journalId: string; preview?: boolean }, fetchImpl: typeof fetch = fetch):
+  Promise<{ ok: boolean; preview: boolean; message: string }> {
+  const s = await astoSettings(db, companyId);
+  const preview = !!f.preview || s?.mode !== "activo";
+  if (!s) return { ok: false, preview, message: "Falta ejecutar la migración 0063_diarios_erp.sql en Supabase" };
+  const { data: j, error } = await db.from("erp_journals").select("id, asto_code, status").eq("company_id", companyId).eq("id", f.journalId).maybeSingle();
+  if (error || !j) return { ok: false, preview, message: error?.message ?? "No se encontró el asiento" };
+  const jr = j as { id: string; asto_code: string | null; status: string };
+  if (jr.status === "anulado") return { ok: true, preview, message: `El asiento ${jr.asto_code} ya estaba anulado` };
+  const { conn, error: connErr } = await inventoryConnection(db, companyId);
+  if (!conn) return { ok: false, preview, message: connErr ?? "Elige la conexión del ERP en Bodega › Ajustes" };
+  const pedido = anularParams({ empresa: conn.erp_company, sucursal: conn.erp_branch, codigo: jr.asto_code, modo: preview ? "vista_previa" : "activo" });
+  if (typeof pedido === "string") return { ok: false, preview, message: pedido };
+  const res = await callErp(conn, "/v1/anular-asiento", pedido, (c) => anularAsiento(c, pedido), fetchImpl, OLD_AGENT_VOID);
+  if (!res.ok) return { ok: false, preview, message: res.message };
+  const out = res.body as ResultadoAnular;
+  if (out.estado === "error") return { ok: false, preview, message: out.mensaje };
+  if (out.estado === "se_anularia") return { ok: true, preview, message: `Vista previa: ${out.mensaje}. No se escribió en el ERP` };
+  const { data: n, error: vErr } = await db.rpc("erp_journal_void", { p_company: companyId, p_journal: jr.id, p_message: out.mensaje });
+  if (vErr) return { ok: false, preview, message: `${out.mensaje}, pero la app no pudo registrarlo (${vErr.message}); vuelve a pulsar Anular, no se repite en el ERP` };
+  const m = Number(n) || 0;
+  return { ok: true, preview, message: `${out.mensaje}. ${m} ${m === 1 ? "movimiento volvió" : "movimientos volvieron"} a pendiente de enviar` };
 }

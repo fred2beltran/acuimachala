@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireCompany } from "@/lib/data";
 import { isSource, monthRange, sourceDoc } from "@/lib/diarios";
-import { sendEntries, sendJournal } from "@/lib/diarios-erp";
+import { sendEntries, sendJournal, voidJournal } from "@/lib/diarios-erp";
 
 const MISSING = "Falta ejecutar las migraciones 0023_cuentas_contables_producto.sql y 0024_diarios_por_movimiento.sql en Supabase.";
 
@@ -75,6 +75,15 @@ export async function sendEntriesToErp(f: FormData) {
     source: isSource(tipo) ? tipo : undefined, month: r.month, entryId: entry, preview: f.get("vista_previa") === "1",
     cedula: (me as { cedula?: string | null } | null)?.cedula ?? null,
   });
+  revalidatePath("/diarios");
+  go(r.month, res.ok ? "ok" : "error", res.message);
+}
+
+/** Anula en el ERP un asiento que grabó la app (o lo revisa, con vista previa). */
+export async function voidErpJournal(f: FormData) {
+  const { db, cid } = await admin();
+  const r = monthRange(String(f.get("periodo") ?? ""));
+  const res = await voidJournal(db, cid, { journalId: String(f.get("asiento") ?? ""), preview: f.get("vista_previa") === "1" });
   revalidatePath("/diarios");
   go(r.month, res.ok ? "ok" : "error", res.message);
 }
