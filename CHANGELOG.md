@@ -7,7 +7,14 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
-## 0.55.0 — sin publicar
+## 0.55.1 — sin publicar
+
+Agente 1.13.1, sin migración.
+
+- El agente 1.13.0 no arrancaba: `anularParams` se importaba dos veces en `agente.mjs` (de `asientos.mjs` y de `movimientos-inventario.mjs`) y Node daba SyntaxError. El de asientos ahora se importa como `anularAsientoParams` (lo encontró la revisión en el equipo de Freddy).
+- Nueva prueba: cada `.mjs` del agente pasa `node --check` y `agente.mjs` se importa con Node (vitest no detectaba el error).
+
+## 0.55.0
 
 Migración: `0066_anular_asiento.sql`. Agente 1.13.0 (`grants_1.13.sql`).
 
