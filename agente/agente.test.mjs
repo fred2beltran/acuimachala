@@ -362,7 +362,7 @@ describe("costo recalculado por el ERP (agente 1.7)", () => {
 import { execFileSync } from "node:child_process";
 import { readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath as aRuta } from "node:url";
+import { fileURLToPath as aRuta, pathToFileURL } from "node:url";
 describe("el agente arranca con Node", () => {
   const dir = dirname(aRuta(import.meta.url));
   for (const f of readdirSync(dir).filter((n) => n.endsWith(".mjs") && !n.endsWith(".test.mjs"))) {
@@ -371,7 +371,8 @@ describe("el agente arranca con Node", () => {
     });
   }
   it("se puede importar con Node (imports y nombres)", () => {
-    const out = execFileSync(process.execPath, ["--input-type=module", "-e", `import(${JSON.stringify(join(dir, "agente.mjs"))}).then((m) => console.log(m.VERSION))`], { stdio: "pipe", env: { ...process.env, CLAVE_AGENTE: "" } }).toString().trim();
+    const entryUrl = pathToFileURL(join(dir, "agente.mjs")).href;
+    const out = execFileSync(process.execPath, ["--input-type=module", "-e", `import(${JSON.stringify(entryUrl)}).then((m) => console.log(m.VERSION))`], { stdio: "pipe", env: { ...process.env, CLAVE_AGENTE: "" } }).toString().trim();
     expect(out).toMatch(/^\d+\.\d+\.\d+$/);
   });
 });
