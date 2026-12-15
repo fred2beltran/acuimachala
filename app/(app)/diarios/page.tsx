@@ -6,12 +6,15 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { fmt, requireCompany } from "@/lib/data";
 import { CostosTabs } from "../costos/CostosHead";
 import { fmtDate } from "@/lib/format";
-import { entryStatus, entryTotals, journalsBySource, monthRange, monthStatus, sourceDoc, SOURCES, type MonthLine, type Source } from "@/lib/diarios";
-import { markExported, rebuildEntries, sendEntriesToErp, sendToErp, voidErpJournal } from "./actions";
+import { entryStatus, entryTotals, journalsBySource, monthRange, sourceDoc, SOURCES, type MonthLine, type Source } from "@/lib/diarios";
+import { markExported, rebuildEntries, sendAllToErp, sendEntriesToErp, sendToErp, voidErpJournal } from "./actions";
 import { astoSettings, checkJournalsInErp, isBatch } from "@/lib/diarios-erp";
 import { ErpAsiento, type ErpJournal } from "./ErpAsiento";
 import { ResultFlash } from "./ResultFlash";
 import { checkErpCosts } from "@/lib/descargos-erp";
+import { FilterForm } from "@/components/FilterForm";
+import { ESTADO_CLS, filasDiarios } from "@/lib/diarios-lista";
+import { DiariosLista } from "./DiariosLista";
 
 export const metadata: Metadata = { title: "Diarios contables" };
 export const dynamic = "force-dynamic";
@@ -30,13 +33,13 @@ function LinesTable({ rows }: { rows: Line[] }) {
     <div className="table-wrap">
       <table className="data">
         <thead>
-          <tr><th scope="col">Cuenta</th><th scope="col">Centro de costo ERP</th><th scope="col" className="num">Débito</th><th scope="col" className="num">Crédito</th></tr>
+          <tr><th scope="col">Cuenta</th><th scope="col" className="hide-sm">Centro de costo ERP</th><th scope="col" className="num">Débito</th><th scope="col" className="num">Crédito</th></tr>
         </thead>
         <tbody>
           {rows.map((l) => (
             <tr key={l.line_no}>
-              <td><span className="cell-main">{l.account_code ?? "Sin cuenta"}</span>{l.account_name && <span className="cell-sub">{l.account_name}</span>}</td>
-              <td>{l.cost_center_code ?? ""}</td>
+              <td><span className="cell-main">{l.account_code ?? "Sin cuenta"}</span>{l.account_name && <span className="cell-sub">{l.account_name}</span>}{l.cost_center_code && <span className="cell-sub show-sm">Centro {l.cost_center_code}</span>}</td>
+              <td className="hide-sm">{l.cost_center_code ?? ""}</td>
               <td className="num">{fmt(Number(l.debit), 2)}</td>
               <td className="num">{fmt(Number(l.credit), 2)}</td>
             </tr>
@@ -44,7 +47,8 @@ function LinesTable({ rows }: { rows: Line[] }) {
         </tbody>
         <tfoot>
           <tr>
-            <th scope="row" colSpan={2}>Totales{t.balanced ? "" : " (no cuadra)"}</th>
+            <th scope="row" colSpan={2} className="hide-sm">Totales{t.balanced ? "" : " (no cuadra)"}</th>
+            <th scope="row" className="show-sm-cell">Totales{t.balanced ? "" : " (no cuadra)"}</th>
             <td className="num"><b>{fmt(t.debit, 2)}</b></td>
             <td className="num"><b>{fmt(t.credit, 2)}</b></td>
           </tr>
@@ -77,9 +81,30 @@ function AnularAsiento({ id, code, month, activo, en }: { id: string; code: stri
   );
 }
 
+/** "2026-12", ±1 → "2027-01". */
+function otroMes(month: string, d: number) {
+  const [y, m] = month.split("-").map(Number);
+  const t = new Date(Date.UTC(y, m - 1 + d, 1));
+  return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+const mesTexto = (month: string) => `${MESES[Number(month.slice(5, 7)) - 1]} de ${month.slice(0, 4)}`;
+
+/** Campos ocultos comunes de los formularios de envío: mes y dónde mostrar el resultado. */
+function Ocultos({ month, en, extra = {} }: { month: string; en: string; extra?: Record<string, string> }) {
+  return (
+    <>
+      <input type="hidden" name="periodo" value={month} />
+      <input type="hidden" name="en" value={en} />
+      {Object.entries(extra).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
+    </>
+  );
+}
+
 /**
- * Diarios previos para el ERP: uno por tipo de movimiento en el mes (Descargo de bodega, Siembra, Prorrateo…),
- * con fecha del último día. Debajo, el detalle por movimiento para revisar de dónde sale cada valor.
+ * Diarios contables como listado (Freddy, 2026-12-15): resumen del mes que filtra, buscador, tipo y vista por diario o
+ * por movimiento. Los descargos de bodega van en un diario por mes y lo demás, un diario por movimiento; cada fila
+ * abre su detalle en el panel lateral (?ver=diario-<tipo> | mov-<id>) con el asiento del ERP, las acciones y las líneas.
  */
 export default async function DiariosPage({ searchParams }: { searchParams: Promise<Search> }) {
   const sp = await searchParams;
@@ -106,8 +131,6 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
         .eq("company_id", cid).gte("accounting_entries.date", r.from).lte("accounting_entries.date", r.to)
         .neq("accounting_entries.status", "anulado").order("line_no").range(0, 49999)).data ?? []) as unknown as (Line & { entry_id: string; accounting_entries: { source: Source } })[]
     : [];
-  const order = Object.keys(SOURCES);
-  const byType = [...entries].sort((a, b) => order.indexOf(a.source) - order.indexOf(b.source));
   const diarios = journalsBySource(monthLines.map((l) => ({ ...l, source: l.accounting_entries.source })));
   // Siembras, cosechas, prorrateos…: un diario por movimiento, igual que en el ERP (1 a 1). Solo descargos van por lote.
   const linesByEntry = new Map<string, Line[]>();
@@ -140,7 +163,6 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
     } else erpCheck = `No se pudo consultar el ERP: ${live.message}`;
   }
   // Asiento de cada movimiento (solo con 0063).
-  const entryAsto = new Map<string, string>();
   const entryJournal = new Map<string, Sent>();
   if (asto && entries.length) {
     const byId = new Map(sent.map((x) => [x.id, x]));
@@ -148,34 +170,83 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
       .not("erp_journal_id", "is", null).range(0, 4999)).data ?? []) as { id: string; erp_journal_id: string }[];
     for (const x of ej) {
       const j = byId.get(x.erp_journal_id);
-      if (j?.asto_code) { entryAsto.set(x.id, j.asto_code); entryJournal.set(x.id, j); }
+      if (j?.asto_code) entryJournal.set(x.id, j);
     }
   }
   const erpOn = !!asto && asto.mode !== "apagado";
+  const activo = asto?.mode === "activo";
+  const base = `/diarios?periodo=${r.month}`;
 
-  const here = `/diarios?periodo=${r.month}`;
-  const open = sp.ver ? entries.find((e) => e.id === sp.ver) : undefined;
-  const lines = open
-    ? ((await db.from("accounting_entry_lines").select("line_no, account_code, account_name, cost_center_code, debit, credit").eq("entry_id", open.id).order("line_no")).data ?? []) as Line[]
-    : [];
+  const filas = filasDiarios({
+    month: r.month, to: r.to, entries, erpOn, isBatch,
+    journalOf: (id) => entryJournal.get(id), batchJournals: (s) => sent.filter((x) => x.source === s),
+  });
+  const keys = new Set(filas.map((x) => x.key));
+  // El panel se abre con ?ver=; después de una acción, con ?en= (el resultado sale dentro del panel donde se pulsó).
+  const verKey = sp.ver && keys.has(sp.ver) ? sp.ver : sp.en && keys.has(sp.en) ? sp.en : undefined;
+  const pendientes = live.filter((e) => e.status === "listo" && !e.exported_at).length;
+
+  const acciones = (
+    <>
+      {erpOn && pendientes > 0 && (
+        <>
+          <form action={sendAllToErp}>
+            <Ocultos month={r.month} en="todo" extra={{ vista_previa: "1" }} />
+            <SubmitButton className="secondary" pending="Revisando en el ERP…">Vista previa</SubmitButton>
+          </form>
+          {activo && (
+            <form action={sendAllToErp}>
+              <Ocultos month={r.month} en="todo" />
+              <SubmitButton pending="Enviando al ERP…" confirm={`¿Enviar al ERP los ${pendientes} movimientos pendientes del mes? Los descargos entran en un asiento del mes y lo demás, un asiento por movimiento.`}>Enviar {pendientes} al ERP</SubmitButton>
+            </form>
+          )}
+        </>
+      )}
+      <details className="menu-mas">
+        <summary>Más</summary>
+        <div className="menu-mas-pop">
+          <form action={rebuildEntries}>
+            <input type="hidden" name="periodo" value={r.month} />
+            <SubmitButton pending="Actualizando…">Actualizar diarios del mes</SubmitButton>
+          </form>
+          {filas.length > 0 && <a href={`/diarios/excel?periodo=${r.month}`}>Descargar el mes en Excel</a>}
+          {sent.length > 0 && <Link href={`${base}&erp=1`}>Consultar estado en el ERP</Link>}
+          {!erpOn && pendientes > 0 && (
+            <form action={markExported}>
+              <input type="hidden" name="periodo" value={r.month} />
+              <SubmitButton pending="Marcando…" confirm="¿Marcar todos los diarios listos del mes como exportados? Sus movimientos ya no se volverán a armar.">Marcar el mes como exportado</SubmitButton>
+            </form>
+          )}
+          <Link href="/cuentas-contables">Cuentas contables</Link>
+        </div>
+      </details>
+    </>
+  );
 
   return (
     <>
       <div className="page-head">
         <div>
           <h1>Diarios contables</h1>
-          <p className="page-sub">Los descargos de bodega van en un diario por mes; siembras, cosechas, prorrateos y lo demás, un diario por movimiento. Cada diario es un asiento en el ERP, con su código, fecha y estado.</p>
+          <p className="page-sub">Cada diario es un asiento en el ERP. Pulsa una fila para ver sus líneas, enviarlo, consultarlo o anularlo.</p>
         </div>
         {!missingTable && (
-          <form className="page-actions" method="get">
-            <label className="sr-only" htmlFor="periodo">Mes</label>
-            <input id="periodo" type="month" name="periodo" defaultValue={r.month} />
-            <button className="secondary">Ver</button>
-          </form>
+          <nav className="mes-nav" aria-label="Mes">
+            <Link className="icon-btn" href={`/diarios?periodo=${otroMes(r.month, -1)}`} aria-label={`Mes anterior: ${mesTexto(otroMes(r.month, -1))}`}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="m15 6-6 6 6 6" /></svg>
+            </Link>
+            <FilterForm key={r.month} className="mes-nav" label="Elegir mes">
+              <label className="sr-only" htmlFor="periodo">Mes</label>
+              <input id="periodo" type="month" name="periodo" defaultValue={r.month} />
+            </FilterForm>
+            <Link className="icon-btn" href={`/diarios?periodo=${otroMes(r.month, 1)}`} aria-label={`Mes siguiente: ${mesTexto(otroMes(r.month, 1))}`}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+            </Link>
+          </nav>
         )}
       </div>
       <CostosTabs active="/diarios" />
-      {!open && (!sp.en || !(entries.some((e) => `mov-${e.id}` === sp.en) || diarios.some((d) => `diario-${d.source}` === sp.en))) && <ResultFlash key={sp.t} ok={sp.ok} error={sp.error} />}
+      {!verKey && <ResultFlash key={sp.t} ok={sp.ok} error={sp.error} />}
 
       {missingTable ? (
         <div className="panel empty"><p>Falta ejecutar las migraciones <code>0023_cuentas_contables_producto.sql</code> y <code>0024_diarios_por_movimiento.sql</code> en el editor SQL de Supabase.</p></div>
@@ -196,249 +267,150 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
           )}
           {incomplete.length > 0 && (
             <section className="notice amarillo stack" role="status">
-              <p><b>{incomplete.length} {incomplete.length === 1 ? "movimiento sin cuentas" : "movimientos sin cuentas"}: hay diarios del mes sin completar.</b> Configúralas en <Link href="/cuentas-contables">Cuentas contables</Link> y luego pulsa «Actualizar diarios del mes».</p>
+              <p><b>{incomplete.length} {incomplete.length === 1 ? "movimiento sin cuentas" : "movimientos sin cuentas"}.</b> Configúralas en <Link href="/cuentas-contables">Cuentas contables</Link> y luego usa «Más › Actualizar diarios del mes».</p>
             </section>
           )}
 
-          <div className="page-actions">
-            <form action={rebuildEntries}>
-              <input type="hidden" name="periodo" value={r.month} />
-              <SubmitButton className="secondary" pending="Actualizando…">Actualizar diarios del mes</SubmitButton>
-            </form>
-            {diarios.length > 1 && <a className="btn btn-ghost" href={`/diarios/excel?periodo=${r.month}`}>Descargar todos en Excel</a>}
-            {sent.length > 0 && <Link className="btn btn-ghost" href={`${`/diarios?periodo=${r.month}`}&erp=1`}>Consultar en el ERP</Link>}
-          </div>
-
-          {diarios.length === 0 && (
-            <section className="panel">
-              <p className="panel-body empty">No hay movimientos en este mes. Los diarios se arman con los descargos confirmados, las siembras, los prorrateos, las transferencias y las cosechas; para los movimientos anteriores a esta opción pulsa «Actualizar diarios del mes».</p>
-            </section>
-          )}
-
-          {diarios.map((d) => {
-            const own = entries.filter((e) => e.source === d.source);
-            const st = monthStatus(own);
-            const pending = own.filter((e) => e.status !== "anulado" && !e.exported_at).length;
-            const blocked = own.some((e) => e.status === "incompleto" && !e.exported_at);
-            const doc = sourceDoc(r.month, d.source);
-            const asientos = sent.filter((x) => x.source === d.source);
-            const lote = isBatch(d.source);
-            if (!lote) {
-              const movs = own.filter((e) => e.status !== "anulado" || entryJournal.has(e.id));
-              const enErp = movs.filter((e) => entryJournal.has(e.id)).length;
-              return (
-                <section key={d.source} className="stack" aria-labelledby={`diario-${d.source}`}>
-                  <section className="panel">
-                    <header className="panel-head">
-                      <h2 id={`diario-${d.source}`}>Diarios de {(SOURCES[d.source] ?? d.source).toLowerCase()} · {r.month.slice(5, 7)}/{r.month.slice(0, 4)}</h2>
-                      <span className="count">{movs.length}</span>
-                      <span className={`status ${st.cls}`}>{st.text}</span>
-                    </header>
-                    {sp.en === `diario-${d.source}` && <div className="panel-body"><ResultFlash key={sp.t} ok={sp.ok} error={sp.error} /></div>}
-                    <p className="panel-body">Un diario por movimiento, con su propio asiento en el ERP{erpOn ? `: ${enErp} de ${movs.length} ya están en el ERP` : ""}.</p>
-                    <div className="panel-actions">
-                      <a className="btn btn-ghost" href={`/diarios/excel?periodo=${r.month}&tipo=${d.source}`}>Descargar Excel</a>
-                      {pending > 0 && erpOn && (
-                        <>
-                          <form action={sendEntriesToErp}>
-                            <input type="hidden" name="periodo" value={r.month} />
-                    <input type="hidden" name="en" value={`diario-${d.source}`} />
-                            <input type="hidden" name="tipo" value={d.source} />
-                            <input type="hidden" name="vista_previa" value="1" />
-                            <SubmitButton className="secondary" pending="Revisando en el ERP…">Vista previa en el ERP</SubmitButton>
-                          </form>
-                          {asto?.mode === "activo" && (
-                            <form action={sendEntriesToErp}>
-                              <input type="hidden" name="periodo" value={r.month} />
-                    <input type="hidden" name="en" value={`diario-${d.source}`} />
-                              <input type="hidden" name="tipo" value={d.source} />
-                              <SubmitButton pending="Enviando al ERP…" confirm={`¿Enviar al ERP los ${pending} movimientos pendientes? Cada uno entra como su propio asiento ${asto.tidu[d.source]}.`}>Enviar pendientes al ERP</SubmitButton>
-                            </form>
-                          )}
-                        </>
-                      )}
-                      {pending > 0 && !blocked && !erpOn && (
-                        <form action={markExported}>
-                          <input type="hidden" name="periodo" value={r.month} />
-                    <input type="hidden" name="en" value={`diario-${d.source}`} />
-                          <input type="hidden" name="tipo" value={d.source} />
-                          <SubmitButton className="secondary" pending="Marcando…" confirm={`¿Marcar los diarios de ${(SOURCES[d.source] ?? d.source).toLowerCase()} del mes como exportados? Sus movimientos ya no se volverán a armar.`}>Marcar como exportados</SubmitButton>
-                        </form>
-                      )}
-                    </div>
-                  </section>
-                  {movs.map((e) => {
-                    const est = entryStatus(e);
-                    const j = entryJournal.get(e.id);
-                    const rows = linesByEntry.get(e.id) ?? [];
-                    return (
-                      <section key={e.id} className="panel" aria-labelledby={`mov-${e.id}`}>
-                        <header className="panel-head">
-                          <h3 id={`mov-${e.id}`}>{SOURCES[e.source] ?? e.source} {e.doc ?? ""} · {fmtDate(e.date)}</h3>
-                          <span className={`status ${est.cls}`}>{est.text}</span>
-                        </header>
-                        <div className="panel-body stack">
-                          {sp.en === `mov-${e.id}` && <ResultFlash key={sp.t} ok={sp.ok} error={sp.error} />}
-                          {e.description && <p>{e.description}</p>}
-                          {e.missing && e.status !== "anulado" && <p className="alert">{e.missing}</p>}
-                          {j ? (
-                            <>
-                              <ErpAsiento j={{ ...j, info: { fecha: e.date, ...(j.info ?? {}) } }} inventario={e.source === "siembra" || e.source === "cosecha"} />
-                              {j.status !== "anulado" && erpOn && <AnularAsiento id={j.id} code={j.asto_code} month={r.month} activo={asto?.mode === "activo"} en={`mov-${e.id}`} />}
-                            </>
-                          ) : erpOn ? (
-                            <p className="muted">{e.exported_at ? "Marcado como exportado sin asiento en el ERP." : e.status === "anulado" ? "Anulado: no va al ERP." : e.status === "incompleto" ? "Aún no está en el ERP: faltan cuentas contables." : "Aún no está en el ERP: se envía solo al grabar el movimiento, o con «Enviar al ERP»."}</p>
-                          ) : null}
-                          {rows.length > 0 && (
-                            <details>
-                              <summary>Líneas del diario ({rows.length}) · USD {fmt(Number(e.total_debit), 2)}</summary>
-                              <LinesTable rows={rows} />
-                            </details>
-                          )}
-                        </div>
-                        {erpOn && (!j || j.status === "anulado") && e.status === "listo" && !e.exported_at && (
-                          <div className="panel-actions">
-                            <form action={sendEntriesToErp}>
-                              <input type="hidden" name="periodo" value={r.month} />
-                    <input type="hidden" name="en" value={`mov-${e.id}`} />
-                              <input type="hidden" name="entry" value={e.id} />
-                              <input type="hidden" name="vista_previa" value="1" />
-                              <SubmitButton className="secondary" pending="Revisando en el ERP…">Vista previa en el ERP</SubmitButton>
-                            </form>
-                            {asto?.mode === "activo" && (
-                              <form action={sendEntriesToErp}>
-                                <input type="hidden" name="periodo" value={r.month} />
-                    <input type="hidden" name="en" value={`mov-${e.id}`} />
-                                <input type="hidden" name="entry" value={e.id} />
-                                <SubmitButton pending="Enviando al ERP…">Enviar al ERP</SubmitButton>
-                              </form>
-                            )}
-                          </div>
-                        )}
-                      </section>
-                    );
-                  })}
-                </section>
-              );
-            }
-            return (
-              <section key={d.source} className="panel" aria-labelledby={`diario-${d.source}`}>
-                <header className="panel-head">
-                  <h2 id={`diario-${d.source}`}>{doc} · {fmtDate(r.to)}</h2>
-                  <span className="count">{own.filter((e) => e.status !== "anulado").length}</span>
-                  <span className={`status ${st.cls}`}>{st.text}</span>
-                </header>
-                {sp.en === `diario-${d.source}` && <div className="panel-body"><ResultFlash key={sp.t} ok={sp.ok} error={sp.error} /></div>}
-                <LinesTable rows={d.lines} />
-                {asientos.length > 0 && (
-                  <div className="panel-body stack">
-                    {asientos.map((x) => (
-                      <div key={x.id} className="stack">
-                        <ErpAsiento j={{ ...x, info: { fecha: r.to, ...(x.info ?? {}) } }} inventario lote />
-                        {x.status !== "anulado" && erpOn && <AnularAsiento id={x.id} code={x.asto_code} month={r.month} activo={asto?.mode === "activo"} en={`diario-${d.source}`} />}
-                      </div>
-                    ))}
-                  </div>
-                )}
-                <div className="panel-actions">
-                  <a className="btn btn-ghost" href={`/diarios/excel?periodo=${r.month}&tipo=${d.source}`}>Descargar Excel</a>
-                  {pending > 0 && !blocked && erpOn && (
-                    <>
-                      <form action={sendToErp}>
-                        <input type="hidden" name="periodo" value={r.month} />
-                    <input type="hidden" name="en" value={`diario-${d.source}`} />
-                        <input type="hidden" name="tipo" value={d.source} />
-                        <input type="hidden" name="vista_previa" value="1" />
-                        <SubmitButton className="secondary" pending="Revisando en el ERP…">Vista previa en el ERP</SubmitButton>
-                      </form>
-                      {asto?.mode === "activo" && (
-                        <form action={sendToErp}>
-                          <input type="hidden" name="periodo" value={r.month} />
-                    <input type="hidden" name="en" value={`diario-${d.source}`} />
-                          <input type="hidden" name="tipo" value={d.source} />
-                          <SubmitButton pending="Enviando al ERP…" confirm={`¿Enviar el ${doc} al ERP? Se graba como asiento ${asto.tidu[d.source]} y sus movimientos quedan como exportados.`}>Enviar al ERP</SubmitButton>
-                        </form>
-                      )}
-                    </>
-                  )}
-                  {pending > 0 && !blocked && !erpOn && (
-                    <form action={markExported}>
-                      <input type="hidden" name="periodo" value={r.month} />
-                    <input type="hidden" name="en" value={`diario-${d.source}`} />
-                      <input type="hidden" name="tipo" value={d.source} />
-                      <SubmitButton className="secondary" pending="Marcando…" confirm={`¿Marcar el ${doc} como exportado? Sus movimientos ya no se volverán a armar.`}>Marcar como exportado</SubmitButton>
-                    </form>
-                  )}
-                </div>
-              </section>
-            );
-          })}
-          {diarios.length > 0 && <p className="page-sub">Exportado: el diario ya no cambia aunque cambien las cuentas. Si después entra un movimiento de ese tipo con fecha de ese mes, su diario vuelve a quedar pendiente{erpOn ? " y se envía al ERP como una parte nueva, solo con lo que faltaba" : ""}.</p>}
-
-          {entries.length > 0 && (
-            <section className="panel" aria-labelledby="detalle">
-              <header className="panel-head"><h2 id="detalle">Movimientos del mes</h2><span className="count">{entries.length}</span></header>
-              <div className="table-wrap">
-                <table className="data">
-                  <thead>
-                    <tr>
-                      <th scope="col">Fecha</th><th scope="col">Documento</th><th scope="col">Movimiento</th><th scope="col">Detalle</th>
-                      <th scope="col" className="num">Valor</th><th scope="col">Estado</th>{erpOn && <th scope="col">Asiento ERP</th>}<th scope="col"><span className="sr-only">Acciones</span></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {byType.map((e) => {
-                      const st = entryStatus(e);
-                      return (
-                        <tr key={e.id}>
-                          <td>{fmtDate(e.date)}</td>
-                          <td>{e.doc}</td>
-                          <td>{SOURCES[e.source] ?? e.source}</td>
-                          <td><span className="cell-main">{e.description}</span>{e.missing && e.status !== "anulado" && <span className="cell-sub">{e.missing}</span>}</td>
-                          <td className="num">{fmt(Number(e.total_debit), 2)}</td>
-                          <td><span className={`status ${st.cls}`}>{st.text}</span></td>
-                          {erpOn && <td>{entryAsto.get(e.id) ?? ""}</td>}
-                          <td className="row-actions"><Link className="btn btn-ghost btn-sm" href={`${here}&ver=${e.id}`} scroll={false}>Ver</Link></td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </section>
+          <DiariosLista filas={filas} base={base} activa={verKey} erpOn={erpOn} acciones={acciones} />
+          {filas.length === 0 && (
+            <p className="page-sub">Los diarios se arman con los descargos confirmados, las siembras, los prorrateos, las transferencias y las cosechas. Para movimientos anteriores a esta opción usa «Más › Actualizar diarios del mes».</p>
           )}
         </>
       )}
 
-      {open && (
-        <Drawer title={`${open.doc ?? "Movimiento"} · ${fmtDate(open.date)}`} closeHref={here}>
-          <p><span className={`status ${entryStatus(open).cls}`}>{entryStatus(open).text}</span> {open.description}</p>
-          {open.missing && open.status !== "anulado" && <p className="alert">{open.missing}</p>}
-          <p className="panel-note">Así entra este movimiento en el {sourceDoc(r.month, open.source)}.</p>
-          <LinesTable rows={lines} />
-          {entryJournal.get(open.id) && (
-            <ErpAsiento j={{ ...entryJournal.get(open.id)!, info: { fecha: open.date, ...(entryJournal.get(open.id)!.info ?? {}) } }}
-              inventario={["siembra", "cosecha"].includes(open.source)} />
-          )}
-          {erpOn && !isBatch(open.source) && open.status === "listo" && !open.exported_at && (
-            <div className="panel-actions">
-              <form action={sendEntriesToErp}>
-                <input type="hidden" name="periodo" value={r.month} />
-                <input type="hidden" name="entry" value={open.id} />
-                <input type="hidden" name="vista_previa" value="1" />
-                <SubmitButton className="secondary" pending="Revisando en el ERP…">Vista previa en el ERP</SubmitButton>
-              </form>
-              {asto?.mode === "activo" && (
-                <form action={sendEntriesToErp}>
-                  <input type="hidden" name="periodo" value={r.month} />
-                  <input type="hidden" name="entry" value={open.id} />
-                  <SubmitButton pending="Enviando al ERP…">Enviar al ERP</SubmitButton>
-                </form>
-              )}
-            </div>
-          )}
-        </Drawer>
-      )}
+      {verKey && <Detalle k={verKey} />}
     </>
   );
+
+  /** Panel lateral de un diario (lote) o de un movimiento. */
+  async function Detalle({ k }: { k: string }) {
+    const fila = filas.find((x) => x.key === k)!;
+    const flash = sp.en === k ? <ResultFlash key={sp.t} ok={sp.ok} error={sp.error} /> : null;
+    const meta = (
+      <p className="drawer-meta">
+        <span className={`status ${ESTADO_CLS[fila.estado]}`}>{fila.estadoTexto}</span>
+        <span>{fila.tipo}</span>
+        <span>{fmtDate(fila.fecha, { year: true })}</span>
+        <span className="num">USD {fmt(fila.valor, 2)}</span>
+      </p>
+    );
+
+    if (k.startsWith("diario-")) {
+      const source = k.slice(7) as Source;
+      const d = diarios.find((x) => x.source === source);
+      const own = entries.filter((e) => e.source === source);
+      const pend = own.filter((e) => e.status !== "anulado" && !e.exported_at).length;
+      const blocked = own.some((e) => e.status === "incompleto" && !e.exported_at);
+      const asientos = sent.filter((x) => x.source === source);
+      const doc = sourceDoc(r.month, source);
+      return (
+        <Drawer title={doc} closeHref={base} wide>
+          {flash}
+          {meta}
+          {fila.motivo && <p className="alert">{fila.motivo}</p>}
+          <p className="muted">Los descargos de bodega del mes van juntos en un asiento con fecha {fmtDate(r.to, { year: true })}. Si entra otro descargo con fecha de este mes después de enviarlo, va como una parte nueva.</p>
+          {asientos.map((x) => (
+            <div key={x.id} className="drawer-sec">
+              <ErpAsiento j={{ ...x, info: { fecha: r.to, ...(x.info ?? {}) } }} inventario lote />
+              {x.status !== "anulado" && erpOn && <AnularAsiento id={x.id} code={x.asto_code} month={r.month} activo={activo} en={k} />}
+            </div>
+          ))}
+          <div className="drawer-acciones">
+            {pend > 0 && !blocked && erpOn && (
+              <>
+                <form action={sendToErp}>
+                  <Ocultos month={r.month} en={k} extra={{ tipo: source, vista_previa: "1" }} />
+                  <SubmitButton className="secondary" pending="Revisando en el ERP…">Vista previa en el ERP</SubmitButton>
+                </form>
+                {activo && (
+                  <form action={sendToErp}>
+                    <Ocultos month={r.month} en={k} extra={{ tipo: source }} />
+                    <SubmitButton pending="Enviando al ERP…" confirm={`¿Enviar el ${doc} al ERP? Se graba como asiento ${asto?.tidu[source]} y sus movimientos quedan como exportados.`}>Enviar al ERP</SubmitButton>
+                  </form>
+                )}
+              </>
+            )}
+            {pend > 0 && !blocked && !erpOn && (
+              <form action={markExported}>
+                <Ocultos month={r.month} en={k} extra={{ tipo: source }} />
+                <SubmitButton className="secondary" pending="Marcando…" confirm={`¿Marcar el ${doc} como exportado? Sus movimientos ya no se volverán a armar.`}>Marcar como exportado</SubmitButton>
+              </form>
+            )}
+            <a className="btn btn-ghost" href={`/diarios/excel?periodo=${r.month}&tipo=${source}`}>Descargar Excel</a>
+          </div>
+          {d && (
+            <section className="drawer-sec" aria-labelledby="sec-lineas">
+              <h3 id="sec-lineas">Líneas del diario ({d.lines.length})</h3>
+              <LinesTable rows={d.lines} />
+            </section>
+          )}
+          <section className="drawer-sec" aria-labelledby="sec-movs">
+            <h3 id="sec-movs">Movimientos que lo forman ({own.length})</h3>
+            <div className="table-wrap">
+              <table className="data">
+                <thead><tr><th scope="col">Documento</th><th scope="col">Fecha</th><th scope="col" className="num">Valor</th><th scope="col">Estado</th></tr></thead>
+                <tbody>
+                  {own.map((e) => {
+                    const st = entryStatus(e);
+                    return (
+                      <tr key={e.id}>
+                        <td><Link className="row-link cell-main" href={`${base}&ver=mov-${e.id}`} scroll={false}>{e.doc ?? "—"}</Link>{e.description && <span className="cell-sub">{e.description}</span>}</td>
+                        <td>{fmtDate(e.date)}</td>
+                        <td className="num">{fmt(Number(e.total_debit), 2)}</td>
+                        <td><span className={`status ${st.cls}`}>{st.text}</span></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </Drawer>
+      );
+    }
+
+    const e = entries.find((x) => `mov-${x.id}` === k)!;
+    const j = entryJournal.get(e.id);
+    const lote = isBatch(e.source);
+    const rows = linesByEntry.get(e.id)
+      ?? ((await db.from("accounting_entry_lines").select("line_no, account_code, account_name, cost_center_code, debit, credit").eq("entry_id", e.id).order("line_no")).data ?? []) as Line[];
+    return (
+      <Drawer title={`${SOURCES[e.source] ?? e.source} ${e.doc ?? ""}`.trim()} closeHref={base} wide>
+        {flash}
+        {meta}
+        {e.description && <p>{e.description}</p>}
+        {fila.motivo && <p className="alert">{fila.motivo}</p>}
+        {lote && (
+          <p className="muted">Este descargo va dentro del <Link href={`${base}&ver=diario-${e.source}`} scroll={false}>{sourceDoc(r.month, e.source)}</Link>{j?.asto_code ? `, asiento ${j.asto_code}` : ""}.</p>
+        )}
+        {!lote && j && (
+          <div className="drawer-sec">
+            <ErpAsiento j={{ ...j, info: { fecha: e.date, ...(j.info ?? {}) } }} inventario={e.source === "siembra" || e.source === "cosecha"} />
+            {j.status !== "anulado" && erpOn && <AnularAsiento id={j.id} code={j.asto_code} month={r.month} activo={activo} en={k} />}
+          </div>
+        )}
+        {!lote && !j && erpOn && (
+          <p className="muted">{e.exported_at ? "Marcado como exportado sin asiento en el ERP." : e.status === "anulado" ? "Anulado: no va al ERP." : e.status === "incompleto" ? "Aún no está en el ERP: faltan cuentas contables." : "Aún no está en el ERP: se envía solo al grabar el movimiento, o desde aquí."}</p>
+        )}
+        {!lote && erpOn && (!j || j.status === "anulado") && e.status === "listo" && !e.exported_at && (
+          <div className="drawer-acciones">
+            <form action={sendEntriesToErp}>
+              <Ocultos month={r.month} en={k} extra={{ entry: e.id, vista_previa: "1" }} />
+              <SubmitButton className="secondary" pending="Revisando en el ERP…">Vista previa en el ERP</SubmitButton>
+            </form>
+            {activo && (
+              <form action={sendEntriesToErp}>
+                <Ocultos month={r.month} en={k} extra={{ entry: e.id }} />
+                <SubmitButton pending="Enviando al ERP…">Enviar al ERP</SubmitButton>
+              </form>
+            )}
+          </div>
+        )}
+        <section className="drawer-sec" aria-labelledby="sec-lineas">
+          <h3 id="sec-lineas">Líneas del diario ({rows.length})</h3>
+          {rows.length ? <LinesTable rows={rows} /> : <p className="muted">Sin líneas: el movimiento está anulado o le faltan cuentas.</p>}
+        </section>
+      </Drawer>
+    );
+  }
 }
