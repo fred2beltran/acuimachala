@@ -7,6 +7,12 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.52.1 — sin publicar
+
+- Agente 1.11.1: en `saesecu` el ERP guarda el código completo del asiento (tipo + mes + 8 dígitos) en `secu_asi_comp` y `secu_dia_comp`, los dos iguales (consulta de Freddy del 2026-12-15). El agente guarda ahora el código en los dos; antes `secu_dia_comp` solo sumaba 1 a su propio valor y podía quedar distinto.
+
+Sin migraciones.
+
 ## 0.52.0 — sin publicar
 
 Freddy (2026-12-15): insertar los diarios contables en el ERP de la forma más transparente posible, sin pasar por Excel.

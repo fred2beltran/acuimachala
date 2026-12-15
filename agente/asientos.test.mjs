@@ -151,7 +151,13 @@ describe("grabarAsiento", () => {
     const c = fakeClient({ secu: null });
     const r = await grabarAsiento(c, asientoParams(PEDIDO));
     expect(r.codigo).toBe("0101200000008");
-    expect(c.log.find((x) => x.sql === AS_SECU_INSERT_SQL).values.slice(6)).toEqual(["00000008", "00000001"]);
+    expect(c.log.find((x) => x.sql === AS_SECU_INSERT_SQL).values.slice(6)).toEqual(["0101200000008", "0101200000008"]);
+  });
+  it("saesecu con el código completo (como en el ERP de Freddy): guarda el código en los dos", async () => {
+    const c = fakeClient({ secu: { asiento: "0101200000016", diario: "0101200000016" } });
+    const r = await grabarAsiento(c, asientoParams(PEDIDO));
+    expect(r.codigo).toBe("0101200000017");
+    expect(c.log.find((x) => x.sql === AS_SECU_UPDATE_SQL).values.slice(6)).toEqual(["0101200000017", "0101200000017"]);
   });
   it("sin saesecu legible: activo no graba, vista previa avisa", async () => {
     expect((await grabarAsiento(fakeClient({ sinSecu: true }), asientoParams(PEDIDO))).mensaje).toMatch(/saesecu/);

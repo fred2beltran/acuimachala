@@ -323,9 +323,13 @@ export async function grabarAsiento(client, p) {
     ]);
     // Secuencial guardado en saesecu (con el mismo largo que tenía).
     const numTxt = String(Number(codigo.slice(5)));
-    const asiTxt = secu && /^\d{13}$/.test(limpio(secu.asiento)) ? codigo : numTxt.padStart(Math.max(8, limpio(secu?.asiento).length), "0");
-    if (secu) await client.query(AS_SECU_UPDATE_SQL, [...secuVals, asiTxt, diario]);
-    else await client.query(AS_SECU_INSERT_SQL, [...secuVals, asiTxt, diario]);
+    // En el ERP de Freddy saesecu guarda el código completo (tipo + mes + 8 dígitos) en secu_asi_comp y secu_dia_comp,
+    // y los dos van iguales (consulta del 2026-12-15): se guardan los dos con el código del asiento.
+    const completo = !secu || /^\d{13}$/.test(limpio(secu.asiento));
+    const asiTxt = completo ? codigo : numTxt.padStart(Math.max(8, limpio(secu?.asiento).length), "0");
+    const diaTxt = completo ? codigo : diario;
+    if (secu) await client.query(AS_SECU_UPDATE_SQL, [...secuVals, asiTxt, diaTxt]);
+    else await client.query(AS_SECU_INSERT_SQL, [...secuVals, asiTxt, diaTxt]);
     // Movimientos de inventario contabilizados por este asiento: mayorizados, como los deja el ERP.
     let marcados = 0;
     for (const c of p.comprobantes) {
