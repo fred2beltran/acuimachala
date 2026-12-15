@@ -7,7 +7,13 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
-## 0.55.1 — sin publicar
+## 0.55.2 — sin publicar
+
+Sin migración.
+
+- Diarios: el resultado de «Vista previa en el ERP», «Enviar al ERP», «Anular en el ERP» y «Marcar como exportado» sale dentro del diario o movimiento donde se pulsó, y la página baja (o sube) hasta él. Antes salía arriba de todo y, con la página abajo, no se veía (Freddy, 2026-12-15). Si se repite la misma acción, vuelve a ir hasta el aviso.
+
+## 0.55.1
 
 Agente 1.13.1, sin migración.
 

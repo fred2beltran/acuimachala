@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Drawer } from "@/components/Drawer";
-import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { fmt, requireCompany } from "@/lib/data";
 import { CostosTabs } from "../costos/CostosHead";
@@ -11,13 +10,14 @@ import { entryStatus, entryTotals, journalsBySource, monthRange, monthStatus, so
 import { markExported, rebuildEntries, sendEntriesToErp, sendToErp, voidErpJournal } from "./actions";
 import { astoSettings, checkJournalsInErp, isBatch } from "@/lib/diarios-erp";
 import { ErpAsiento, type ErpJournal } from "./ErpAsiento";
+import { ResultFlash } from "./ResultFlash";
 import { checkErpCosts } from "@/lib/descargos-erp";
 
 export const metadata: Metadata = { title: "Diarios contables" };
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-type Search = { periodo?: string; ver?: string; ok?: string; error?: string; erp?: string };
+type Search = { periodo?: string; ver?: string; ok?: string; error?: string; erp?: string; en?: string; t?: string };
 type Entry = {
   id: string; source: Source; date: string; doc: string | null; description: string | null; status: string; missing: string | null;
   total_debit: number; total_credit: number; exported_at: string | null;
@@ -55,12 +55,13 @@ function LinesTable({ rows }: { rows: Line[] }) {
 }
 
 /** Anular en el ERP un asiento que grabó la app: vista previa siempre; anular solo con el envío Activo. */
-function AnularAsiento({ id, code, month, activo }: { id: string; code: string | null; month: string; activo: boolean }) {
+function AnularAsiento({ id, code, month, activo, en }: { id: string; code: string | null; month: string; activo: boolean; en: string }) {
   return (
     <div className="panel-actions">
       <form action={voidErpJournal}>
         <input type="hidden" name="periodo" value={month} />
         <input type="hidden" name="asiento" value={id} />
+        <input type="hidden" name="en" value={en} />
         <input type="hidden" name="vista_previa" value="1" />
         <SubmitButton className="secondary" pending="Revisando en el ERP…">Vista previa de anulación</SubmitButton>
       </form>
@@ -68,6 +69,7 @@ function AnularAsiento({ id, code, month, activo }: { id: string; code: string |
         <form action={voidErpJournal}>
           <input type="hidden" name="periodo" value={month} />
           <input type="hidden" name="asiento" value={id} />
+        <input type="hidden" name="en" value={en} />
           <SubmitButton className="danger-ghost" pending="Anulando en el ERP…" confirm={`¿Anular el asiento ${code ?? ""} en el ERP? Queda en estado AN, sus movimientos de inventario vuelven a pendiente de contabilizar y el diario vuelve a pendiente de enviar en la app.`}>Anular en el ERP</SubmitButton>
         </form>
       )}
@@ -173,7 +175,7 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
         )}
       </div>
       <CostosTabs active="/diarios" />
-      {!open && <Flash ok={sp.ok} error={sp.error} />}
+      {!open && (!sp.en || !(entries.some((e) => `mov-${e.id}` === sp.en) || diarios.some((d) => `diario-${d.source}` === sp.en))) && <ResultFlash key={sp.t} ok={sp.ok} error={sp.error} />}
 
       {missingTable ? (
         <div className="panel empty"><p>Falta ejecutar las migraciones <code>0023_cuentas_contables_producto.sql</code> y <code>0024_diarios_por_movimiento.sql</code> en el editor SQL de Supabase.</p></div>
@@ -232,6 +234,7 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
                       <span className="count">{movs.length}</span>
                       <span className={`status ${st.cls}`}>{st.text}</span>
                     </header>
+                    {sp.en === `diario-${d.source}` && <div className="panel-body"><ResultFlash key={sp.t} ok={sp.ok} error={sp.error} /></div>}
                     <p className="panel-body">Un diario por movimiento, con su propio asiento en el ERP{erpOn ? `: ${enErp} de ${movs.length} ya están en el ERP` : ""}.</p>
                     <div className="panel-actions">
                       <a className="btn btn-ghost" href={`/diarios/excel?periodo=${r.month}&tipo=${d.source}`}>Descargar Excel</a>
@@ -239,6 +242,7 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
                         <>
                           <form action={sendEntriesToErp}>
                             <input type="hidden" name="periodo" value={r.month} />
+                    <input type="hidden" name="en" value={`diario-${d.source}`} />
                             <input type="hidden" name="tipo" value={d.source} />
                             <input type="hidden" name="vista_previa" value="1" />
                             <SubmitButton className="secondary" pending="Revisando en el ERP…">Vista previa en el ERP</SubmitButton>
@@ -246,6 +250,7 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
                           {asto?.mode === "activo" && (
                             <form action={sendEntriesToErp}>
                               <input type="hidden" name="periodo" value={r.month} />
+                    <input type="hidden" name="en" value={`diario-${d.source}`} />
                               <input type="hidden" name="tipo" value={d.source} />
                               <SubmitButton pending="Enviando al ERP…" confirm={`¿Enviar al ERP los ${pending} movimientos pendientes? Cada uno entra como su propio asiento ${asto.tidu[d.source]}.`}>Enviar pendientes al ERP</SubmitButton>
                             </form>
@@ -255,6 +260,7 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
                       {pending > 0 && !blocked && !erpOn && (
                         <form action={markExported}>
                           <input type="hidden" name="periodo" value={r.month} />
+                    <input type="hidden" name="en" value={`diario-${d.source}`} />
                           <input type="hidden" name="tipo" value={d.source} />
                           <SubmitButton className="secondary" pending="Marcando…" confirm={`¿Marcar los diarios de ${(SOURCES[d.source] ?? d.source).toLowerCase()} del mes como exportados? Sus movimientos ya no se volverán a armar.`}>Marcar como exportados</SubmitButton>
                         </form>
@@ -272,12 +278,13 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
                           <span className={`status ${est.cls}`}>{est.text}</span>
                         </header>
                         <div className="panel-body stack">
+                          {sp.en === `mov-${e.id}` && <ResultFlash key={sp.t} ok={sp.ok} error={sp.error} />}
                           {e.description && <p>{e.description}</p>}
                           {e.missing && e.status !== "anulado" && <p className="alert">{e.missing}</p>}
                           {j ? (
                             <>
                               <ErpAsiento j={{ ...j, info: { fecha: e.date, ...(j.info ?? {}) } }} inventario={e.source === "siembra" || e.source === "cosecha"} />
-                              {j.status !== "anulado" && erpOn && <AnularAsiento id={j.id} code={j.asto_code} month={r.month} activo={asto?.mode === "activo"} />}
+                              {j.status !== "anulado" && erpOn && <AnularAsiento id={j.id} code={j.asto_code} month={r.month} activo={asto?.mode === "activo"} en={`mov-${e.id}`} />}
                             </>
                           ) : erpOn ? (
                             <p className="muted">{e.exported_at ? "Marcado como exportado sin asiento en el ERP." : e.status === "anulado" ? "Anulado: no va al ERP." : e.status === "incompleto" ? "Aún no está en el ERP: faltan cuentas contables." : "Aún no está en el ERP: se envía solo al grabar el movimiento, o con «Enviar al ERP»."}</p>
@@ -293,6 +300,7 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
                           <div className="panel-actions">
                             <form action={sendEntriesToErp}>
                               <input type="hidden" name="periodo" value={r.month} />
+                    <input type="hidden" name="en" value={`mov-${e.id}`} />
                               <input type="hidden" name="entry" value={e.id} />
                               <input type="hidden" name="vista_previa" value="1" />
                               <SubmitButton className="secondary" pending="Revisando en el ERP…">Vista previa en el ERP</SubmitButton>
@@ -300,6 +308,7 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
                             {asto?.mode === "activo" && (
                               <form action={sendEntriesToErp}>
                                 <input type="hidden" name="periodo" value={r.month} />
+                    <input type="hidden" name="en" value={`mov-${e.id}`} />
                                 <input type="hidden" name="entry" value={e.id} />
                                 <SubmitButton pending="Enviando al ERP…">Enviar al ERP</SubmitButton>
                               </form>
@@ -319,13 +328,14 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
                   <span className="count">{own.filter((e) => e.status !== "anulado").length}</span>
                   <span className={`status ${st.cls}`}>{st.text}</span>
                 </header>
+                {sp.en === `diario-${d.source}` && <div className="panel-body"><ResultFlash key={sp.t} ok={sp.ok} error={sp.error} /></div>}
                 <LinesTable rows={d.lines} />
                 {asientos.length > 0 && (
                   <div className="panel-body stack">
                     {asientos.map((x) => (
                       <div key={x.id} className="stack">
                         <ErpAsiento j={{ ...x, info: { fecha: r.to, ...(x.info ?? {}) } }} inventario lote />
-                        {x.status !== "anulado" && erpOn && <AnularAsiento id={x.id} code={x.asto_code} month={r.month} activo={asto?.mode === "activo"} />}
+                        {x.status !== "anulado" && erpOn && <AnularAsiento id={x.id} code={x.asto_code} month={r.month} activo={asto?.mode === "activo"} en={`diario-${d.source}`} />}
                       </div>
                     ))}
                   </div>
@@ -336,6 +346,7 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
                     <>
                       <form action={sendToErp}>
                         <input type="hidden" name="periodo" value={r.month} />
+                    <input type="hidden" name="en" value={`diario-${d.source}`} />
                         <input type="hidden" name="tipo" value={d.source} />
                         <input type="hidden" name="vista_previa" value="1" />
                         <SubmitButton className="secondary" pending="Revisando en el ERP…">Vista previa en el ERP</SubmitButton>
@@ -343,6 +354,7 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
                       {asto?.mode === "activo" && (
                         <form action={sendToErp}>
                           <input type="hidden" name="periodo" value={r.month} />
+                    <input type="hidden" name="en" value={`diario-${d.source}`} />
                           <input type="hidden" name="tipo" value={d.source} />
                           <SubmitButton pending="Enviando al ERP…" confirm={`¿Enviar el ${doc} al ERP? Se graba como asiento ${asto.tidu[d.source]} y sus movimientos quedan como exportados.`}>Enviar al ERP</SubmitButton>
                         </form>
@@ -352,6 +364,7 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
                   {pending > 0 && !blocked && !erpOn && (
                     <form action={markExported}>
                       <input type="hidden" name="periodo" value={r.month} />
+                    <input type="hidden" name="en" value={`diario-${d.source}`} />
                       <input type="hidden" name="tipo" value={d.source} />
                       <SubmitButton className="secondary" pending="Marcando…" confirm={`¿Marcar el ${doc} como exportado? Sus movimientos ya no se volverán a armar.`}>Marcar como exportado</SubmitButton>
                     </form>
