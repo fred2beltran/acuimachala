@@ -7,6 +7,8 @@ type Row = MonthLine & {
   accounting_entries: { date: string; doc: string | null; source: Source; description: string | null };
 };
 
+export const maxDuration = 60;
+
 /**
  * Diarios previos del mes para el ERP, uno por tipo de movimiento, en el formato del asiento modelo y con fecha del
  * último día del mes. Con `tipo` (descargo, siembra, prorrateo…): hoja "Diario" de ese tipo y su "Detalle".

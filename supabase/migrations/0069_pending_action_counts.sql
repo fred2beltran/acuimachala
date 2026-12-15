@@ -60,3 +60,7 @@ $$;
 
 revoke all on function public.pending_action_counts(uuid, date) from public, anon;
 grant execute on function public.pending_action_counts(uuid, date) to authenticated;
+
+notify pgrst, 'reload schema';
+
+insert into public.schema_migrations (version, name) values ('0069', 'pending_action_counts') on conflict (version) do nothing;

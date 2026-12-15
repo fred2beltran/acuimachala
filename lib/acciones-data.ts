@@ -26,6 +26,35 @@ export type ActionCycle = {
 export type HarvestBrief = { doc_number: number | null; date: string; harvest_type: string | null; pounds: number };
 export type FarmOption = { id: string; label: string };
 
+type RawActionCycle = {
+  id: string;
+  pond_id: string;
+  stocking_date: string;
+  start_date?: string | null;
+  larvae_stocked: number | string;
+  ponds: { name: string; hectares: number | string } | null;
+};
+type RawFeedRow = {
+  cycle_id: string;
+  date: string;
+  kg: number | string;
+  bags?: number | string | null;
+  rations?: number | string | null;
+  voided_at?: string | null;
+};
+type RawPondFarm = { id: string; farm_id: string | null };
+type RawSamplingRow = { cycle_id: string; date: string; avg_weight_g: number | string | null };
+type RawWaterRow = { cycle_id: string; taken_at: string; oxygen_mg_l: number | string | null };
+type RawHarvestRow = {
+  cycle_id: string;
+  doc_number?: number | null;
+  date: string;
+  harvest_type?: string | null;
+  pounds: number | string;
+  voided_at?: string | null;
+};
+type CycleIdRow = { cycle_id: string };
+
 const naturalPond = (a: { pond: string }, b: { pond: string }) => a.pond.localeCompare(b.pond, "es", { numeric: true });
 
 /** Corridas abiertas con lo que hace falta para registrar y validar por acción. */
@@ -36,9 +65,9 @@ export async function loadActionData(db: Db, companyId: string) {
     db.from("cycles").select("*, ponds(name, hectares)").eq("company_id", companyId).is("closed_at", null).not("stocking_date", "is", null),
     db.from("farms").select("id, code, name").eq("company_id", companyId).order("code"),
   ]);
-  const raw = (cyclesRes.data ?? []) as any[];
-  const ids = raw.map((c) => c.id as string);
-  const pondIds = raw.map((c) => c.pond_id as string);
+  const raw = (cyclesRes.data ?? []) as unknown as RawActionCycle[];
+  const ids = raw.map((c) => c.id);
+  const pondIds = raw.map((c) => c.pond_id);
   const since = addDays(today, -8);
   // Sin la migración 0009 no hay camaroneras; sin la 0011, el alimento no tiene sacos ni raciones.
   const readFeeds = (cols: string) => db.from("feedings").select(cols).in("cycle_id", ids).gte("date", since).limit(5000);
@@ -51,20 +80,26 @@ export async function loadActionData(db: Db, companyId: string) {
         db.from("water_readings").select("cycle_id, taken_at, oxygen_mg_l").in("cycle_id", ids).gte("taken_at", `${addDays(today, -14)}T00:00:00-05:00`).order("taken_at", { ascending: false }).limit(3000),
       ])
     : [null, null, null, null, null];
-  let feedRows = (feedsFull?.data ?? []) as any[];
-  if (feedsFull?.error) feedRows = (((await readFeeds("cycle_id, date, kg")).data) ?? []) as any[];
+  let feedRows = (feedsFull?.data ?? []) as unknown as RawFeedRow[];
+  if (feedsFull?.error) feedRows = ((await readFeeds("cycle_id, date, kg")).data ?? []) as unknown as RawFeedRow[];
   feedRows = feedRows.filter((f) => !f.voided_at);
 
-  const farmOf = new Map<string, string | null>(pondFarm?.error ? [] : (pondFarm?.data ?? []).map((p: any) => [p.id, p.farm_id ?? null]));
+  const farmOf = new Map<string, string | null>(
+    pondFarm?.error ? [] : ((pondFarm?.data ?? []) as unknown as RawPondFarm[]).map((p) => [p.id, p.farm_id ?? null]),
+  );
   const lastSampling = new Map<string, { date: string; avg_weight_g: number }>();
   // Último grameo: los muestreos solo de población (sin peso) no cuentan.
-  for (const s of (samplings?.data ?? []) as any[]) if (s.avg_weight_g != null && !lastSampling.has(s.cycle_id)) lastSampling.set(s.cycle_id, s);
+  for (const s of (samplings?.data ?? []) as unknown as RawSamplingRow[]) {
+    if (s.avg_weight_g != null && !lastSampling.has(s.cycle_id)) {
+      lastSampling.set(s.cycle_id, { date: s.date, avg_weight_g: Number(s.avg_weight_g) });
+    }
+  }
   const lastWater = new Map<string, { taken_at: string; oxygen_mg_l: number | null }>();
-  for (const w of (water?.data ?? []) as any[])
+  for (const w of (water?.data ?? []) as unknown as RawWaterRow[])
     if (!lastWater.has(w.cycle_id)) lastWater.set(w.cycle_id, { taken_at: w.taken_at, oxygen_mg_l: w.oxygen_mg_l == null ? null : Number(w.oxygen_mg_l) });
   // Sin las columnas de 0011/0048 la lectura falla: queda sin detalle (sin aviso de cosecha final).
-  const harvestRows = (harvests?.error ? [] : harvests?.data ?? []) as any[];
-  const harvested = new Set(harvestRows.map((h) => h.cycle_id as string));
+  const harvestRows = (harvests?.error ? [] : harvests?.data ?? []) as unknown as RawHarvestRow[];
+  const harvested = new Set(harvestRows.map((h) => h.cycle_id));
   const harvestsOf = new Map<string, HarvestBrief[]>();
   for (const h of harvestRows) {
     if (h.voided_at) continue;
@@ -130,6 +165,6 @@ export async function loadPendingCounts(db: Db, companyId: string, today = dayIn
     // El pendiente semanal es el grameo: un conteo de población sin peso no lo cumple.
     db.from("samplings").select("cycle_id").in("cycle_id", ids).gte("date", addDays(today, -6)).not("avg_weight_g", "is", null).is("voided_at", null),
   ]);
-  const col = (r: { data: any[] | null }) => (r.data ?? []).map((x) => x.cycle_id as string);
+  const col = (r: { data: CycleIdRow[] | null }) => (r.data ?? []).map((x) => x.cycle_id);
   return pendingCounts(cycles as { id: string; stocking_date: string }[], { feedToday: col(feeds), waterToday: col(water), sampledWeek: col(samples) }, today);
 }

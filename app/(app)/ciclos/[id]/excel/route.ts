@@ -3,6 +3,8 @@ import { loadCycleData, requireCompany, today } from "@/lib/data";
 import { cycleSheets, fileName } from "@/lib/export";
 import { toXlsx, xlsxResponse } from "@/lib/xlsx";
 
+export const maxDuration = 60;
+
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { supabase, memberships } = await requireCompany();

@@ -10,6 +10,8 @@ const N2 = "#,##0.00";
 const N3 = "#,##0.000";
 const r = (n: number | null | undefined, d = 2) => (n == null || !Number.isFinite(n) ? null : Number(n.toFixed(d)));
 
+export const maxDuration = 60;
+
 /** Cuadre de producción en Excel, con los filtros de la pantalla: corridas, cosechas y diferencias. Solo administración. */
 export async function GET(req: Request) {
   const { supabase, membership } = await requireCompany();

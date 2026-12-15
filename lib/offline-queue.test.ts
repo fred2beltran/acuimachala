@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
-import { buildRow, syncQueue, type Insert, type Pending } from "./offline-queue";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { buildRow, load, QUEUE_EVENT, QUEUE_KEY, save, syncQueue, type Insert, type Pending } from "./offline-queue";
 
 const item = (id: string, kind: Pending["kind"] = "feedings"): Pending => ({
   id, kind, company_id: "c1", cycle_id: "y1", pond: "P1", row: { date: "2026-12-01", kg: 10 }, saved_at: "2026-12-01T10:00:00Z",
@@ -55,5 +57,44 @@ describe("syncQueue", () => {
     expect(r.sent).toBe(1);
     expect(r.remaining).toHaveLength(1);
     expect(r.remaining[0].error).toMatch(/permiso/);
+  });
+  it("cola vacía no ejecuta inserts y PGRST301 se trata como sin señal", async () => {
+    const insert = vi.fn(async () => ({ error: { code: "PGRST301", message: "JWT/network" } }));
+    expect(await syncQueue([], insert)).toEqual({ sent: 0, remaining: [], offline: false });
+    expect(insert).not.toHaveBeenCalled();
+
+    const r = await syncQueue([item("h1", "harvests"), item("w1", "water_readings")], insert);
+    expect(r.offline).toBe(true);
+    expect(r.sent).toBe(0);
+    expect(r.remaining.map((p) => p.id)).toEqual(["h1", "w1"]);
+  });
+  it("load/save manejan almacenamiento corrupto, cuota llena y evento de cola", () => {
+    const store = new Map<string, string>();
+    const dispatchEvent = vi.fn();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        if (k === "lleno") throw new Error("QuotaExceededError");
+        store.set(k, v);
+      },
+    });
+    vi.stubGlobal("window", { dispatchEvent });
+    try {
+      expect(save(QUEUE_KEY, [item("a")])).toBe(true);
+      expect(dispatchEvent).toHaveBeenCalledTimes(1);
+      expect(dispatchEvent.mock.calls[0][0].type).toBe(QUEUE_EVENT);
+      expect(load<Pending[]>(QUEUE_KEY, [])).toHaveLength(1);
+
+      store.set("roto", "{json invalido");
+      expect(load("roto", ["ok"])).toEqual(["ok"]);
+      expect(save("lleno", { x: 1 })).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+  it("RegistrarClient carga supabaseBrowser de forma diferida para mantener liviano el bundle móvil", () => {
+    const src = readFileSync(join(process.cwd(), "app/(app)/registrar/RegistrarClient.tsx"), "utf8");
+    expect(src).not.toMatch(/^import\s+.*from\s+["']@\/lib\/supabase\/browser["']/m);
+    expect(src).toContain('import("@/lib/supabase/browser")');
   });
 });

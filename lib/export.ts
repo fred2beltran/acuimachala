@@ -20,15 +20,21 @@ const LABELS: Record<string, (v: unknown) => unknown> = {
   recurring: (v) => (v === true ? "Sí" : ""),
 };
 
+type ExportRow = Record<string, unknown> & {
+  doc_number?: number | null;
+  voided_at?: string | null;
+  void_reason?: string | null;
+};
+
 type Raw = {
   cycle: { stocking_date: string; closed_at: string | null; larvae_stocked: number; hatchery?: string | null; ponds: { name: string; hectares: number | string } };
-  feedings: any[];
-  water: any[];
-  samplings: any[];
-  harvests: any[];
-  expenses: any[];
+  feedings: ExportRow[];
+  water: ExportRow[];
+  samplings: ExportRow[];
+  harvests: ExportRow[];
+  expenses: ExportRow[];
   /** Todos los registros, con los anulados (si no viene, se usan los de arriba). */
-  all?: { feedings: any[]; water: any[]; samplings: any[]; harvests: any[]; expenses: any[] };
+  all?: { feedings: ExportRow[]; water: ExportRow[]; samplings: ExportRow[]; harvests: ExportRow[]; expenses: ExportRow[] };
 };
 
 const CONTROL: Column[] = [
@@ -36,7 +42,7 @@ const CONTROL: Column[] = [
   { header: "Estado", key: "estado", width: 28 },
 ];
 /** Número de documento y estado (vigente o anulado con su motivo) de cada registro. */
-const withDoc = (kind: RecordKind, rows: any[]) =>
+const withDoc = (kind: RecordKind, rows: ExportRow[]) =>
   rows.map((r) => ({ ...r, numero: docLabel(kind, r.doc_number), estado: r.voided_at ? `Anulado: ${r.void_reason ?? ""}` : "Vigente" }));
 
 export const kpiRows = (k: CycleKpis) => [
@@ -59,7 +65,8 @@ export const kpiRows = (k: CycleKpis) => [
 ];
 
 const finite = (v: unknown) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
-const byKey = (k: string, desc = false) => (a: any, b: any) => (desc ? -1 : 1) * String(a[k]).localeCompare(String(b[k]));
+const byKey = (k: string, desc = false) => (a: Record<string, unknown>, b: Record<string, unknown>) =>
+  (desc ? -1 : 1) * String(a[k] ?? "").localeCompare(String(b[k] ?? ""));
 
 /** Hojas de un ciclo: resumen + historial completo de cada registro. */
 export function cycleSheets(company: string, raw: Raw, k: CycleKpis): Sheet[] {
@@ -78,7 +85,7 @@ export function cycleSheets(company: string, raw: Raw, k: CycleKpis): Sheet[] {
       ...kpiRows(k).map(({ indicador, valor }) => ({ indicador, valor: valor == null || !Number.isFinite(valor) ? null : Math.round(valor * 100) / 100 })),
     ],
   };
-  const sheet = (name: string, columns: Column[], rows: any[], sortKey: string): Sheet => ({
+  const sheet = (name: string, columns: Column[], rows: Record<string, unknown>[], sortKey: string): Sheet => ({
     name,
     columns,
     rows: [...rows].sort(byKey(sortKey)).map((r) => Object.fromEntries(columns.map((col) => [col.key, LABELS[col.key] ? LABELS[col.key](r[col.key]) ?? "" : col.numFmt && !col.date ? finite(r[col.key]) : r[col.key] ?? ""]))),
