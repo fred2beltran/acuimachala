@@ -342,60 +342,90 @@ create policy platform_admins_self on public.platform_admins
 
 -- cost_categories
 drop policy if exists cost_categories_admin on public.cost_categories;
+drop policy if exists cost_categories_insert on public.cost_categories;
+drop policy if exists cost_categories_update on public.cost_categories;
+drop policy if exists cost_categories_delete on public.cost_categories;
 create policy cost_categories_insert on public.cost_categories for insert with check (public.is_admin(company_id));
 create policy cost_categories_update on public.cost_categories for update using (public.is_admin(company_id)) with check (public.is_admin(company_id));
 create policy cost_categories_delete on public.cost_categories for delete using (public.is_admin(company_id));
 
 -- cycles
 drop policy if exists cycles_write on public.cycles;
+drop policy if exists cycles_insert on public.cycles;
+drop policy if exists cycles_update on public.cycles;
+drop policy if exists cycles_delete on public.cycles;
 create policy cycles_insert on public.cycles for insert with check (public.is_admin(company_id));
 create policy cycles_update on public.cycles for update using (public.is_admin(company_id)) with check (public.is_admin(company_id));
 create policy cycles_delete on public.cycles for delete using (public.is_admin(company_id));
 
 -- farms
 drop policy if exists farms_write on public.farms;
+drop policy if exists farms_insert on public.farms;
+drop policy if exists farms_update on public.farms;
+drop policy if exists farms_delete on public.farms;
 create policy farms_insert on public.farms for insert with check (public.is_admin(company_id));
 create policy farms_update on public.farms for update using (public.is_admin(company_id)) with check (public.is_admin(company_id));
 create policy farms_delete on public.farms for delete using (public.is_admin(company_id));
 
 -- growth_reference
 drop policy if exists growth_reference_admin on public.growth_reference;
+drop policy if exists growth_reference_insert on public.growth_reference;
+drop policy if exists growth_reference_update on public.growth_reference;
+drop policy if exists growth_reference_delete on public.growth_reference;
 create policy growth_reference_insert on public.growth_reference for insert with check (public.is_admin(company_id));
 create policy growth_reference_update on public.growth_reference for update using (public.is_admin(company_id)) with check (public.is_admin(company_id));
 create policy growth_reference_delete on public.growth_reference for delete using (public.is_admin(company_id));
 
 -- inventory_settings
 drop policy if exists inventory_settings_admin on public.inventory_settings;
+drop policy if exists inventory_settings_insert on public.inventory_settings;
+drop policy if exists inventory_settings_update on public.inventory_settings;
+drop policy if exists inventory_settings_delete on public.inventory_settings;
 create policy inventory_settings_insert on public.inventory_settings for insert with check (public.is_admin(company_id));
 create policy inventory_settings_update on public.inventory_settings for update using (public.is_admin(company_id)) with check (public.is_admin(company_id));
 create policy inventory_settings_delete on public.inventory_settings for delete using (public.is_admin(company_id));
 
 -- memberships
 drop policy if exists memberships_admin on public.memberships;
+drop policy if exists memberships_insert on public.memberships;
+drop policy if exists memberships_update on public.memberships;
+drop policy if exists memberships_delete on public.memberships;
 create policy memberships_insert on public.memberships for insert with check (public.is_admin(company_id));
 create policy memberships_update on public.memberships for update using (public.is_admin(company_id)) with check (public.is_admin(company_id));
 create policy memberships_delete on public.memberships for delete using (public.is_admin(company_id));
 
 -- ponds
 drop policy if exists ponds_write on public.ponds;
+drop policy if exists ponds_insert on public.ponds;
+drop policy if exists ponds_update on public.ponds;
+drop policy if exists ponds_delete on public.ponds;
 create policy ponds_insert on public.ponds for insert with check (public.is_admin(company_id));
 create policy ponds_update on public.ponds for update using (public.is_admin(company_id)) with check (public.is_admin(company_id));
 create policy ponds_delete on public.ponds for delete using (public.is_admin(company_id));
 
 -- product_accounts
 drop policy if exists product_accounts_admin on public.product_accounts;
+drop policy if exists product_accounts_insert on public.product_accounts;
+drop policy if exists product_accounts_update on public.product_accounts;
+drop policy if exists product_accounts_delete on public.product_accounts;
 create policy product_accounts_insert on public.product_accounts for insert with check (public.is_admin(company_id));
 create policy product_accounts_update on public.product_accounts for update using (public.is_admin(company_id)) with check (public.is_admin(company_id));
 create policy product_accounts_delete on public.product_accounts for delete using (public.is_admin(company_id));
 
 -- suppliers
 drop policy if exists suppliers_admin on public.suppliers;
+drop policy if exists suppliers_insert on public.suppliers;
+drop policy if exists suppliers_update on public.suppliers;
+drop policy if exists suppliers_delete on public.suppliers;
 create policy suppliers_insert on public.suppliers for insert with check (public.is_admin(company_id));
 create policy suppliers_update on public.suppliers for update using (public.is_admin(company_id)) with check (public.is_admin(company_id));
 create policy suppliers_delete on public.suppliers for delete using (public.is_admin(company_id));
 
 -- warehouses
 drop policy if exists warehouses_admin on public.warehouses;
+drop policy if exists warehouses_insert on public.warehouses;
+drop policy if exists warehouses_update on public.warehouses;
+drop policy if exists warehouses_delete on public.warehouses;
 create policy warehouses_insert on public.warehouses for insert with check (public.is_admin(company_id));
 create policy warehouses_update on public.warehouses for update using (public.is_admin(company_id)) with check (public.is_admin(company_id));
 create policy warehouses_delete on public.warehouses for delete using (public.is_admin(company_id));
@@ -553,3 +583,7 @@ end $$;
 
 revoke all on function public.accounting_rebuild(uuid, date, date, text[]) from public, anon;
 grant execute on function public.accounting_rebuild(uuid, date, date, text[]) to authenticated;
+
+notify pgrst, 'reload schema';
+
+insert into public.schema_migrations (version, name) values ('0068', 'indices_rls_performance') on conflict (version) do nothing;
