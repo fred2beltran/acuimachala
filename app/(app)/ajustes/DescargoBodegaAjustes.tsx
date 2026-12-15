@@ -126,6 +126,24 @@ export async function DescargoBodegaAjustes({ db, cid }: { db: Db; cid: string }
                 <span className="field-hint">Cada producto debe estar creado en esa bodega del ERP.</span>
               </label>
             </div>
+            <div className="form-row">
+              <label>Cuenta inventario camarón entero (debe)
+                <input name="harvest_entero_account" defaultValue={st?.harvest_entero_account ?? "1.1.07.01.001"} required pattern="[0-9]+(\.[0-9]+)*" inputMode="decimal" placeholder="1.1.07.01.001" />
+                <span className="field-hint">Cuenta deudora del Diario de Cosecha para productos terminados (entero).</span>
+              </label>
+              <label>Nombre de cuenta (entero)
+                <input name="harvest_entero_name" defaultValue={st?.harvest_entero_name ?? "CAMARÓN ENTERO COSECHADO"} maxLength={120} />
+              </label>
+            </div>
+            <div className="form-row">
+              <label>Cuenta inventario camarón cola (debe)
+                <input name="harvest_cola_account" defaultValue={st?.harvest_cola_account ?? "1.1.07.01.002"} required pattern="[0-9]+(\.[0-9]+)*" inputMode="decimal" placeholder="1.1.07.01.002" />
+                <span className="field-hint">Cuenta deudora del Diario de Cosecha para productos terminados (cola).</span>
+              </label>
+              <label>Nombre de cuenta (cola)
+                <input name="harvest_cola_name" defaultValue={st?.harvest_cola_name ?? "CAMARÓN COLA COSECHADO"} maxLength={120} />
+              </label>
+            </div>
             <div><SubmitButton>Guardar</SubmitButton></div>
           </form>
         )}
