@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { consolidateMonth, entryStatus, entryTotals, isSource, journalsBySource, monthDoc, monthRange, monthStatus, sourceDoc } from "./diarios";
+import { consolidateMonth, entryStatus, entryTotals, isSource, journalsBySource, monthDoc, monthRange, monthStatus, SOURCES, sourceDoc } from "./diarios";
 
 describe("monthRange", () => {
   it("primer y último día del mes", () => {
@@ -86,5 +88,11 @@ describe("diarios por tipo de movimiento", () => {
     expect(sourceDoc("2026-12", "descargo")).toBe("Diario Descargo de bodega 12/2026");
     expect(isSource("prorrateo")).toBe(true);
     expect(isSource("otro")).toBe(false);
+  });
+  it("accounting_rebuild en migración 0068 cubre todos los SOURCES canónicos", () => {
+    const sql = readFileSync(join(process.cwd(), "supabase/migrations/0068_indices_rls_performance.sql"), "utf8");
+    for (const src of Object.keys(SOURCES)) {
+      expect(sql).toContain(`'${src}' = any(p_sources)`);
+    }
   });
 });

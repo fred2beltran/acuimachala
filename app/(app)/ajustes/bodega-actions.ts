@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireCompany } from "@/lib/data";
 import { num } from "@/lib/bodega";
-import { SOURCES } from "@/lib/diarios";
+import { SOURCES, type Source } from "@/lib/diarios";
 
 const PATH = "/ajustes";
 const back = (kind: "ok" | "error", msg: string, hash = ""): never => redirect(`${PATH}?${kind}=${encodeURIComponent(msg)}${hash}`);
@@ -86,7 +86,7 @@ export async function saveIngErp(f: FormData) {
     .eq("company_id", cid).select("company_id");
   if (error) back("error", ["42703", "PGRST204"].includes(error.code ?? "") ? "Falta ejecutar la migración 0049_cosecha_ingreso_erp.sql en Supabase" : dbError(error), H);
   if (!data?.length) back("error", "Primero guarda la conexión del ERP en Descargo de bodega", H);
-  await db.rpc("accounting_rebuild", { cid, d1: "2000-01-01", d2: "2999-12-31" });
+  await db.rpc("accounting_rebuild", { cid, d1: "2000-01-01", d2: "2999-12-31", p_sources: ["cosecha"] satisfies Source[] });
   revalidatePath("/bodega");
   revalidatePath("/diarios");
   revalidatePath("/cuentas-contables");
