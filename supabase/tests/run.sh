@@ -12,7 +12,7 @@ P="psql -h $TMP -p $PORT -U postgres -v ON_ERROR_STOP=1 -q"
 $P -c "create database t" >/dev/null
 $P -d t -f "$DIR/auth_stub.sql"
 # 0039 (quita el prorrateo por reglas) va después de las pruebas que lo usan.
-for f in "$DIR"/../migrations/*.sql; do case "$f" in *0039_*|*0040_*|*0041_*|*0042_*|*0043_*|*0044_*|*0046_*|*0047_*|*0048_*|*0049_*|*0050_*|*0051_*|*0052_*|*0053_*|*0054_*|*0055_*|*0056_*|*0057_*|*0058_*|*0059_*|*0060_*|*0061_*|*0062_*|*0063_*|*0064_*|*0065_*) continue;; esac; $P -d t -f "$f"; done
+for f in "$DIR"/../migrations/*.sql; do case "$f" in *0039_*|*0040_*|*0041_*|*0042_*|*0043_*|*0044_*|*0046_*|*0047_*|*0048_*|*0049_*|*0050_*|*0051_*|*0052_*|*0053_*|*0054_*|*0055_*|*0056_*|*0057_*|*0058_*|*0059_*|*0060_*|*0061_*|*0062_*|*0063_*|*0064_*|*0065_*|*0066_*) continue;; esac; $P -d t -f "$f"; done
 # Las pruebas anteriores a 0028 crean alimento, costos y movimientos a mano: se corren sin esos bloqueos.
 $P -d t -c "alter table public.feedings disable trigger feedings_only_from_issue; alter table public.expenses disable trigger expenses_no_manual; alter table public.cost_movements disable trigger cost_movements_no_manual;"
 $P -d t -f "$DIR/rls_test.sql"
@@ -105,10 +105,14 @@ $P -d t -f "$DIR/../migrations/0064_diarios_erp_info.sql"
 $P -d t -f "$DIR/diarios_erp_test.sql"
 # 0065 (repara movimientos con el asiento de otro); dos veces para ver que es repetible.
 $P -d t -v migr="$DIR/../migrations/0065_diarios_erp_reparar.sql" -f "$DIR/diarios_erp_reparar_test.sql"
+# 0066 (anular asientos); dos veces para ver que es repetible.
+$P -d t -f "$DIR/../migrations/0066_anular_asiento.sql"
+$P -d t -f "$DIR/../migrations/0066_anular_asiento.sql"
+$P -d t -f "$DIR/anular_asiento_test.sql"
 # Recodificación (0033) sobre datos con la codificación anterior; dos veces para ver que es repetible.
 $P -c "create database t2" >/dev/null
 $P -d t2 -f "$DIR/auth_stub.sql"
-for f in "$DIR"/../migrations/*.sql; do case "$f" in *0033_*|*0034_*|*0035_*|*0036_*|*0037_*|*0038_*|*0039_*|*0040_*|*0041_*|*0042_*|*0043_*|*0044_*|*0046_*|*0047_*|*0048_*|*0049_*|*0050_*|*0051_*|*0052_*|*0053_*|*0054_*|*0055_*|*0056_*|*0057_*|*0058_*|*0059_*|*0060_*|*0061_*|*0062_*|*0063_*|*0064_*|*0065_*) continue;; esac; $P -d t2 -f "$f"; done
+for f in "$DIR"/../migrations/*.sql; do case "$f" in *0033_*|*0034_*|*0035_*|*0036_*|*0037_*|*0038_*|*0039_*|*0040_*|*0041_*|*0042_*|*0043_*|*0044_*|*0046_*|*0047_*|*0048_*|*0049_*|*0050_*|*0051_*|*0052_*|*0053_*|*0054_*|*0055_*|*0056_*|*0057_*|*0058_*|*0059_*|*0060_*|*0061_*|*0062_*|*0063_*|*0064_*|*0065_*|*0066_*) continue;; esac; $P -d t2 -f "$f"; done
 $P -d t2 -f "$DIR/recodificar_test.sql"
 $P -d t2 -f "$DIR/../migrations/0033_codificacion_centros_costo.sql"
 $P -d t2 -f "$DIR/recodificar_check.sql"

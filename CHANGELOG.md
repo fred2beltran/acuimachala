@@ -7,7 +7,17 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
-## 0.54.1 — sin publicar
+## 0.55.0 — sin publicar
+
+Migración: `0066_anular_asiento.sql`. Agente 1.13.0 (`grants_1.13.sql`).
+
+Freddy (2026-12-15): se requiere la opción de anulación de los asientos que la app grabó en el ERP.
+
+- Diarios: cada asiento del ERP tiene «Vista previa de anulación» y, con el envío Activo, «Anular en el ERP» (con confirmación, solo administración).
+- Agente `/v1/anular-asiento`, como la ruta B del ERP (PHP de Freddy): solo asientos de la app, con ejercicio abierto y periodo sin cerrar; respaldo en `saeasto_an`/`saedasi_an`, detalle en cero, asiento `AN` con valor 0, usuario y fecha de modificación. A diferencia del ERP, el comprobante de inventario no se anula: vuelve a `'1'` (sin asiento) para contabilizarlo de nuevo o anularlo aparte.
+- En la app el asiento queda «Anulado» (tarjeta en rojo) y sus movimientos vuelven a «pendiente de enviar»; al reenviar se graba un asiento nuevo. El agente ya no toma un asiento anulado como «ya estaba».
+
+## 0.54.1
 
 Migración: `0065_diarios_erp_reparar.sql`.
 

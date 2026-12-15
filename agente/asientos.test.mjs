@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   AS_CABECERA_SQL, AS_CENTROS_SQL, AS_CUENTAS_SQL, AS_EJERCICIO_SQL, AS_LINEAS_SQL, AS_LOCK_SQL, AS_MAX_SQL, AS_PERIODO_SQL, AS_TIDU_SQL,
-  AS_USUARIO_SQL, AS_YA_SQL, AS_SECU_SQL, AS_SECU_UPDATE_SQL, AS_SECU_INSERT_SQL, AS_MAYORIZAR_MINV_SQL, AS_INFO_SQL, consultaParams, consultarAsientos, asientoParams, grabarAsiento, siguienteCodigo, numeroAsiento, siguienteTexto,
+  AS_USUARIO_SQL, AS_YA_SQL, AS_SECU_SQL, AS_SECU_UPDATE_SQL, AS_SECU_INSERT_SQL, AS_MAYORIZAR_MINV_SQL, AS_INFO_SQL, AS_DESMAYORIZAR_MINV_SQL, anularParams, anularAsiento, consultaParams, consultarAsientos, asientoParams, grabarAsiento, siguienteCodigo, numeroAsiento, siguienteTexto,
 } from "./asientos.mjs";
 
 const PEDIDO = {
@@ -204,5 +204,65 @@ describe("consultarAsientos", () => {
     expect(c.log[0].sql).toBe("BEGIN READ ONLY");
     expect(r.asientos[0]).toMatchObject({ codigo: "0101200000003", estado_nombre: "Mayorizado", grabado: "2026-12-15T17:00:00.000Z" });
     expect(r.asientos[1]).toEqual({ codigo: "0101200000009", encontrado: false });
+  });
+});
+
+describe("anularAsiento", () => {
+  const P = { empresa: 1, sucursal: 1, modo: "activo", codigo: "0101200000002", cedula: "0924973191" };
+  function anulClient({ asiento = { codigo: "0101200000002", ejercicio: 27, periodo: 12, estado: "MY", detalle: "ACUIMACHALA SIEMBRA X #id | Siembra", total: "816.4" },
+    ejer = "A", prdo = "A", tablas = true, minv = 1 } = {}) {
+    const log = [];
+    return {
+      log,
+      async query(sql, values) {
+        log.push({ sql, values });
+        if (sql.startsWith("\nSELECT asto_cod_asto AS codigo, asto_cod_ejer")) return { rows: asiento ? [asiento] : [] };
+        if (sql.includes("FROM public.saeejer WHERE ejer_cod_empr = $1 AND ejer_cod_ejer")) return { rows: [{ estado: ejer }] };
+        if (sql === AS_PERIODO_SQL) return { rows: [{ estado: prdo }] };
+        if (sql === AS_USUARIO_SQL) return { rows: [{ codigo_usuario: 38, usuario_web: 42, usuario: "fbeltran" }] };
+        if (sql.includes("information_schema.columns a")) return { rows: tablas ? [{ columna: "asto_cod_asto" }, { columna: "asto_cod_empr" }] : [] };
+        if (sql.includes("SELECT count(*) AS n FROM public.saeminv")) return { rows: [{ n: String(minv) }] };
+        if (sql === AS_DESMAYORIZAR_MINV_SQL) return { rows: [], rowCount: minv };
+        return { rows: [], rowCount: 1 };
+      },
+    };
+  }
+  it("valida el pedido", () => {
+    expect(anularParams({ empresa: 1, sucursal: 1, codigo: "123" })).toMatch(/no válido/);
+    expect(anularParams({ empresa: "1", sucursal: "1", codigo: " 0101200000002 ", modo: "activo", cedula: "0924973191" })).toEqual(P);
+    expect(anularParams({ empresa: 1, sucursal: 1, codigo: "0101200000002", cedula: "0924973191" }).modo).toBe("vista_previa");
+    expect(anularParams({ empresa: 1, sucursal: 1, codigo: "0101200000002" })).toMatch(/cédula/);
+  });
+  it("copia a _an, deja AN y devuelve el inventario a pendiente, en una transacción", async () => {
+    const c = anulClient();
+    const r = await anularAsiento(c, P);
+    expect(r).toMatchObject({ ok: true, estado: "anulado", liberados: 1 });
+    const sqls = c.log.map((x) => x.sql);
+    expect(sqls[0]).toBe("BEGIN");
+    expect(sqls.some((s) => s.startsWith("INSERT INTO public.saeasto_an"))).toBe(true);
+    expect(sqls.some((s) => s.startsWith("INSERT INTO public.saedasi_an"))).toBe(true);
+    expect(sqls.some((s) => s.includes("SET dasi_dml_dasi = 0, dasi_cml_dasi = 0"))).toBe(true);
+    const cab = c.log.find((x) => x.sql.includes("SET asto_est_asto = 'AN', asto_vat_asto = 0, asto_usu_modi = $5"));
+    expect(cab.values).toEqual([1, 1, 27, "0101200000002", 42]);
+    expect(sqls.at(-1)).toBe("COMMIT");
+  });
+  it("vista previa: solo lectura, no escribe", async () => {
+    const c = anulClient();
+    const r = await anularAsiento(c, { ...P, modo: "vista_previa" });
+    expect(r.estado).toBe("se_anularia");
+    expect(c.log[0].sql).toBe("BEGIN READ ONLY");
+    expect(c.log.some((x) => /^(INSERT|\nUPDATE)/.test(x.sql))).toBe(false);
+    expect(c.log.some((x) => x.sql.includes("FOR UPDATE"))).toBe(false);
+  });
+  it("no anula asientos ajenos, ya anulados, ni con periodo o ejercicio cerrado", async () => {
+    expect((await anularAsiento(anulClient({ asiento: null }), P)).estado).toBe("error");
+    expect((await anularAsiento(anulClient({ asiento: { codigo: "x", ejercicio: 27, periodo: 12, estado: "AN", detalle: "ACUIMACHALA X" } }), P)).estado).toBe("ya_anulado");
+    expect((await anularAsiento(anulClient({ asiento: { codigo: "x", ejercicio: 27, periodo: 12, estado: "MY", detalle: "LIQ. COMP." } }), P)).mensaje).toMatch(/no lo grabó la app/);
+    expect((await anularAsiento(anulClient({ prdo: "C" }), P)).mensaje).toMatch(/cerrado/);
+    expect((await anularAsiento(anulClient({ ejer: "C" }), P)).mensaje).toMatch(/cerrado/);
+    expect((await anularAsiento(anulClient({ tablas: false }), P)).mensaje).toMatch(/saeasto_an/);
+  });
+  it("el asiento anulado ya no cuenta como «ya estaba» al volver a enviar", () => {
+    expect(AS_YA_SQL).toMatch(/<> 'AN'/);
   });
 });
