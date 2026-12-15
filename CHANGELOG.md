@@ -7,7 +7,14 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
-## 0.56.0 — sin publicar
+## 0.56.1 — sin publicar
+
+Sin migración.
+
+- Diarios: la lista cabe en la pantalla sin barra horizontal; el texto largo se corta con «…» (al pasar el mouse se ve completo). Cada columna se agranda o achica arrastrando el borde derecho de su encabezado (doble clic la vuelve al ancho normal; con el teclado, flechas). El navegador recuerda los anchos y «Restablecer columnas» los deja como estaban (Freddy, 2026-12-15). Las tablas del panel lateral bajan de línea en vez de desplazarse.
+- Componente nuevo `components/ColumnResize.tsx` (`useColumnWidths`, `ColResizer`, clase `.tabla-ajustable`) para usarlo en otras tablas.
+
+## 0.56.0
 
 Sin migración.
 

@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { fmtDate } from "@/lib/format";
+import { ColResizer, useColumnWidths } from "@/components/ColumnResize";
 import { coincide, ESTADO_CLS, type Fila, type ListaEstado } from "@/lib/diarios-lista";
 
 const money = (v: number) => v.toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -10,6 +11,10 @@ type Orden = { by: "fecha" | "valor" | "doc"; dir: 1 | -1 };
 type Filtros = { vista: Vista; estado: ListaEstado | "todos"; tipo: string; q: string; orden: Orden };
 const INICIAL: Filtros = { vista: "diario", estado: "todos", tipo: "todos", q: "", orden: { by: "fecha", dir: -1 } };
 const GUARDA = "diarios-filtros";
+type Col = "fecha" | "diario" | "asiento" | "valor" | "estado";
+/** Anchos de fábrica (px); el Diario (null) se queda con lo que sobra. */
+const ANCHOS: Record<Col, number | null> = { fecha: 112, diario: null, asiento: 160, valor: 124, estado: 160 };
+const ETIQUETA: Record<Col, string> = { fecha: "Fecha", diario: "Diario", asiento: "Asiento ERP", valor: "Valor USD", estado: "Estado" };
 
 /**
  * Listado de los diarios del mes (Freddy, 2026-12-15: pantalla más limpia y fácil de usar): resumen que filtra,
@@ -20,6 +25,7 @@ export function DiariosLista({ filas, base, activa, erpOn, acciones }: {
   filas: Fila[]; base: string; activa?: string; erpOn: boolean; acciones?: React.ReactNode;
 }) {
   const [f, setF] = useState<Filtros>(INICIAL);
+  const cols = useColumnWidths<Col>("diarios-columnas", ANCHOS);
   useEffect(() => {
     try { const g = sessionStorage.getItem(GUARDA); if (g) setF({ ...INICIAL, ...JSON.parse(g) }); } catch { /* sin almacenamiento */ }
   }, []);
@@ -50,11 +56,18 @@ export function DiariosLista({ filas, base, activa, erpOn, acciones }: {
   const n = (k: number) => `${k} ${k === 1 ? nombre[0] : nombre[1]}`;
 
   const ordenar = (by: Orden["by"]) => set({ orden: { by, dir: f.orden.by === by ? (f.orden.dir === 1 ? -1 : 1) : by === "doc" ? 1 : -1 } });
-  const th = (by: Orden["by"], label: string, cls = "") => (
-    <th scope="col" className={cls} aria-sort={f.orden.by === by ? (f.orden.dir === 1 ? "ascending" : "descending") : "none"}>
-      <button type="button" className="th-sort" onClick={() => ordenar(by)}>
-        {label}<span aria-hidden="true">{f.orden.by === by ? (f.orden.dir === 1 ? " ↑" : " ↓") : ""}</span>
-      </button>
+  const resizer = (c: Col) => (
+    <ColResizer label={ETIQUETA[c]} width={cols.widths[c]} onChange={(w) => cols.set(c, w)} onReset={() => cols.set(c, ANCHOS[c])} min={c === "diario" ? 160 : 64} />
+  );
+  const ancho = (c: Col) => (cols.widths[c] ? { width: cols.widths[c]! } : undefined);
+  const th = (c: Col, by: Orden["by"] | null, cls = "") => (
+    <th scope="col" className={cls} style={ancho(c)} aria-sort={by && f.orden.by === by ? (f.orden.dir === 1 ? "ascending" : "descending") : by ? "none" : undefined}>
+      {by ? (
+        <button type="button" className="th-sort" onClick={() => ordenar(by)}>
+          {ETIQUETA[c]}<span aria-hidden="true">{f.orden.by === by ? (f.orden.dir === 1 ? " ↑" : " ↓") : ""}</span>
+        </button>
+      ) : ETIQUETA[c]}
+      {resizer(c)}
     </th>
   );
   const tile = (estado: ListaEstado | "todos", label: string, value: string, foot: string, extra = "") => (
@@ -86,6 +99,7 @@ export function DiariosLista({ filas, base, activa, erpOn, acciones }: {
         </header>
         <div className="lista-filtros">
           <input type="search" value={f.q} onChange={(e) => set({ q: e.target.value })} placeholder="Buscar documento, piscina o asiento" aria-label="Buscar diarios" />
+          {cols.changed && <button type="button" className="btn-link lista-anchos" onClick={cols.reset}>Restablecer columnas</button>}
           {tipos.length > 1 && (
             <div className="chips" role="group" aria-label="Tipo de movimiento">
               <button type="button" aria-pressed={f.tipo === "todos"} onClick={() => set({ tipo: "todos" })}>Todos</button>
@@ -103,14 +117,14 @@ export function DiariosLista({ filas, base, activa, erpOn, acciones }: {
           </div>
         ) : (
           <div className="table-wrap">
-            <table className="data lista-diarios">
+            <table className="data lista-diarios tabla-ajustable">
               <thead>
                 <tr>
-                  {th("fecha", "Fecha", "hide-sm")}
-                  {th("doc", "Diario")}
-                  <th scope="col" className="hide-sm">Asiento ERP</th>
-                  {th("valor", "Valor USD", "num hide-sm")}
-                  <th scope="col" className="hide-sm">Estado</th>
+                  {th("fecha", "fecha", "hide-sm")}
+                  {th("diario", "doc")}
+                  {th("asiento", null, "hide-sm")}
+                  {th("valor", "valor", "num hide-sm")}
+                  {th("estado", null, "hide-sm")}
                   <th scope="col" className="col-ir"><span className="sr-only">Abrir</span></th>
                 </tr>
               </thead>
@@ -119,17 +133,17 @@ export function DiariosLista({ filas, base, activa, erpOn, acciones }: {
                   <tr key={x.key} aria-current={activa === x.key || undefined} className={x.estado === "anulado" ? "is-void" : undefined}>
                     <td className="hide-sm">{fmtDate(x.fecha)}</td>
                     <td>
-                      <Link className="row-link cell-main" href={`${base}&ver=${x.key}`} scroll={false}>{x.doc}</Link>
-                      <span className="cell-sub"><span className="tipo-tag">{x.tipo}</span> {x.detalle}</span>
+                      <Link className="row-link cell-main" href={`${base}&ver=${x.key}`} scroll={false} title={x.doc}>{x.doc}</Link>
+                      <span className="cell-sub" title={`${x.tipo} · ${x.detalle}`}><span className="tipo-tag">{x.tipo}</span> {x.detalle}</span>
                       <span className="cell-sub show-sm">{fmtDate(x.fecha)}{x.asiento ? ` · ${x.asiento}` : ""}</span>
                       <span className="show-sm lista-sm"><span className={`status ${ESTADO_CLS[x.estado]}`}>{x.estadoTexto}</span><b className="num">USD {money(x.valor)}</b></span>
                       {x.motivo && <span className="cell-sub cell-alert">{x.motivo}</span>}
                     </td>
                     <td className="hide-sm">
-                      {x.asiento ? <><span className="cell-main mono">{x.asiento}</span>{x.asientoNota && <span className="cell-sub">{x.asientoNota}</span>}</> : <span className="muted">{x.asientoNota ?? "—"}</span>}
+                      {x.asiento ? <><span className="cell-main mono" title={x.asiento}>{x.asiento}</span>{x.asientoNota && <span className="cell-sub">{x.asientoNota}</span>}</> : <span className="muted">{x.asientoNota ?? "—"}</span>}
                     </td>
                     <td className="num hide-sm">{money(x.valor)}</td>
-                    <td className="hide-sm"><span className={`status ${ESTADO_CLS[x.estado]}`}>{x.estadoTexto}</span></td>
+                    <td className="hide-sm"><span className={`status ${ESTADO_CLS[x.estado]}`} title={x.estadoTexto}>{x.estadoTexto}</span></td>
                     <td className="col-ir" aria-hidden="true">
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="m9 6 6 6-6 6" /></svg>
                     </td>
