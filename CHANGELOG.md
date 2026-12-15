@@ -7,7 +7,16 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
-## 0.55.2 — sin publicar
+## 0.56.0 — sin publicar
+
+Sin migración.
+
+- Diarios contables rediseñados como listado (Freddy, 2026-12-15: pantalla más limpia, dinámica y fácil de entender). Arriba, el mes con flechas anterior/siguiente y cuatro tarjetas que también filtran: Diarios del mes (con el valor), Por enviar al ERP, En el ERP y Por revisar. Debajo, una sola lista con buscador (documento, piscina, asiento o valor, sin importar tildes), filtro por tipo, vista por **Diarios** (el descargo del mes es una fila) o por **Movimientos** (cada descargo por separado) y orden por fecha, diario o valor. Cada fila dice su estado y, si hay que revisarla, el motivo (faltan cuentas, no cuadra, asiento no mayorizado en el ERP).
+- Al pulsar una fila se abre su detalle en un panel lateral más ancho: asiento del ERP, Vista previa / Enviar / Anular, Excel, líneas del diario y, en el descargo del mes, los movimientos que lo forman. El resultado de cada acción sale dentro de ese panel.
+- «Enviar N al ERP» y «Vista previa» envían en un paso todo lo pendiente del mes (el diario de descargos y cada movimiento). Actualizar diarios, Excel del mes, Consultar en el ERP y Cuentas contables pasan al menú «Más». Los filtros se mantienen al volver de una acción.
+- En el celular, cada fila muestra estado y valor debajo del documento, y las líneas del diario llevan el centro de costo bajo la cuenta.
+
+## 0.55.2
 
 Sin migración.
 

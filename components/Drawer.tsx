@@ -4,9 +4,9 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
 
-type Props = { title: string; closeHref: string; children: React.ReactNode };
+type Props = { title: string; closeHref: string; children: React.ReactNode; /** Más ancho en computadora (tablas de detalle). */ wide?: boolean };
 
-export function Drawer({ title, closeHref, children }: Props) {
+export function Drawer({ title, closeHref, children, wide = false }: Props) {
   const router = useRouter();
   const panel = useRef<HTMLDivElement>(null);
   const opener = useRef<Element | null>(null);
@@ -38,7 +38,7 @@ export function Drawer({ title, closeHref, children }: Props) {
   return (
     <div className="drawer-root" onKeyDown={onKey}>
       <div className="drawer-backdrop" onClick={close} />
-      <div ref={panel} className="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title" tabIndex={-1}>
+      <div ref={panel} className={`drawer${wide ? " drawer-wide" : ""}`} role="dialog" aria-modal="true" aria-labelledby="drawer-title" tabIndex={-1}>
         <header className="drawer-head">
           <h2 id="drawer-title">{title}</h2>
           <button type="button" className="icon-btn" onClick={close} aria-label="Cerrar">

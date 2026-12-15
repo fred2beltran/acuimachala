@@ -147,6 +147,8 @@ La densidad es de dashboard: separación de 12 px entre tiles y celdas de 10 a 1
 | Tabla de piscinas | `table.ponds`, `.row-link`, `.hide-sm` | Toda la fila es clicable, con foco visible en la fila. En el celular se ocultan las columnas secundarias |
 | Estado | `.status.rojo / .amarillo / .verde / .neutral`, `.dot.*` | Siempre con texto |
 | Panel lateral | `components/Drawer.tsx`, `.drawer*` | Se abre por la dirección (en el Inicio, `?ver=`; `?piscina=` es el filtro). Esc o el fondo lo cierran, mantiene el foco dentro y lo devuelve al cerrar. En el celular es una hoja de abajo |
+| Listado con filtros | `app/(app)/diarios/DiariosLista.tsx`, `.tile-btn`, `.lista-head`, `.lista-filtros`, `.seg-inline`, `.th-sort`, `.menu-mas` | Tarjetas de resumen que filtran (`aria-pressed`), buscador, chips de tipo, vista y orden por columna en el cliente; cada fila abre el panel lateral (`?ver=`). En el celular, estado y valor bajan a la celda principal (`.show-sm`, `.lista-sm`). Acciones secundarias en el menú «Más» (`details` nativo) |
+| Panel lateral ancho | `Drawer wide`, `.drawer-wide`, `.drawer-meta`, `.drawer-sec`, `.drawer-acciones` | 760 px en computadora para detalles con tablas (líneas de un diario) |
 | Cuadrícula de métricas | `.metric-grid`, `.metric`, `.is-bad` | Valor fuera de rango en rojo y con texto para lector de pantalla |
 | Métrica / variación | `components/Metric.tsx` (`Metric`, `Delta`) | Compartidos por el Inicio y el Ciclo. `sub` muestra el rango aceptado |
 | Aviso de estado | `.notice.rojo / .amarillo` | Estado y motivos de una piscina, arriba del ciclo |

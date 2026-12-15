@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireCompany } from "@/lib/data";
 import { isSource, monthRange, sourceDoc } from "@/lib/diarios";
-import { sendEntries, sendJournal, voidJournal } from "@/lib/diarios-erp";
+import { BATCH_SOURCES, sendEntries, sendJournal, voidJournal } from "@/lib/diarios-erp";
 
 const MISSING = "Falta ejecutar las migraciones 0023_cuentas_contables_producto.sql y 0024_diarios_por_movimiento.sql en Supabase.";
 
@@ -92,4 +92,30 @@ export async function voidErpJournal(f: FormData) {
     cedula: (me as { cedula?: string | null } | null)?.cedula ?? null });
   revalidatePath("/diarios");
   go(r.month, res.ok ? "ok" : "error", res.message, f.get("en"));
+}
+
+/**
+ * «Enviar pendientes al ERP» del listado: el diario por lote de cada tipo (descargo) que tenga movimientos sin enviar y,
+ * luego, cada movimiento listo de los demás tipos, uno por asiento. Con «vista previa» solo revisa.
+ */
+export async function sendAllToErp(f: FormData) {
+  const { db, cid, uid } = await admin();
+  const r = monthRange(String(f.get("periodo") ?? ""));
+  const preview = f.get("vista_previa") === "1";
+  const { data: me } = await db.from("memberships").select("cedula").eq("company_id", cid).eq("user_id", uid).maybeSingle();
+  const cedula = (me as { cedula?: string | null } | null)?.cedula ?? null;
+  const msgs: string[] = [];
+  let ok = true;
+  for (const source of BATCH_SOURCES) {
+    const { count } = await db.from("accounting_entries").select("id", { count: "exact", head: true }).eq("company_id", cid).eq("source", source)
+      .gte("date", r.from).lte("date", r.to).is("exported_at", null).neq("status", "anulado");
+    if (!count) continue;
+    const res = await sendJournal(db, cid, { month: r.month, source, preview, cedula });
+    ok &&= res.ok;
+    msgs.push(res.message);
+  }
+  const res = await sendEntries(db, cid, { month: r.month, preview, cedula });
+  if (res.enviados || res.errores || !res.ok || msgs.length === 0) { ok &&= res.ok; msgs.push(res.message); }
+  revalidatePath("/diarios");
+  go(r.month, ok ? "ok" : "error", msgs.join(". "), f.get("en"));
 }
