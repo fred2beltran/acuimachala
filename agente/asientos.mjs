@@ -416,8 +416,12 @@ export async function grabarAsiento(client, p) {
 //  - Copia tal cual la cabecera y las líneas a saeasto_an y saedasi_an (columnas comunes) y deja el asiento en 'AN'.
 //  - Los movimientos de inventario que ese asiento mayorizó (saeminv.minv_comp_cont = código, estado 'M') vuelven a '1'
 //    sin asiento, para poder contabilizarlos de nuevo o anularlos.
-//  SUPUESTOS a confirmar con el PHP del ERP o consulta_anulacion_asiento.sql: las líneas saedasi se dejan como están;
-//  minv_comp_cont y minv_tran_minv vuelven a NULL.
+//  Como la ruta B de anulación del ERP (inventario_anulacion_ad, eliminar_movimiento, PHP pasado por Freddy): respaldo en
+//  saedasi_an y saeasto_an, detalle contable en cero, saeasto 'AN' con asto_vat_asto 0, asto_usu_modi = usuario_id del
+//  ERP y asto_fec_modi = fecha y hora. Sin asiento de reversa.
+//  Diferencia a propósito: el ERP anula a la vez el comprobante de inventario; aquí solo el asiento, y el inventario
+//  vuelve a pendiente de contabilizar ('1', minv_comp_cont/minv_tran_minv NULL). Anular el movimiento es otro paso
+//  (/v1/anular-movimiento, ruta A), así anular una siembra = anular su asiento + anular su egreso = ruta B.
 
 export const AS_ANULAR_LEER_SQL = `
 SELECT asto_cod_asto AS codigo, asto_cod_ejer AS ejercicio, asto_num_prdo AS periodo, asto_est_asto AS estado,
@@ -440,8 +444,11 @@ export function copiaAsientoSql(tabla, columnas) {
   return `INSERT INTO public.${tabla}_an (${cols})\nSELECT ${cols} FROM public.${tabla}\n` +
     "WHERE asto_cod_empr = $1 AND asto_cod_sucu = $2 AND asto_cod_ejer = $3 AND asto_cod_asto = $4";
 }
+export const AS_ANULAR_LINEAS_SQL = `
+UPDATE public.saedasi SET dasi_dml_dasi = 0, dasi_cml_dasi = 0, dasi_dme_dasi = 0, dasi_cme_dasi = 0
+WHERE asto_cod_empr = $1 AND asto_cod_sucu = $2 AND asto_cod_ejer = $3 AND asto_cod_asto = $4`;
 export const AS_ANULAR_SQL = `
-UPDATE public.saeasto SET asto_est_asto = 'AN'
+UPDATE public.saeasto SET asto_est_asto = 'AN', asto_vat_asto = 0, asto_usu_modi = $5, asto_fec_modi = LOCALTIMESTAMP(0)
 WHERE asto_cod_empr = $1 AND asto_cod_sucu = $2 AND asto_cod_ejer = $3 AND asto_cod_asto = $4`;
 export const AS_DESMAYORIZAR_MINV_SQL = `
 UPDATE public.saeminv SET minv_est_minv = '1', minv_comp_cont = NULL, minv_tran_minv = NULL
@@ -450,7 +457,7 @@ export const AS_CONTAR_MINV_SQL = `
 SELECT count(*) AS n FROM public.saeminv
 WHERE minv_cod_empr = $1 AND minv_cod_sucu = $2 AND minv_comp_cont = $3 AND minv_est_minv = 'M'`;
 
-/** Pedido de anulación: { empresa, sucursal, modo, codigo }. */
+/** Pedido de anulación: { empresa, sucursal, modo, codigo, cedula (quien anula) }. */
 export function anularParams(b) {
   const empresa = Number(b?.empresa);
   const sucursal = Number(b?.sucursal);
@@ -459,7 +466,9 @@ export function anularParams(b) {
   const modo = b?.modo === "activo" ? "activo" : "vista_previa";
   const codigo = limpio(b?.codigo);
   if (!/^\d{13}$/.test(codigo)) return "Código de asiento no válido";
-  return { empresa, sucursal, modo, codigo };
+  const cedula = limpio(b?.cedula);
+  if (!/^\d{10,13}$/.test(cedula)) return "Falta tu cédula (Equipo) para anular en el ERP con tu usuario";
+  return { empresa, sucursal, modo, codigo, cedula };
 }
 
 /**
@@ -486,6 +495,8 @@ export async function anularAsiento(client, p) {
     const columnas = async (t) => (await client.query(AS_COLUMNAS_COMUNES_SQL, [t, `${t}_an`])).rows.map((r) => r.columna);
     const [cab, lin] = [await columnas("saeasto"), await columnas("saedasi")];
     if (!cab.length || !lin.length) return await fin("error", "Faltan en el ERP las tablas de auditoría saeasto_an o saedasi_an (o el usuario no puede verlas)");
+    const usu = (await client.query(AS_USUARIO_SQL, [p.cedula])).rows[0];
+    if (!usu || usu.usuario_web == null) return await fin("error", `La cédula ${p.cedula} no tiene usuario en el ERP (comercial.usuario)`);
     const minv = Number((await client.query(AS_CONTAR_MINV_SQL, [p.empresa, p.sucursal, p.codigo])).rows[0]?.n) || 0;
     if (!activo) return await fin("se_anularia", `Se anularía el asiento ${p.codigo}${minv ? ` y ${minv} movimientos de inventario volverían a pendiente de contabilizar` : ""}`, { liberados: minv });
 
@@ -493,7 +504,8 @@ export async function anularAsiento(client, p) {
     // Sin columna de id en las líneas copiadas (dasi_cod_dasi es serial en saedasi_an también): se copian igual.
     await client.query(copiaAsientoSql("saeasto", cab), k);
     await client.query(copiaAsientoSql("saedasi", lin), k);
-    await client.query(AS_ANULAR_SQL, k);
+    await client.query(AS_ANULAR_LINEAS_SQL, k);
+    await client.query(AS_ANULAR_SQL, [...k, Number(usu.usuario_web)]);
     const r = await client.query(AS_DESMAYORIZAR_MINV_SQL, [p.empresa, p.sucursal, p.codigo]);
     const liberados = r.rowCount ?? 0;
     return await fin("anulado", `Asiento ${p.codigo} anulado en el ERP${liberados ? `; ${liberados} movimientos de inventario volvieron a pendiente de contabilizar` : ""}`, { liberados });

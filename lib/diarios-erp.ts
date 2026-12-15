@@ -280,7 +280,7 @@ const OLD_AGENT_VOID = "El agente es de una versión anterior: actualízalo a la
  * Anula en el ERP un asiento que grabó la app (Freddy, 2026-12-15) y lo registra: el asiento queda «anulado» y sus
  * movimientos vuelven a «pendiente de enviar». Con vista previa (o el envío en vista previa) solo revisa en el ERP.
  */
-export async function voidJournal(db: Db, companyId: string, f: { journalId: string; preview?: boolean }, fetchImpl: typeof fetch = fetch):
+export async function voidJournal(db: Db, companyId: string, f: { journalId: string; preview?: boolean; cedula: string | null }, fetchImpl: typeof fetch = fetch):
   Promise<{ ok: boolean; preview: boolean; message: string }> {
   const s = await astoSettings(db, companyId);
   const preview = !!f.preview || s?.mode !== "activo";
@@ -291,7 +291,7 @@ export async function voidJournal(db: Db, companyId: string, f: { journalId: str
   if (jr.status === "anulado") return { ok: true, preview, message: `El asiento ${jr.asto_code} ya estaba anulado` };
   const { conn, error: connErr } = await inventoryConnection(db, companyId);
   if (!conn) return { ok: false, preview, message: connErr ?? "Elige la conexión del ERP en Bodega › Ajustes" };
-  const pedido = anularParams({ empresa: conn.erp_company, sucursal: conn.erp_branch, codigo: jr.asto_code, modo: preview ? "vista_previa" : "activo" });
+  const pedido = anularParams({ empresa: conn.erp_company, sucursal: conn.erp_branch, codigo: jr.asto_code, modo: preview ? "vista_previa" : "activo", cedula: f.cedula ?? "" });
   if (typeof pedido === "string") return { ok: false, preview, message: pedido };
   const res = await callErp(conn, "/v1/anular-asiento", pedido, (c) => anularAsiento(c, pedido), fetchImpl, OLD_AGENT_VOID);
   if (!res.ok) return { ok: false, preview, message: res.message };

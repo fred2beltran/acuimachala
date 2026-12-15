@@ -14,9 +14,8 @@ Migración: `0066_anular_asiento.sql`. Agente 1.13.0 (`grants_1.13.sql`).
 Freddy (2026-12-15): se requiere la opción de anulación de los asientos que la app grabó en el ERP.
 
 - Diarios: cada asiento del ERP tiene «Vista previa de anulación» y, con el envío Activo, «Anular en el ERP» (con confirmación, solo administración).
-- Agente `/v1/anular-asiento`: solo asientos de la app, con ejercicio abierto y periodo sin cerrar; copia cabecera y líneas a `saeasto_an`/`saedasi_an`, deja el asiento en `AN` y devuelve a `'1'` (sin asiento) los egresos/ingresos que mayorizó.
+- Agente `/v1/anular-asiento`, como la ruta B del ERP (PHP de Freddy): solo asientos de la app, con ejercicio abierto y periodo sin cerrar; respaldo en `saeasto_an`/`saedasi_an`, detalle en cero, asiento `AN` con valor 0, usuario y fecha de modificación. A diferencia del ERP, el comprobante de inventario no se anula: vuelve a `'1'` (sin asiento) para contabilizarlo de nuevo o anularlo aparte.
 - En la app el asiento queda «Anulado» (tarjeta en rojo) y sus movimientos vuelven a «pendiente de enviar»; al reenviar se graba un asiento nuevo. El agente ya no toma un asiento anulado como «ya estaba».
-- Supuestos a confirmar con el PHP de anulación del ERP: las líneas `saedasi` se dejan como están; `minv_comp_cont`/`minv_tran_minv` vuelven a NULL.
 
 ## 0.54.1
 

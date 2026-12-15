@@ -47,7 +47,7 @@ export function r2(n: number): number;
 export function siguienteCodigo(tidu: string, mes: number, ultimo: unknown): string | null;
 export function asientoParams(b: unknown): string | PedidoAsiento;
 export function grabarAsiento(client: Consulta, p: PedidoAsiento): Promise<RespuestaAsiento>;
-export type PedidoAnular = { empresa: number; sucursal: number; modo: "activo" | "vista_previa"; codigo: string };
+export type PedidoAnular = { empresa: number; sucursal: number; modo: "activo" | "vista_previa"; codigo: string; cedula: string };
 export type ResultadoAnular = { ok: true; estado: "anulado" | "se_anularia" | "ya_anulado" | "error"; mensaje: string; codigo: string; liberados: number };
 export type RespuestaAnular = ResultadoAnular | { ok: false; code: string; message: string };
 export function anularParams(b: unknown): string | PedidoAnular;

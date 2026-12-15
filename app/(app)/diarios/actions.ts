@@ -81,9 +81,11 @@ export async function sendEntriesToErp(f: FormData) {
 
 /** Anula en el ERP un asiento que grabó la app (o lo revisa, con vista previa). */
 export async function voidErpJournal(f: FormData) {
-  const { db, cid } = await admin();
+  const { db, cid, uid } = await admin();
   const r = monthRange(String(f.get("periodo") ?? ""));
-  const res = await voidJournal(db, cid, { journalId: String(f.get("asiento") ?? ""), preview: f.get("vista_previa") === "1" });
+  const { data: me } = await db.from("memberships").select("cedula").eq("company_id", cid).eq("user_id", uid).maybeSingle();
+  const res = await voidJournal(db, cid, { journalId: String(f.get("asiento") ?? ""), preview: f.get("vista_previa") === "1",
+    cedula: (me as { cedula?: string | null } | null)?.cedula ?? null });
   revalidatePath("/diarios");
   go(r.month, res.ok ? "ok" : "error", res.message);
 }

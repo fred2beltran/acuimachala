@@ -208,7 +208,7 @@ describe("consultarAsientos", () => {
 });
 
 describe("anularAsiento", () => {
-  const P = { empresa: 1, sucursal: 1, modo: "activo", codigo: "0101200000002" };
+  const P = { empresa: 1, sucursal: 1, modo: "activo", codigo: "0101200000002", cedula: "0924973191" };
   function anulClient({ asiento = { codigo: "0101200000002", ejercicio: 27, periodo: 12, estado: "MY", detalle: "ACUIMACHALA SIEMBRA X #id | Siembra", total: "816.4" },
     ejer = "A", prdo = "A", tablas = true, minv = 1 } = {}) {
     const log = [];
@@ -219,6 +219,7 @@ describe("anularAsiento", () => {
         if (sql.startsWith("\nSELECT asto_cod_asto AS codigo, asto_cod_ejer")) return { rows: asiento ? [asiento] : [] };
         if (sql.includes("FROM public.saeejer WHERE ejer_cod_empr = $1 AND ejer_cod_ejer")) return { rows: [{ estado: ejer }] };
         if (sql === AS_PERIODO_SQL) return { rows: [{ estado: prdo }] };
+        if (sql === AS_USUARIO_SQL) return { rows: [{ codigo_usuario: 38, usuario_web: 42, usuario: "fbeltran" }] };
         if (sql.includes("information_schema.columns a")) return { rows: tablas ? [{ columna: "asto_cod_asto" }, { columna: "asto_cod_empr" }] : [] };
         if (sql.includes("SELECT count(*) AS n FROM public.saeminv")) return { rows: [{ n: String(minv) }] };
         if (sql === AS_DESMAYORIZAR_MINV_SQL) return { rows: [], rowCount: minv };
@@ -228,8 +229,9 @@ describe("anularAsiento", () => {
   }
   it("valida el pedido", () => {
     expect(anularParams({ empresa: 1, sucursal: 1, codigo: "123" })).toMatch(/no válido/);
-    expect(anularParams({ empresa: "1", sucursal: "1", codigo: " 0101200000002 ", modo: "activo" })).toEqual(P);
-    expect(anularParams({ empresa: 1, sucursal: 1, codigo: "0101200000002" }).modo).toBe("vista_previa");
+    expect(anularParams({ empresa: "1", sucursal: "1", codigo: " 0101200000002 ", modo: "activo", cedula: "0924973191" })).toEqual(P);
+    expect(anularParams({ empresa: 1, sucursal: 1, codigo: "0101200000002", cedula: "0924973191" }).modo).toBe("vista_previa");
+    expect(anularParams({ empresa: 1, sucursal: 1, codigo: "0101200000002" })).toMatch(/cédula/);
   });
   it("copia a _an, deja AN y devuelve el inventario a pendiente, en una transacción", async () => {
     const c = anulClient();
@@ -239,7 +241,9 @@ describe("anularAsiento", () => {
     expect(sqls[0]).toBe("BEGIN");
     expect(sqls.some((s) => s.startsWith("INSERT INTO public.saeasto_an"))).toBe(true);
     expect(sqls.some((s) => s.startsWith("INSERT INTO public.saedasi_an"))).toBe(true);
-    expect(sqls.some((s) => s.includes("SET asto_est_asto = 'AN'"))).toBe(true);
+    expect(sqls.some((s) => s.includes("SET dasi_dml_dasi = 0, dasi_cml_dasi = 0"))).toBe(true);
+    const cab = c.log.find((x) => x.sql.includes("SET asto_est_asto = 'AN', asto_vat_asto = 0, asto_usu_modi = $5"));
+    expect(cab.values).toEqual([1, 1, 27, "0101200000002", 42]);
     expect(sqls.at(-1)).toBe("COMMIT");
   });
   it("vista previa: solo lectura, no escribe", async () => {
