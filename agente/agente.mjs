@@ -17,11 +17,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
-import { asientoParams, grabarAsiento } from "./asientos.mjs";
+import { asientoParams, consultaParams, consultarAsientos, grabarAsiento } from "./asientos.mjs";
 import { centrosCosto, centrosParams } from "./centros-costo.mjs";
 import { anularEgreso, anularParams, costosEgresos, costosParams, movimientoInventario, movimientoParams } from "./movimientos-inventario.mjs";
 
-export const VERSION = "1.11.1";
+export const VERSION = "1.12.0";
 
 // Lee .env sin dependencias (las variables ya definidas tienen prioridad).
 const envFile = join(dirname(fileURLToPath(import.meta.url)), ".env");
@@ -275,7 +275,7 @@ function target(b, permitir) {
   return [null, { host, port, database: String(b.database), user: String(b.user), password: String(b.password ?? ""), ssl_mode: String(b.ssl_mode ?? "disable") }];
 }
 
-export function createAgent({ clave = CLAVE, permitir = PERMITIR, test = probar, inventory = inventario, user = usuario, costCenters = centros, inventoryMove = egreso, inventoryVoid = (t, p) => egreso(t, p, anularEgreso), inventoryCosts = (t, p) => egreso(t, p, costosEgresos), journal = (t, p) => egreso(t, p, grabarAsiento) } = {}) {
+export function createAgent({ clave = CLAVE, permitir = PERMITIR, test = probar, inventory = inventario, user = usuario, costCenters = centros, inventoryMove = egreso, inventoryVoid = (t, p) => egreso(t, p, anularEgreso), inventoryCosts = (t, p) => egreso(t, p, costosEgresos), journal = (t, p) => egreso(t, p, grabarAsiento), journalInfo = (t, p) => egreso(t, p, consultarAsientos) } = {}) {
   return createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://agente");
     try {
@@ -345,6 +345,15 @@ export function createAgent({ clave = CLAVE, permitir = PERMITIR, test = probar,
         const p = asientoParams(b);
         if (typeof p === "string") return send(res, 400, { ok: false, error: "datos", message: p });
         return send(res, 200, await journal(t, p));
+      }
+      // Cómo están los asientos en el ERP (1.12, solo lectura): tipo, fecha, estado, usuario, líneas, mayorizados.
+      if (req.method === "POST" && url.pathname === "/v1/asientos-estado") {
+        const b = await readBody(req);
+        const [err, t] = target(b, permitir);
+        if (err) return send(res, ...err);
+        const p = consultaParams(b);
+        if (typeof p === "string") return send(res, 400, { ok: false, error: "datos", message: p });
+        return send(res, 200, await journalInfo(t, p));
       }
       return send(res, 404, { ok: false, error: "ruta", message: "Ruta desconocida" });
     } catch (e) {

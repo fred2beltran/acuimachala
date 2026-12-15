@@ -49,6 +49,7 @@ Acuimachala (Vercel) ──HTTPS──► Cloudflare ──túnel──► cloud
   -- El disparador de auditoría (audit.if_modified_func) escribe en el esquema audit: si no es SECURITY DEFINER,
   -- el usuario también necesita INSERT en su tabla (ver grants_1.11.sql).
   ```
+- `POST /v1/asientos-estado` (versión 1.12): solo lectura (`READ ONLY`). Devuelve cómo están en el ERP los asientos que grabó la app: tipo de diario y su nombre (`saetidu`), fecha, estado (MY mayorizado, PE pendiente, AN anulado), total, detalle, usuario y hora de grabación, número de líneas y movimientos de inventario que contabiliza (`saeminv.minv_comp_cont`). No necesita permisos nuevos.
 - `POST /v1/inventario` (versión 1.3): productos de una bodega con código de barras, unidad, stock disponible y costo promedio, para el descargo de alimento. Es la **consulta de la empresa, fija y de solo lectura** (`INVENTARIO_SQL` en `agente.mjs`, transacción `READ ONLY`) sobre `saeprbo`, `saeprod`, `saeunid`, `saelinp`, `saegrpr`, `saecate` y `saemarc`. La app solo manda empresa, sucursal, bodega y, si hace falta, códigos de producto; nunca SQL. Para actualizar un agente instalado: `actualizar.ps1` en PowerShell como administrador.
 
 Para actualizar: copia `agente.mjs`, `asientos.mjs`, `centros-costo.mjs`, `movimientos-inventario.mjs` y `package.json` encima de los anteriores y reinicia el servicio (tarea programada: `Stop-ScheduledTask AcuimachalaAgente; Start-ScheduledTask AcuimachalaAgente`; con NSSM: `nssm restart AcuimachalaAgente`; con Docker, vuelve a construir la imagen).

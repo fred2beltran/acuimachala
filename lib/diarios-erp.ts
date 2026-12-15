@@ -1,8 +1,8 @@
 // Diarios contables de la app → asiento del ERP (saeasto + saedasi, migración 0063, agente 1.11). Corre solo en el servidor.
 // Un envío = los movimientos listos y sin exportar de un tipo en un mes, sumados por cuenta y centro (consolidateMonth),
 // con la conexión de Bodega › Ajustes (agente o directa) y las consultas fijas de agente/asientos.mjs.
-import { asientoParams, grabarAsiento } from "@/agente/asientos.mjs";
-import type { PedidoAsiento, ResultadoAsiento } from "@/agente/asientos.mjs";
+import { asientoParams, consultaParams, consultarAsientos, grabarAsiento } from "@/agente/asientos.mjs";
+import type { InfoAsiento, PedidoAsiento, RespuestaConsulta, ResultadoAsiento } from "@/agente/asientos.mjs";
 import { callErp, type InvMode } from "./descargos-erp";
 import { consolidateMonth, monthRange, sourceDoc, SOURCES, type ConsolidatedLine, type MonthLine, type Source } from "./diarios";
 import { inventoryConnection } from "./inventario-erp";
@@ -152,7 +152,7 @@ export async function sendJournal(
 
   const { data: n, error: recErr } = await db.rpc("erp_journal_record", {
     p_company: companyId, p_month: j.month, p_source: j.source, p_part: part, p_referencia: pedido.referencia, p_tidu: pedido.tidu,
-    p_code: out.codigo, p_status: out.estado, p_total: out.total, p_lines: lines.length, p_message: out.mensaje, p_entries: [...ids],
+    p_code: out.codigo, p_status: out.estado, p_total: out.total, p_lines: lines.length, p_message: out.mensaje, p_entries: [...ids], p_info: out.info ?? null,
   });
   if (recErr) return { ok: false, preview, estado: out.estado, codigo: out.codigo, message: `${doc}: ${out.mensaje}, pero la app no pudo marcarlo (${recErr.message}). Vuelve a enviarlo: el ERP no lo duplica` };
   return { ok: true, preview: false, estado: out.estado, codigo: out.codigo, message: `${doc}: ${out.mensaje} (${n ?? ids.size} movimientos marcados como exportados)` };
@@ -214,7 +214,7 @@ export async function sendEntries(
     const { data: part } = await db.rpc("erp_journal_next_part", { p_company: companyId, p_month: month, p_source: e.source });
     const { error: recErr } = await db.rpc("erp_journal_record", {
       p_company: companyId, p_month: month, p_source: e.source, p_part: Number(part) || 1, p_referencia: pedido.referencia, p_tidu: pedido.tidu,
-      p_code: out.codigo, p_status: out.estado, p_total: out.total, p_lines: lines.length, p_message: out.mensaje, p_entries: [e.id],
+      p_code: out.codigo, p_status: out.estado, p_total: out.total, p_lines: lines.length, p_message: out.mensaje, p_entries: [e.id], p_info: out.info ?? null,
     });
     if (recErr) fallas.push(`${name}: quedó en el ERP como ${out.codigo}, pero la app no pudo marcarlo (${recErr.message}); vuelve a enviarlo, no se duplica`);
     else hechos.push(`${name} → ${out.codigo}`);
@@ -241,4 +241,31 @@ export async function pushEntriesAfterSave(db: Db, companyId: string, userId: st
   } catch {
     return null;
   }
+}
+
+export type { InfoAsiento };
+const OLD_AGENT_INFO = "El agente es de una versión anterior: actualízalo a la 1.12 (agente/actualizar.ps1) para consultar los asientos en el ERP";
+
+/**
+ * Consulta en vivo (solo lectura) cómo están en el ERP los asientos que grabó la app y guarda lo leído en erp_journals.info.
+ * Devuelve el mapa código → información (o null si el ERP ya no lo tiene).
+ */
+export async function checkJournalsInErp(db: Db, companyId: string, codigos: string[], fetchImpl: typeof fetch = fetch):
+  Promise<{ ok: true; asientos: Map<string, InfoAsiento | null> } | { ok: false; message: string }> {
+  const list = [...new Set(codigos.filter(Boolean))].slice(0, 500);
+  if (list.length === 0) return { ok: true, asientos: new Map() };
+  const { conn, error } = await inventoryConnection(db, companyId);
+  if (!conn) return { ok: false, message: error ?? "Elige la conexión del ERP en Bodega › Ajustes" };
+  const pedido = consultaParams({ empresa: conn.erp_company, sucursal: conn.erp_branch, codigos: list });
+  if (typeof pedido === "string") return { ok: false, message: pedido };
+  const res = await callErp(conn, "/v1/asientos-estado", pedido, (c) => consultarAsientos(c, pedido), fetchImpl, OLD_AGENT_INFO);
+  if (!res.ok) return res;
+  const body = res.body as Extract<RespuestaConsulta, { ok: true }>;
+  const out = new Map<string, InfoAsiento | null>();
+  for (const a of body.asientos) {
+    const info = "encontrado" in a ? null : a;
+    out.set(a.codigo, info);
+    await db.rpc("erp_journal_set_info", { p_company: companyId, p_code: a.codigo, p_info: info ?? { codigo: a.codigo, estado: "NE", estado_nombre: "No está en el ERP" } });
+  }
+  return { ok: true, asientos: out };
 }

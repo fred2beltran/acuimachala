@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   AS_CABECERA_SQL, AS_CENTROS_SQL, AS_CUENTAS_SQL, AS_EJERCICIO_SQL, AS_LINEAS_SQL, AS_LOCK_SQL, AS_MAX_SQL, AS_PERIODO_SQL, AS_TIDU_SQL,
-  AS_USUARIO_SQL, AS_YA_SQL, AS_SECU_SQL, AS_SECU_UPDATE_SQL, AS_SECU_INSERT_SQL, AS_MAYORIZAR_MINV_SQL, asientoParams, grabarAsiento, siguienteCodigo, numeroAsiento, siguienteTexto,
+  AS_USUARIO_SQL, AS_YA_SQL, AS_SECU_SQL, AS_SECU_UPDATE_SQL, AS_SECU_INSERT_SQL, AS_MAYORIZAR_MINV_SQL, AS_INFO_SQL, consultaParams, consultarAsientos, asientoParams, grabarAsiento, siguienteCodigo, numeroAsiento, siguienteTexto,
 } from "./asientos.mjs";
 
 const PEDIDO = {
@@ -23,6 +23,8 @@ function fakeClient({ ya = null, usuario = true, ejer = "A", prdo = "A", tidu = 
     async query(sql, values) {
       log.push({ sql, values });
       if (sql === AS_YA_SQL) return { rows: ya ? [ya] : [] };
+      if (sql === AS_INFO_SQL) return { rows: values[2].filter((c) => c === "0101200000003").map((codigo) => ({ codigo, tipo: "010", tipo_nombre: "INVENTARIOS - EGRESOS",
+        fecha: new Date("2026-12-31T00:00:00Z"), estado: "MY", total: "150.75", detalle: "X | Y", usuario: "FBELTRAN", grabado: new Date("2026-12-15T17:00:00Z"), lineas: "3", mayorizados: "25" })) };
       if (sql === AS_USUARIO_SQL) return { rows: usuario ? [{ codigo_usuario: 38, usuario_web: 42, usuario: "fbeltran" }] : [] };
       if (sql === AS_EJERCICIO_SQL) return { rows: [{ ejercicio: 27, estado: ejer }] };
       if (sql === AS_PERIODO_SQL) return { rows: [{ estado: prdo }] };
@@ -118,7 +120,8 @@ describe("grabarAsiento", () => {
   it("no graba dos veces el mismo diario", async () => {
     const c = fakeClient({ ya: { codigo: "0101200000003", estado: "MY", total: "150.75" } });
     const r = await grabarAsiento(c, asientoParams(PEDIDO));
-    expect(r).toMatchObject({ estado: "existia", codigo: "0101200000003" });
+    expect(r).toMatchObject({ estado: "existia", codigo: "0101200000003", lineas: 3,
+      info: { tipo: "010", tipo_nombre: "INVENTARIOS - EGRESOS", fecha: "2026-12-31", estado_nombre: "Mayorizado", mayorizados: 25 } });
     expect(c.log.some((x) => x.sql === AS_CABECERA_SQL)).toBe(false);
   });
   it("no graba si falta un centro o una cuenta en el ERP", async () => {
@@ -176,10 +179,30 @@ describe("grabarAsiento", () => {
     expect(c.log.find((x) => x.sql === AS_CABECERA_SQL).values[17]).toBe("C001");
   });
 
+  it("al grabar devuelve lo que el usuario ve del asiento", async () => {
+    const r = await grabarAsiento(fakeClient(), asientoParams({ ...PEDIDO, comprobantes: [{ transaccion: "C001", num_comp: 4400 }] }));
+    expect(r.info).toMatchObject({ codigo: "0101200000008", tipo: "010", tipo_nombre: "INVENTARIOS - EGRESOS", fecha: "2026-12-31", estado: "MY",
+      estado_nombre: "Mayorizado", usuario: "FBELTRAN", lineas: 3, mayorizados: 1 });
+  });
+
   it("código repetido: toma el siguiente", async () => {
     const c = fakeClient({ repetidos: 1 });
     const r = await grabarAsiento(c, asientoParams(PEDIDO));
     expect(r.codigo).toBe("0101200000009");
     expect(c.log.find((x) => x.sql === AS_LINEAS_SQL).values[0]).toBe("0101200000009");
+  });
+});
+
+describe("consultarAsientos", () => {
+  it("valida los códigos", () => {
+    expect(consultaParams({ empresa: 1, sucursal: 1, codigos: ["0101200000003"] })).toEqual({ empresa: 1, sucursal: 1, codigos: ["0101200000003"] });
+    expect(consultaParams({ empresa: 1, sucursal: 1, codigos: ["x"] })).toMatch(/no válido/);
+  });
+  it("lee en solo lectura y marca los que no están", async () => {
+    const c = fakeClient();
+    const r = await consultarAsientos(c, { empresa: 1, sucursal: 1, codigos: ["0101200000003", "0101200000009"] });
+    expect(c.log[0].sql).toBe("BEGIN READ ONLY");
+    expect(r.asientos[0]).toMatchObject({ codigo: "0101200000003", estado_nombre: "Mayorizado", grabado: "2026-12-15T17:00:00.000Z" });
+    expect(r.asientos[1]).toEqual({ codigo: "0101200000009", encontrado: false });
   });
 });
