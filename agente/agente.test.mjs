@@ -45,10 +45,15 @@ const fakeCosts = async (t, p) => {
   costSeen.push({ t, p });
   return { ok: true, egresos: p.egresos.map((e) => ({ ...e, encontrado: true, estado: "1", total: 315, lineas: [{ linea: 1, producto: "BAL-35", cantidad: 10, costo: 31.5, total: 315, precio: 31.5, costo_promedio: 31.5, estado: "1" }] })) };
 };
+const asSeen = [];
+const fakeJournal = async (t, p) => {
+  asSeen.push({ t, p });
+  return { ok: true, estado: "se_enviaria", mensaje: "Se grabaría el asiento 0101200000001", codigo: "0101200000001", total: 80, lineas: 2 };
+};
 let server, url;
 
 beforeAll(async () => {
-  server = createAgent({ clave: CLAVE, permitir: parseAllowList("10.100.46.32:54320"), test: fakeTest, inventory: fakeInventory, user: fakeUser, costCenters: fakeCenters, inventoryMove: fakeEgreso, inventoryCosts: fakeCosts });
+  server = createAgent({ clave: CLAVE, permitir: parseAllowList("10.100.46.32:54320"), test: fakeTest, inventory: fakeInventory, user: fakeUser, costCenters: fakeCenters, inventoryMove: fakeEgreso, inventoryCosts: fakeCosts, journal: fakeJournal });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   url = `http://127.0.0.1:${server.address().port}`;
 });
@@ -241,6 +246,20 @@ describe("descargos al ERP (egreso)", () => {
     expect(r).toMatchObject({ ok: true, r: { estado: "se_enviaria", num_sec: "000123" } });
     expect(miSeen.at(-1).p).toMatchObject({ empresa: 1, transaccion: "C001", modo: "vista_previa", referencia: "ACUIMACHALA DA-000012" });
     expect(miSeen.at(-1).t).toMatchObject({ host: "10.100.46.32", password: "buena" });
+  });
+
+  it("el diario contable entra por /v1/asiento (1.11) y uno que no cuadra no llega al ERP", async () => {
+    const body = { host: "10.100.46.32", port: 54320, database: "m", user: "u", password: "p", empresa: 1, sucursal: 1, modo: "vista_previa", tidu: "010", estado: "MY",
+      referencia: "ACUIMACHALA DIARIO DESCARGO 2026-12", fecha: "2026-12-31", cedula: "0924973191", detalle: "Diario",
+      lineas: [{ cuenta: "1.2.03.01.001", centro: "1.12.001.2612.30", debe: 80, haber: 0 }, { cuenta: "1.1.03.01.001", centro: null, debe: 0, haber: 80 }] };
+    const post = (b) => fetch(`${url}/v1/asiento`, { method: "POST", headers: { authorization: `Bearer ${CLAVE}`, "content-type": "application/json" }, body: JSON.stringify(b) });
+    const ok = await post(body);
+    expect(await ok.json()).toMatchObject({ ok: true, estado: "se_enviaria", codigo: "0101200000001" });
+    expect(asSeen.at(-1).p).toMatchObject({ tidu: "010", modo: "vista_previa" });
+    const n = asSeen.length;
+    const bad = await post({ ...body, lineas: [body.lineas[0], { ...body.lineas[1], haber: 70 }] });
+    expect(bad.status).toBe(400);
+    expect(asSeen.length).toBe(n);
   });
 
   it("el agente rechaza un pedido mal formado sin tocar el ERP", async () => {

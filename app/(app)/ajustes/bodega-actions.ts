@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireCompany } from "@/lib/data";
 import { num } from "@/lib/bodega";
+import { SOURCES } from "@/lib/diarios";
 
 const PATH = "/ajustes";
 const back = (kind: "ok" | "error", msg: string, hash = ""): never => redirect(`${PATH}?${kind}=${encodeURIComponent(msg)}${hash}`);
@@ -90,6 +91,29 @@ export async function saveIngErp(f: FormData) {
   revalidatePath("/diarios");
   revalidatePath("/cuentas-contables");
   back("ok", mode === "activo" ? `Envío activo: cada cosecha registrada entra al ERP como ${tran} en la bodega ${bodega} (cuenta ${enteroAcc})` : mode === "apagado" ? "Envío de la cosecha al ERP apagado" : "Cosecha en vista previa: no se escribe en el ERP", H);
+}
+
+/** Ajustes › Diarios en el ERP (0063): modo, estado del asiento y tipo de diario (saetidu) por tipo de movimiento. */
+export async function saveAstoErp(f: FormData) {
+  const { db, cid } = await admin();
+  const H = "#diarios-erp";
+  const mode = s(f, "erp_asto_mode");
+  const estado = s(f, "erp_asto_estado").toUpperCase();
+  if (!["apagado", "vista_previa", "activo"].includes(mode)) back("error", "Elige un modo", H);
+  if (!/^[A-Z]{1,2}$/.test(estado)) back("error", "El estado del asiento son 1 o 2 letras (MY = mayorizado)", H);
+  const tidu: Record<string, string> = {};
+  for (const k of Object.keys(SOURCES)) {
+    const v = s(f, `tidu_${k}`);
+    if (!/^\d{3}$/.test(v)) back("error", `El tipo de diario de ${SOURCES[k as keyof typeof SOURCES]} son 3 dígitos (por ejemplo 051)`, H);
+    tidu[k] = v;
+  }
+  const { data, error } = await db.from("inventory_settings")
+    .update({ erp_asto_mode: mode, erp_asto_estado: estado, erp_asto_tidu: tidu })
+    .eq("company_id", cid).select("company_id");
+  if (error) back("error", ["42703", "PGRST204"].includes(error.code ?? "") ? "Falta ejecutar la migración 0063_diarios_erp.sql en Supabase" : dbError(error), H);
+  if (!data?.length) back("error", "Primero guarda la conexión del ERP en Descargo de bodega", H);
+  revalidatePath("/diarios");
+  back("ok", mode === "activo" ? "Diarios en el ERP activos: en Diarios aparece «Enviar al ERP»" : mode === "apagado" ? "Envío de diarios al ERP apagado: se exportan en Excel" : "Diarios en vista previa: se revisan en el ERP sin escribir", H);
 }
 
 export async function saveWarehouse(f: FormData) {

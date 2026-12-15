@@ -8,6 +8,7 @@ import type { StockItem } from "@/lib/bodega";
 import { loadWarehouseStock } from "@/lib/inventario-erp";
 import { pushCostCentersAfterChange } from "@/lib/centros-erp";
 import { pushAfterSave } from "@/lib/descargos-erp";
+import { pushEntriesAfterSave } from "@/lib/diarios-erp";
 import { checkSowing, larvaItems, type SowingForm } from "@/lib/siembra";
 
 export type LarvaStockResult = { ok: true; items: StockItem[]; at: string } | { ok: false; message: string };
@@ -29,7 +30,7 @@ export async function larvaStockAction(warehouseId: string): Promise<LarvaStockR
  * activo (migración 0042), después de crear los centros de costo de la corrida.
  */
 export async function sowAction(f: SowingForm): Promise<SowResult> {
-  const { supabase, membership } = await requireCompany();
+  const { supabase, membership, user } = await requireCompany();
   const cid = membership.company_id;
   if (membership.role !== "admin") return { ok: false, message: "Solo la administración registra siembras." };
   if (!f.warehouse_id) return { ok: false, message: "Elige la bodega" };
@@ -84,6 +85,10 @@ export async function sowAction(f: SowingForm): Promise<SowResult> {
   revalidatePath("/piscinas");
   revalidatePath("/costos", "layout");
   const cycleId = data.id as string;
-  after(() => pushAfterSave(supabase, cid, { cycleId }));
+  // Primero el egreso de la larva; después el diario de la siembra (uno por siembra, Freddy 2026-12-15), que lo deja mayorizado.
+  after(async () => {
+    await pushAfterSave(supabase, cid, { cycleId });
+    await pushEntriesAfterSave(supabase, cid, user.id, { source: "siembra", sourceId: cycleId });
+  });
   return { ok: true, cycleId };
 }

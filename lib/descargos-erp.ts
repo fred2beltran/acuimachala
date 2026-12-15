@@ -118,7 +118,7 @@ export async function sendAnular(conn: Conn, pedido: PedidoAnular, fetchImpl: ty
 
 type Direct = (client: Client) => Promise<{ ok: true } | { ok: false; code: string; message: string }>;
 
-async function callErp(conn: Conn, path: string, pedido: object, direct: Direct, fetchImpl: typeof fetch, oldAgent = OLD_AGENT): Promise<{ ok: true; body: unknown } | { ok: false; message: string }> {
+export async function callErp(conn: Conn, path: string, pedido: object, direct: Direct, fetchImpl: typeof fetch, oldAgent = OLD_AGENT): Promise<{ ok: true; body: unknown } | { ok: false; message: string }> {
   if (!conn.host || !conn.password_enc) return { ok: false, message: "Elige la conexión del ERP en Bodega › Ajustes" };
   let password: string;
   try { password = decryptSecret(conn.password_enc); } catch (e) { return { ok: false, message: (e as Error).message }; }

@@ -7,6 +7,19 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.52.0 — sin publicar
+
+Freddy (2026-12-15): insertar los diarios contables en el ERP de la forma más transparente posible, sin pasar por Excel.
+
+- **Descargos de bodega: un asiento por mes** (Diarios › Enviar al ERP), con fecha del último día. Si después entran más descargos de ese mes, van como parte 2, 3…, solo con lo que faltaba.
+- **Siembra, cosecha, prorrateo y lo demás: un asiento por movimiento**, con su fecha y documento, que entra al ERP en el momento de registrarlo (la siembra y la cosecha, después de su egreso/ingreso de inventario). En Diarios, «Enviar pendientes al ERP» y, en cada movimiento, «Enviar al ERP» para lo que haya quedado pendiente.
+- Igual que la mayorización del ERP: cabecera en `saeasto` (MY) y una línea por cuenta y centro de costo en `saedasi`, en una transacción; número del asiento con el secuencial de `saesecu` (tipo + mes + 8 dígitos). Los egresos C001 e ingresos 005 que contabiliza quedan mayorizados en el ERP (`minv_est_minv` M y `minv_comp_cont`), así el ERP no los contabiliza otra vez. Si el movimiento de inventario aún no entró al ERP, el asiento espera.
+- **Vista previa en el ERP:** revisa sin escribir que cuadre, que existan las cuentas y los centros de costo, que el ejercicio y el periodo estén abiertos y qué número tomaría. Un asiento no se graba dos veces (referencia de la app al inicio de `asto_det_asto`).
+- **Ajustes › Diarios en el ERP:** modo (apagado, vista previa, activo; empieza en vista previa), estado del asiento y tipo de diario por movimiento: egresos 010, ingresos 009 (Freddy); 051 para lo que no es inventario. Apagado, Diarios sigue con «Marcar como exportado».
+- Agente 1.11.0: ruta `/v1/asiento` (`agente/asientos.mjs`) y permisos nuevos en `agente/grants_1.11.sql`.
+
+Migraciones: `0063_diarios_erp.sql`.
+
 ## 0.51.0 — sin publicar
 
 Freddy (2026-12-14): los CIF se registran en los centros 901–905 con el prorrateo de descargos, se pasan al activo biológico cuando el usuario lo pide, y al cosechar se valida que todo esté prorrateado.

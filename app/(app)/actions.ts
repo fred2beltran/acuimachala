@@ -6,6 +6,7 @@ import { COMPANY_COOKIE, requireCompany } from "@/lib/data";
 import { dayIn } from "@/lib/acciones";
 import { pushCostCentersAfterChange } from "@/lib/centros-erp";
 import { checkHarvestInErp, sendHarvestToErp, voidHarvestInErp } from "@/lib/descargos-erp";
+import { pushEntriesAfterSave } from "@/lib/diarios-erp";
 import { buildRecord, docLabel, isMissingColumn, needsSamplingMigration, RECORD_LABEL, SAMPLING_MIGRATION_MSG, withoutDetail, type RecordKind } from "@/lib/registro";
 
 const str = (f: FormData, k: string) => {
@@ -164,7 +165,12 @@ async function myCedula(supabase: Db, companyId: string, userId: string): Promis
 async function harvestToErpNotice(supabase: Db, companyId: string, userId: string, harvestId: string, saved: string): Promise<{ ok?: string; error?: string }> {
   const r = await sendHarvestToErp(supabase, companyId, harvestId, await myCedula(supabase, companyId, userId));
   revalidatePath("/bodega");
-  return r.ok ? { ok: `${saved}. ERP: ${r.message}` } : { error: `${saved}, pero no entró al ERP: ${r.message}` };
+  if (!r.ok) return { error: `${saved}, pero no entró al ERP: ${r.message}` };
+  // Después del ingreso 005, el diario de la cosecha (uno por cosecha, Freddy 2026-12-15), si el envío de diarios está activo.
+  const d = await pushEntriesAfterSave(supabase, companyId, userId, { source: "cosecha", sourceId: harvestId });
+  revalidatePath("/diarios");
+  if (d && !d.ok) return { error: `${saved}. ERP: ${r.message}, pero su diario no entró: ${d.message}` };
+  return { ok: `${saved}. ERP: ${r.message}${d && d.enviados ? `. Diario: ${d.message}` : ""}` };
 }
 const notice = (n: { ok?: string; error?: string }) => (n.error ? `error=${encodeURIComponent(n.error)}` : `ok=${encodeURIComponent(n.ok ?? "")}`);
 
@@ -297,9 +303,14 @@ export async function sendHarvestsToErpAction(ids: string[]): Promise<{ ok: bool
   for (const h of (data ?? []) as { id: string; company_id: string; doc_number: number | null }[]) {
     const r = await sendHarvestToErp(supabase, h.company_id, h.id, await myCedula(supabase, h.company_id, user.id));
     const doc = docLabel("harvests", h.doc_number) || "Cosecha";
-    out.push({ ok: r.ok, message: r.ok ? `${doc} en el ERP: ${r.message}` : `${doc} se guardó, pero no entró al ERP: ${r.message}` });
+    if (!r.ok) { out.push({ ok: false, message: `${doc} se guardó, pero no entró al ERP: ${r.message}` }); continue; }
+    const d = await pushEntriesAfterSave(supabase, h.company_id, user.id, { source: "cosecha", sourceId: h.id });
+    out.push(d && !d.ok
+      ? { ok: false, message: `${doc} en el ERP: ${r.message}, pero su diario no entró: ${d.message}` }
+      : { ok: true, message: `${doc} en el ERP: ${r.message}${d && d.enviados ? `. Diario: ${d.message}` : ""}` });
   }
   revalidatePath("/bodega");
+  revalidatePath("/diarios");
   return out;
 }
 
