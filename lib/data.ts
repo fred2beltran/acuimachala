@@ -5,7 +5,27 @@ import { supabaseServer } from "./supabase/server";
 import { fetchAll } from "./costos-data";
 import type { CycleData } from "./kpis";
 
-export type Membership = { company_id: string; role: "admin" | "campo"; companies: { name: string; plan: string; pond_limit: number; plan_expires_at: string | null; oxygen_min: number; ph_min: number; ph_max: number; temp_min: number; temp_max: number } };
+export type Membership = {
+  company_id: string;
+  role: "admin" | "campo";
+  usuario_erp?: string | null;
+  nombres?: string | null;
+  apellidos?: string | null;
+  companies: {
+    name: string;
+    plan: string;
+    pond_limit: number;
+    plan_expires_at: string | null;
+    oxygen_min: number;
+    ph_min: number;
+    ph_max: number;
+    temp_min: number;
+    temp_max: number;
+    explain_mode?: boolean | null;
+    water_lab?: boolean | null;
+    harvest_target_g?: number | string | null;
+  };
+};
 
 export const COMPANY_COOKIE = "zora_empresa";
 
@@ -26,18 +46,24 @@ async function loadCompany() {
   const sub = auth?.claims?.sub;
   if (!sub) redirect("/login");
   const user = { id: sub, email: typeof auth!.claims.email === "string" ? auth!.claims.email : undefined };
-  // Si la migración 0005 (rangos de agua) aún no se ejecutó, esas columnas no existen:
-  // se lee sin ellas y se usan los rangos por defecto en vez de bloquear la app.
-  let cols = "name, plan, pond_limit, plan_expires_at, oxygen_min, ph_min, ph_max, temp_min, temp_max";
+  // Se leen de una vez las preferencias de empresa (0005, 0026, 0031, 0045) y el perfil del usuario
+  // en la membresía (0040) para evitar consultas redundantes en AppLayout e Inicio. Si alguna columna
+  // opcional no existe aún en el entorno, degrada de forma segura en dos pasos.
+  const selects = [
+    "company_id, role, usuario_erp, nombres, apellidos, companies(name, plan, pond_limit, plan_expires_at, oxygen_min, ph_min, ph_max, temp_min, temp_max, explain_mode, water_lab, harvest_target_g)",
+    "company_id, role, companies(name, plan, pond_limit, plan_expires_at, oxygen_min, ph_min, ph_max, temp_min, temp_max)",
+    "company_id, role, companies(name, plan, pond_limit, plan_expires_at)",
+  ];
+  let selIdx = 0;
   const readMemberships = () =>
     supabase
       .from("memberships")
-      .select(`company_id, role, companies(${cols})`)
+      .select(selects[selIdx])
       .eq("user_id", user.id)
       .order("created_at");
   let { data, error } = await readMemberships();
-  if (error?.code === "42703") {
-    cols = "name, plan, pond_limit, plan_expires_at";
+  while (error?.code === "42703" && selIdx < selects.length - 1) {
+    selIdx += 1;
     ({ data, error } = await readMemberships());
   }
   // Sin empresa: quizá lo invitaron. Acepta invitaciones pendientes y vuelve a leer.

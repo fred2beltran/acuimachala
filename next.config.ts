@@ -7,9 +7,9 @@ import pkg from "./package.json";
 const migrations = readdirSync("supabase/migrations").filter((f) => /^\d{4}_.+\.sql$/.test(f)).sort();
 
 const nextConfig: NextConfig = {
-  // Metadatos (título, descripción) siempre en <head> y no al final de la página: Lighthouse y los
-  // buscadores los leen ahí. Son fijos, así que no retrasan la respuesta.
-  htmlLimitedBots: /.*/,
+  // Metadatos siempre en <head> para buscadores y Lighthouse; en navegadores reales queda
+  // habilitado el HTML Streaming de App Router para reducir TTFB y bloqueo de hidratación.
+  htmlLimitedBots: /Googlebot|Lighthouse|bingbot|facebookexternalhit|Twitterbot/i,
   // Al volver a una opción del menú visitada hace menos de 30 s, el navegador la muestra al instante
   // en vez de pedirla de nuevo al servidor (Next 15 trae 0 s). Grabar algo (acciones del servidor con
   // revalidatePath) vacía esta memoria, así que lo recién registrado se ve igual.

@@ -29,7 +29,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const now = new Date();
   const day = dayIn(now);
 
-  const [openRes, farmsRes, pondsRes, closedRes, refRes, targetRes] = await Promise.all([
+  const [openRes, farmsRes, pondsRes, closedRes, refRes] = await Promise.all([
     // Solo corridas sembradas: una corrida iniciada (en preparación) aún no tiene cultivo que controlar.
     supabase.from("cycles").select("id, pond_id, ponds(name)").eq("company_id", cid).is("closed_at", null).not("stocking_date", "is", null).order("stocking_date"),
     supabase.from("farms").select("id, code, name").eq("company_id", cid).order("code"),
@@ -38,10 +38,9 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     supabase.from("cycles").select("id, pond_id, stocking_date, closed_at, ponds(name)").eq("company_id", cid).not("closed_at", "is", null).not("stocking_date", "is", null).order("closed_at", { ascending: false }).limit(60),
     // Curva propia de la empresa (migración 0014); si no hay, se usa la mejor corrida anterior.
     supabase.from("growth_reference").select("day, weight_g").eq("company_id", cid).order("day"),
-    // Peso objetivo de cosecha (migración 0045); sin ella, 20 g.
-    supabase.from("companies").select("harvest_target_g").eq("id", cid).maybeSingle(),
   ]);
-  const targetG = harvestTarget(targetRes.error ? null : (targetRes.data as { harvest_target_g?: unknown } | null)?.harvest_target_g);
+  // Peso objetivo de cosecha (migración 0045) viene consolidado en requireCompany(); sin ella, 20 g.
+  const targetG = harvestTarget(membership.companies.harvest_target_g);
   const ownRef = companyReference(refRes.error ? [] : (refRes.data ?? []).map((x: any) => ({ d: Number(x.day), w: Number(x.weight_g) })));
   // Sin la migración 0009 no hay camaroneras: no se muestra ese filtro.
   const farmRows = (farmsRes.error ? [] : farmsRes.data ?? []) as Farm[];

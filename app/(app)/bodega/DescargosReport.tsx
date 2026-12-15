@@ -212,13 +212,13 @@ export function DescargosReport({ rows, warehouses, initialStatus = "todos" }: P
                     <td>
                       {r.kind === "siembra" ? (
                         <>
-                          <Link className="row-link" href={r.href ?? "/piscinas"} title="Descargo emitido desde Siembra: no se anula desde Bodega">
+                          <Link className="row-link" href={r.href ?? "/piscinas"} prefetch={false} title="Descargo emitido desde Siembra: no se anula desde Bodega">
                             {r.doc_label ?? "Siembra"}
                           </Link>
                           <span className="cell-sub">Desde Siembra (no anulable aquí)</span>
                         </>
                       ) : (
-                        <Link className="row-link" href={r.href ?? `/bodega/descargo/${r.id}`}>
+                        <Link className="row-link" href={r.href ?? `/bodega/descargo/${r.id}`} prefetch={false}>
                           {r.doc_label ?? issueLabel(r.doc_number)}
                         </Link>
                       )}
