@@ -1333,3 +1333,23 @@ table.lista-diarios .col-ir { width: 28px; padding-left: 0; color: var(--subtle)
 .seg.seg-inline button:hover:not(:disabled) { background: var(--card); color: var(--text); }
 .th-sort:hover:not(:disabled), .btn-link:hover:not(:disabled) { background: transparent; }
 .menu-mas-pop button:hover:not(:disabled) { background: var(--surface-2); }
+/* Tabla con columnas ajustables (components/ColumnResize.tsx): cabe en la pantalla, el texto largo se corta con «…». */
+table.tabla-ajustable { table-layout: fixed; width: 100%; }
+table.tabla-ajustable th, table.tabla-ajustable td { overflow: hidden; }
+table.tabla-ajustable thead th { position: relative; }
+table.tabla-ajustable td .cell-main, table.tabla-ajustable td .cell-sub, table.tabla-ajustable td .status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+table.tabla-ajustable td .status { display: inline-flex; }
+table.tabla-ajustable td .cell-sub.cell-alert { white-space: normal; }
+table.tabla-ajustable .th-sort { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; }
+table.tabla-ajustable .col-ir { width: 36px; }
+.col-resize { position: absolute; top: 0; right: 0; bottom: 0; width: 10px; cursor: col-resize; touch-action: none; z-index: 2; }
+.col-resize::after { content: ""; position: absolute; top: 25%; bottom: 25%; right: 4px; width: 2px; border-radius: 1px; background: var(--line-strong); opacity: 0; transition: opacity .15s var(--ease); }
+thead th:hover > .col-resize::after, .col-resize:focus-visible::after, body.col-resizing .col-resize::after { opacity: 1; }
+.col-resize:hover::after, .col-resize:focus-visible::after { background: var(--accent); }
+.col-resize:focus-visible { outline: none; }
+body.col-resizing { cursor: col-resize; user-select: none; }
+.lista-anchos { font-size: var(--text-sm); }
+@media (max-width: 767px) { .col-resize { display: none; } }
+/* En el panel lateral, el texto de las tablas baja de línea en vez de pedir barra horizontal. */
+.drawer table.data td { white-space: normal; overflow-wrap: anywhere; }
+.drawer table.data td.num, .drawer table.data td .status { white-space: nowrap; overflow-wrap: normal; }
