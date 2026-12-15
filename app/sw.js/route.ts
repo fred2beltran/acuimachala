@@ -12,7 +12,7 @@ function cacheName(): string {
   return `zora-campo-${safe || "dev"}`;
 }
 
-export function buildServiceWorkerSource(cache = cacheName()): string {
+function buildServiceWorkerSource(cache = cacheName()): string {
   return `// Service worker de Acuimachala: permite abrir sin señal Registrar (agua, muestreos, cosechas) y el
 // descargo de bodega. Solo guarda esas pantallas y los archivos estáticos de la app; los datos viajan
 // al servidor y nunca se guardan aquí.
