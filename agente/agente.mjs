@@ -17,11 +17,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
-import { anularAsiento, anularParams, asientoParams, consultaParams, consultarAsientos, grabarAsiento } from "./asientos.mjs";
+import { anularAsiento, anularParams as anularAsientoParams, asientoParams, consultaParams, consultarAsientos, grabarAsiento } from "./asientos.mjs";
 import { centrosCosto, centrosParams } from "./centros-costo.mjs";
 import { anularEgreso, anularParams, costosEgresos, costosParams, movimientoInventario, movimientoParams } from "./movimientos-inventario.mjs";
 
-export const VERSION = "1.13.0";
+export const VERSION = "1.13.1";
 
 // Lee .env sin dependencias (las variables ya definidas tienen prioridad).
 const envFile = join(dirname(fileURLToPath(import.meta.url)), ".env");
@@ -360,7 +360,7 @@ export function createAgent({ clave = CLAVE, permitir = PERMITIR, test = probar,
         const b = await readBody(req);
         const [err, t] = target(b, permitir);
         if (err) return send(res, ...err);
-        const p = anularParams(b);
+        const p = anularAsientoParams(b);
         if (typeof p === "string") return send(res, 400, { ok: false, error: "datos", message: p });
         return send(res, 200, await journalVoid(t, p));
       }
