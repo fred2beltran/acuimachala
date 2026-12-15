@@ -7,7 +7,14 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
-## 0.53.0 — sin publicar
+## 0.54.0 — sin publicar
+
+Freddy (2026-12-15): la información del ERP se requiere en todos los tipos de diario, y las siembras separadas 1 a 1 en la app y en el ERP. Sin migración.
+
+- Diarios: siembras, cosechas, prorrateos y los demás movimientos se muestran como un diario por movimiento, cada uno con su tarjeta del asiento en el ERP (código, tipo, fecha, estado, valor, líneas, quién lo grabó y movimientos de inventario mayorizados), sus líneas y su botón de envío si falta. Los descargos de bodega siguen en un diario por mes.
+- Los asientos grabados antes de guardar la información del ERP se consultan solos una vez (solo lectura) y quedan guardados; ya no aparece «0 movimientos mayorizados» cuando el dato no se conoce.
+
+## 0.53.0
 
 Freddy (2026-12-15): en Diarios hace falta ver la información del ERP: qué diario quedó registrado, con qué código, en qué fecha y lo importante para el usuario.
 
