@@ -1,7 +1,22 @@
-// Service worker de Acuimachala: permite abrir sin señal Registrar (agua, muestreos, cosechas) y el
+// Service Worker servido dinámicamente con versión derivada del commit de Vercel.
+// Así cada despliegue invalida automáticamente cachés antiguos y evita desfasajes entre HTML y chunks.
+export const dynamic = "force-dynamic";
+
+function cacheName(): string {
+  const raw =
+    process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 8) ||
+    process.env.NEXT_PUBLIC_APP_COMMIT ||
+    process.env.NEXT_PUBLIC_APP_VERSION ||
+    "dev";
+  const safe = raw.replace(/[^a-zA-Z0-9._-]/g, "");
+  return `zora-campo-${safe || "dev"}`;
+}
+
+export function buildServiceWorkerSource(cache = cacheName()): string {
+  return `// Service worker de Acuimachala: permite abrir sin señal Registrar (agua, muestreos, cosechas) y el
 // descargo de bodega. Solo guarda esas pantallas y los archivos estáticos de la app; los datos viajan
 // al servidor y nunca se guardan aquí.
-const CACHE = "zora-campo-v46";
+const CACHE = ${JSON.stringify(cache)};
 const CAMPO = "/registrar";
 const DESCARGO = "/bodega/descargo/nuevo";
 
@@ -12,7 +27,7 @@ async function cachePage(path) {
   const html = await res.clone().text();
   await cache.put(path, res);
   // Los scripts y estilos que usa la pantalla, para que funcione sin señal.
-  const assets = [...new Set(html.match(/\/_next\/static\/[^"'\s)\\]+/g) || [])];
+  const assets = [...new Set(html.match(/\\/_next\\/static\\/[^"'\\s)\\\\]+/g) || [])];
   await Promise.all(assets.map((a) => cache.match(a).then((hit) => hit || cache.add(a).catch(() => {}))));
 }
 
@@ -72,3 +87,15 @@ self.addEventListener("fetch", (e) => {
     );
   }
 });
+`;
+}
+
+export function GET() {
+  return new Response(buildServiceWorkerSource(), {
+    headers: {
+      "content-type": "application/javascript; charset=utf-8",
+      "cache-control": "no-cache, no-store, must-revalidate",
+      "service-worker-allowed": "/",
+    },
+  });
+}

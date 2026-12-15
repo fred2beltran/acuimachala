@@ -11,6 +11,8 @@ const N2 = "#,##0.00";
 const N3 = "#,##0.000";
 const r = (n: number | null | undefined, d = 2) => (n == null || !Number.isFinite(n) ? null : Number(n.toFixed(d)));
 
+export const maxDuration = 60;
+
 /** Producción en Excel con los mismos filtros de la pantalla: índices por camaronera, corridas y cosechas. */
 export async function GET(req: Request) {
   const { supabase, membership } = await requireCompany();

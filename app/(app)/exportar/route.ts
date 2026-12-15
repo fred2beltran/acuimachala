@@ -3,6 +3,8 @@ import { loadCyclesData, requireCompany, today } from "@/lib/data";
 import { fileName, summarySheet } from "@/lib/export";
 import { toXlsx, xlsxResponse } from "@/lib/xlsx";
 
+export const maxDuration = 60;
+
 /** Excel con todos los ciclos (abiertos y cerrados) de la empresa activa. */
 export async function GET() {
   const { supabase, membership } = await requireCompany();

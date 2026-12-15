@@ -2,6 +2,8 @@ import { requireCompany } from "@/lib/data";
 import { MOVEMENTS, type Movement } from "@/lib/cuentas-contables";
 import { toXlsx, xlsxResponse } from "@/lib/xlsx";
 
+export const maxDuration = 60;
+
 /**
  * Cuentas por producto en el mismo formato que se carga (sirve de plantilla si aún no hay ninguna):
  * se descarga, se edita en Excel y se vuelve a cargar.

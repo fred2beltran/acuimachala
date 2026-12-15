@@ -3,7 +3,6 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fmtDate, fmtDateTime } from "@/lib/format";
-import { supabaseBrowser } from "@/lib/supabase/browser";
 import { buildRow, KIND_LABEL, load, QUEUE_KEY, save, syncQueue, type Pending } from "@/lib/offline-queue";
 import { isMissingColumn, withoutDetail } from "@/lib/registro";
 import { ACCIONES, accionHref, FEED_HREF, feedRef, harvestSummary, parseAccion, type Accion } from "@/lib/acciones";
@@ -109,7 +108,16 @@ export default function RegistrarClient({ companyId, companyName, cycles: server
     if (items.length === 0) return;
     syncing.current = true;
     setBusy(true);
-    const supabase = supabaseBrowser();
+    let supabase: ReturnType<(typeof import("@/lib/supabase/browser"))["supabaseBrowser"]>;
+    try {
+      const { supabaseBrowser } = await import("@/lib/supabase/browser");
+      supabase = supabaseBrowser();
+    } catch {
+      syncing.current = false;
+      setBusy(false);
+      setMsg({ text: "Sin conexión. Se enviarán cuando vuelva la señal." });
+      return;
+    }
     const result = await syncQueue(items, async (k, row) => {
       let { error } = await supabase.from(k).insert(row);
       // Sin las migraciones 0010/0011, el registro se guarda sin las columnas nuevas.

@@ -6,6 +6,8 @@ import { toXlsx, xlsxResponse } from "@/lib/xlsx";
 
 type Line = { line_no: number; date: string; account_code: string | null; cost_center_code: string; debit: number; credit: number; description: string };
 
+export const maxDuration = 60;
+
 /** Lote de asientos en CSV o Excel, con columnas fijas, para importarlo en cualquier ERP. */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
