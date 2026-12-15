@@ -7,7 +7,18 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
-## 0.54.0 — sin publicar
+## 0.54.1 — sin publicar
+
+Migración: `0065_diarios_erp_reparar.sql`.
+
+Freddy (2026-12-15): el asiento 0101200000002 aparecía en dos siembras distintas (CAM 12 Piscina 01 y CAM 22 PISCINA 01).
+
+- Causa: la referencia del diario de un movimiento era solo su documento («Siembra PISCINA 01»), que se repite entre camaroneras. Al enviar la 2.ª siembra, el agente encontró en el ERP el asiento de la 1.ª, respondió «ya estaba» y la app la marcó exportada con ese código: su asiento nunca se grabó ni se mayorizó su egreso.
+- Ahora la referencia lleva el id del movimiento, así cada movimiento tiene su propio asiento.
+- 0065 devuelve a «pendiente de enviar» los movimientos que quedaron con el asiento de otro (deja el primero que se envió). No toca el ERP; el siguiente envío graba su asiento.
+- En los diarios por movimiento ya no se muestra «parte n» (es un número interno; solo tiene sentido en el diario de descargos por lote).
+
+## 0.54.0
 
 Freddy (2026-12-15): la información del ERP se requiere en todos los tipos de diario, y las siembras separadas 1 a 1 en la app y en el ERP. Sin migración.
 

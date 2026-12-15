@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_TIDU, isBatch, journalReference, toPedidoAsiento } from "./diarios-erp";
+import { DEFAULT_TIDU, entryReference, isBatch, journalReference, toPedidoAsiento } from "./diarios-erp";
 
 const S = { mode: "activo" as const, tidu: DEFAULT_TIDU, estado: "MY" };
 const CONN = { erp_company: "1", erp_branch: "1" };
@@ -17,6 +17,13 @@ describe("diarios al ERP", () => {
     expect(journalReference("2026-12", "descargo", 1)).toBe("ACUIMACHALA DIARIO DESCARGO 2026-12");
     expect(journalReference("2026-12", "valor_razonable", 2)).toBe("ACUIMACHALA DIARIO VALOR RAZONABLE 2026-12 P2");
   });
+  it("la referencia de un movimiento lleva su id: dos siembras con el mismo documento no se confunden", () => {
+    const a = entryReference("siembra", "Siembra PISCINA 01", "11111111-1111-1111-1111-111111111111");
+    const b = entryReference("siembra", "Siembra PISCINA 01", "22222222-2222-2222-2222-222222222222");
+    expect(a).toBe("ACUIMACHALA SIEMBRA Siembra PISCINA 01 #11111111-1111-1111-1111-111111111111");
+    expect(a).not.toBe(b);
+    expect(entryReference("valor_razonable", "x".repeat(200), "22222222-2222-2222-2222-222222222222").length).toBeLessThanOrEqual(120);
+  });
   it("arma el pedido con el tipo de diario del movimiento y el último día del mes", () => {
     const p = toPedidoAsiento(CONN, S, { month: "2026-12", source: "cosecha", part: 1, lines: LINES, cedula: "0924973191", preview: false });
     expect(typeof p).toBe("object");
@@ -28,7 +35,7 @@ describe("diarios al ERP", () => {
     const p = toPedidoAsiento(CONN, S, { month: "2026-12", source: "siembra", part: 1, lines: LINES, cedula: "0924973191", preview: false,
       entry: { id: "e1", date: "2026-12-05", doc: "SI-000003", description: "Siembra P01" }, comprobantes: [{ transaccion: "C001", num_comp: 4390 }] });
     if (typeof p === "string") throw new Error(p);
-    expect(p).toMatchObject({ tidu: "010", fecha: "2026-12-05", referencia: "ACUIMACHALA SIEMBRA SI-000003", documento: "SI-000003", transaccion: "C001",
+    expect(p).toMatchObject({ tidu: "010", fecha: "2026-12-05", referencia: "ACUIMACHALA SIEMBRA SI-000003 #e1", documento: "SI-000003", transaccion: "C001",
       comprobantes: [{ transaccion: "C001", num_comp: 4390 }] });
     expect(p.detalle).toBe("Siembra · SI-000003 · Siembra P01 · Acuimachala");
   });
