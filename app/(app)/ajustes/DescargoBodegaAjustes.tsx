@@ -1,7 +1,9 @@
 import { SubmitButton } from "@/components/SubmitButton";
 import type { requireCompany } from "@/lib/data";
 import { ING_MODE_LABEL, INV_MODE_LABEL, type InvMode } from "@/lib/descargos-erp";
-import { saveIngErp, saveInvErp, saveSettings, saveWarehouse } from "./bodega-actions";
+import { ASTO_MODE_LABEL, DEFAULT_TIDU } from "@/lib/diarios-erp";
+import { SOURCES, type Source } from "@/lib/diarios";
+import { saveAstoErp, saveIngErp, saveInvErp, saveSettings, saveWarehouse } from "./bodega-actions";
 
 type Db = Awaited<ReturnType<typeof requireCompany>>["supabase"];
 
@@ -144,6 +146,41 @@ export async function DescargoBodegaAjustes({ db, cid }: { db: Db; cid: string }
                 <input name="harvest_cola_name" defaultValue={st?.harvest_cola_name ?? "CAMARÓN COLA COSECHADO"} maxLength={120} />
               </label>
             </div>
+            <div><SubmitButton>Guardar</SubmitButton></div>
+          </form>
+        )}
+      </section>
+
+      <section className="panel" id="diarios-erp" aria-labelledby="diarios-erp-t">
+        <header className="panel-head"><h2 id="diarios-erp-t">Diarios en el ERP</h2></header>
+        <p className="panel-note">
+          Cada diario del mes (uno por tipo de movimiento) entra al ERP como asiento: cabecera en saeasto y una línea por cuenta y centro de costo
+          en saedasi, con el tipo de diario de abajo. Antes de grabar se revisa que cuadre, que existan las cuentas y los centros y que el periodo esté
+          abierto. Por agente hace falta la versión 1.11.
+        </p>
+        {st && !("erp_asto_mode" in st) ? (
+          <p className="panel-body muted">Falta ejecutar la migración <code>0063_diarios_erp.sql</code> en Supabase.</p>
+        ) : (
+          <form action={saveAstoErp} className="form-stack panel-body">
+            <div className="form-row">
+              <label>Envío
+                <select name="erp_asto_mode" defaultValue={st?.erp_asto_mode ?? "vista_previa"}>
+                  {(Object.keys(ASTO_MODE_LABEL) as InvMode[]).map((m) => <option key={m} value={m}>{ASTO_MODE_LABEL[m]}</option>)}
+                </select>
+              </label>
+              <label>Estado del asiento
+                <input name="erp_asto_estado" defaultValue={st?.erp_asto_estado ?? "MY"} required maxLength={2} pattern="[A-Za-z]{1,2}" />
+                <span className="field-hint">MY = mayorizado, como los asientos del ERP.</span>
+              </label>
+            </div>
+            <div className="form-row">
+              {(Object.keys(SOURCES) as Source[]).map((k) => (
+                <label key={k}>{SOURCES[k]}
+                  <input name={`tidu_${k}`} defaultValue={st?.erp_asto_tidu?.[k] ?? DEFAULT_TIDU[k]} required maxLength={3} pattern="[0-9]{3}" inputMode="numeric" />
+                </label>
+              ))}
+            </div>
+            <p className="field-hint">Tipo de diario del ERP (saetidu): 010 Inventarios - Egresos, 009 Inventarios - Ingresos, 051 Producción - Diarios, 001 Contabilidad - Diarios.</p>
             <div><SubmitButton>Guardar</SubmitButton></div>
           </form>
         )}

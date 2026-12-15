@@ -3,13 +3,14 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireCompany } from "@/lib/data";
 import { isSource, monthRange, sourceDoc } from "@/lib/diarios";
+import { sendJournal } from "@/lib/diarios-erp";
 
 const MISSING = "Falta ejecutar las migraciones 0023_cuentas_contables_producto.sql y 0024_diarios_por_movimiento.sql en Supabase.";
 
 async function admin() {
   const ctx = await requireCompany();
   if (ctx.membership.role !== "admin") redirect("/");
-  return { db: ctx.supabase, cid: ctx.membership.company_id };
+  return { db: ctx.supabase, cid: ctx.membership.company_id, uid: ctx.user.id };
 }
 const go = (periodo: string, key: "ok" | "error", msg: string): never =>
   redirect(`/diarios?periodo=${periodo}&${key}=${encodeURIComponent(msg)}`);
@@ -42,4 +43,20 @@ export async function markExported(f: FormData) {
   go(r.month, "ok", isSource(tipo)
     ? `${sourceDoc(r.month, tipo)} marcado como exportado (${n} ${n === 1 ? "movimiento" : "movimientos"})`
     : `${n} movimientos marcados como exportados`);
+}
+
+/**
+ * Envía al ERP (asiento en saeasto + saedasi) el diario de un tipo de movimiento del mes: los movimientos listos y sin
+ * exportar. Con «vista previa» solo revisa en el ERP lo que se grabaría (cuentas, centros, periodo, número).
+ */
+export async function sendToErp(f: FormData) {
+  const { db, cid, uid } = await admin();
+  const r = monthRange(String(f.get("periodo") ?? ""));
+  const tipo = f.get("tipo");
+  if (!isSource(tipo)) go(r.month, "error", "Tipo de diario desconocido");
+  const { data: me } = await db.from("memberships").select("cedula").eq("company_id", cid).eq("user_id", uid).maybeSingle();
+  const res = await sendJournal(db, cid, { month: r.month, source: tipo as Parameters<typeof sendJournal>[2]["source"], preview: f.get("vista_previa") === "1",
+    cedula: (me as { cedula?: string | null } | null)?.cedula ?? null });
+  revalidatePath("/diarios");
+  go(r.month, res.ok ? "ok" : "error", res.message);
 }

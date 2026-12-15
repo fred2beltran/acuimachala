@@ -1,0 +1,27 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_TIDU, journalReference, toPedidoAsiento } from "./diarios-erp";
+
+const S = { mode: "activo" as const, tidu: DEFAULT_TIDU, estado: "MY" };
+const CONN = { erp_company: "1", erp_branch: "1" };
+const LINES = [
+  { line_no: 1, account_code: "1.2.03.01.001", account_name: "ANIMALES VIVOS", cost_center_code: "1.12.001.2612.30", debit: 80, credit: 0 },
+  { line_no: 2, account_code: "1.1.03.01.001", account_name: "INV. MPD", cost_center_code: null, debit: 0, credit: 80 },
+];
+
+describe("diarios al ERP", () => {
+  it("referencia por tipo, mes y parte", () => {
+    expect(journalReference("2026-12", "descargo", 1)).toBe("ACUIMACHALA DIARIO DESCARGO 2026-12");
+    expect(journalReference("2026-12", "valor_razonable", 2)).toBe("ACUIMACHALA DIARIO VALOR RAZONABLE 2026-12 P2");
+  });
+  it("arma el pedido con el tipo de diario del movimiento y el último día del mes", () => {
+    const p = toPedidoAsiento(CONN, S, { month: "2026-12", source: "cosecha", part: 1, lines: LINES, cedula: "0924973191", preview: false });
+    expect(typeof p).toBe("object");
+    if (typeof p === "string") return;
+    expect(p).toMatchObject({ tidu: "009", fecha: "2026-12-31", modo: "activo", estado: "MY", referencia: "ACUIMACHALA DIARIO COSECHA 2026-12" });
+    expect(p.lineas[0]).toMatchObject({ cuenta: "1.2.03.01.001", centro: "1.12.001.2612.30", debe: 80, haber: 0, detalle: "Diario Cosecha 12/2026" });
+  });
+  it("no envía líneas sin cuenta", () => {
+    const p = toPedidoAsiento(CONN, S, { month: "2026-12", source: "descargo", part: 1, lines: [{ ...LINES[0], account_code: null }, LINES[1]], cedula: "0924973191", preview: true });
+    expect(p).toMatch(/sin cuenta/);
+  });
+});

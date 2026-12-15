@@ -1,0 +1,134 @@
+// Diario contable hacia el ERP (saeasto/saedasi): validación del pedido y lógica con un cliente simulado.
+import { describe, expect, it } from "vitest";
+import {
+  AS_CABECERA_SQL, AS_CENTROS_SQL, AS_CUENTAS_SQL, AS_EJERCICIO_SQL, AS_LINEAS_SQL, AS_LOCK_SQL, AS_MAX_SQL, AS_PERIODO_SQL, AS_TIDU_SQL,
+  AS_USUARIO_SQL, AS_YA_SQL, asientoParams, grabarAsiento, siguienteCodigo,
+} from "./asientos.mjs";
+
+const PEDIDO = {
+  empresa: "1", sucursal: "1", modo: "activo", tidu: "010", estado: "my", referencia: "ACUIMACHALA DIARIO DESCARGO 2026-12",
+  fecha: "2026-12-31", cedula: "0924973191", detalle: "Diario Descargo de bodega 12/2026 · Acuimachala",
+  lineas: [
+    { cuenta: "1.2.03.01.001", nombre: "ANIMALES VIVOS", centro: "1.12.001.2612.30", debe: 100.5, haber: 0 },
+    { cuenta: "1.2.03.01.001", centro: "1.12.002.2612.30", debe: "50.25", haber: 0 },
+    { cuenta: "1.1.03.01.001", centro: null, debe: 0, haber: 150.75 },
+  ],
+};
+
+function fakeClient({ ya = null, usuario = true, ejer = "A", prdo = "A", tidu = true, centros = ["1.12.001.2612.30", "1.12.002.2612.30"],
+  cuentas = ["1.2.03.01.001", "1.1.03.01.001"], sinPlan = false, ultimo = "0101200000007", repetidos = 0 } = {}) {
+  const log = [];
+  return {
+    log,
+    async query(sql, values) {
+      log.push({ sql, values });
+      if (sql === AS_YA_SQL) return { rows: ya ? [ya] : [] };
+      if (sql === AS_USUARIO_SQL) return { rows: usuario ? [{ codigo_usuario: 38, usuario_web: 42, usuario: "fbeltran" }] : [] };
+      if (sql === AS_EJERCICIO_SQL) return { rows: [{ ejercicio: 27, estado: ejer }] };
+      if (sql === AS_PERIODO_SQL) return { rows: [{ estado: prdo }] };
+      if (sql === AS_TIDU_SQL) return { rows: tidu ? [{ modulo: 10, tipo: "DI", nombre: "INVENTARIOS - EGRESOS" }] : [] };
+      if (sql === AS_CENTROS_SQL) return { rows: centros.filter((c) => values[1].includes(c)).map((codigo) => ({ codigo })) };
+      if (sql === AS_CUENTAS_SQL) {
+        if (sinPlan) throw Object.assign(new Error('relation "public.saecuen" does not exist'), { code: "42P01" });
+        return { rows: cuentas.filter((c) => values[1].includes(c)).map((codigo) => ({ codigo, nombre: `CUENTA ${codigo}` })) };
+      }
+      if (sql === AS_MAX_SQL) return { rows: [{ codigo: ultimo }] };
+      if (sql === AS_CABECERA_SQL && repetidos-- > 0) throw Object.assign(new Error("duplicada"), { code: "23505" });
+      return { rows: [] };
+    },
+  };
+}
+
+describe("asientoParams", () => {
+  it("normaliza el pedido y revisa que cuadre", () => {
+    const p = asientoParams(PEDIDO);
+    expect(typeof p).toBe("object");
+    expect(p).toMatchObject({ empresa: 1, sucursal: 1, tidu: "010", estado: "MY", fecha: "2026-12-31" });
+    expect(p.lineas[1]).toEqual({ cuenta: "1.2.03.01.001", nombre: null, centro: "1.12.002.2612.30", debe: 50.25, haber: 0, detalle: null });
+  });
+  it("rechaza un diario que no cuadra", () => {
+    expect(asientoParams({ ...PEDIDO, lineas: [PEDIDO.lineas[0], { ...PEDIDO.lineas[2], haber: 100 }] })).toMatch(/no cuadra/);
+  });
+  it("rechaza una línea con debe y haber, o en cero", () => {
+    expect(asientoParams({ ...PEDIDO, lineas: [{ ...PEDIDO.lineas[0], haber: 1 }, PEDIDO.lineas[2]] })).toMatch(/debe o al haber/);
+    expect(asientoParams({ ...PEDIDO, lineas: [{ ...PEDIDO.lineas[0], debe: 0 }, PEDIDO.lineas[2]] })).toMatch(/debe o al haber/);
+  });
+  it("pide tipo de 3 dígitos, cuenta, cédula y centro válido", () => {
+    expect(asientoParams({ ...PEDIDO, tidu: "51" })).toMatch(/3 dígitos/);
+    expect(asientoParams({ ...PEDIDO, cedula: "" })).toMatch(/cédula/);
+    expect(asientoParams({ ...PEDIDO, lineas: [{ ...PEDIDO.lineas[0], cuenta: "" }, PEDIDO.lineas[2]] })).toMatch(/cuenta/);
+    expect(asientoParams({ ...PEDIDO, lineas: [{ ...PEDIDO.lineas[0], centro: "X" }, PEDIDO.lineas[2]] })).toMatch(/centro/);
+  });
+  it("quita la barra de la referencia (separa la referencia del detalle en el ERP)", () => {
+    expect(asientoParams({ ...PEDIDO, referencia: "A | B" }).referencia).toBe("A / B");
+  });
+});
+
+describe("siguienteCodigo", () => {
+  it("tipo + mes + 8 dígitos, como el ERP", () => {
+    expect(siguienteCodigo("010", 12, "0101200000007")).toBe("0101200000008");
+    expect(siguienteCodigo("051", 3, null)).toBe("0510300000001");
+    expect(siguienteCodigo("010", 12, "0361200000009")).toBe("0101200000001");
+  });
+});
+
+describe("grabarAsiento", () => {
+  it("graba cabecera y líneas en una transacción", async () => {
+    const c = fakeClient();
+    const r = await grabarAsiento(c, asientoParams(PEDIDO));
+    expect(r).toMatchObject({ ok: true, estado: "enviado", codigo: "0101200000008", total: 150.75, lineas: 3 });
+    const sqls = c.log.map((x) => x.sql);
+    expect(sqls[0]).toBe("BEGIN");
+    expect(sqls[1]).toBe(AS_LOCK_SQL);
+    expect(sqls.at(-1)).toBe("COMMIT");
+    const cab = c.log.find((x) => x.sql === AS_CABECERA_SQL).values;
+    expect(cab.slice(0, 7)).toEqual(["0101200000008", 1, 1, 27, 12, 38, 10]);
+    expect(cab[10]).toBe("ACUIMACHALA DIARIO DESCARGO 2026-12 | Diario Descargo de bodega 12/2026 · Acuimachala");
+    expect(cab[11]).toBe("MY");
+    expect(cab.slice(12)).toEqual(["DI", "0924973191", "010", "FBELTRAN", 42]);
+    const lin = c.log.find((x) => x.sql === AS_LINEAS_SQL).values;
+    expect(lin.slice(0, 6)).toEqual(["0101200000008", 1, 1, 12, 27, 42]);
+    expect(lin[8]).toEqual([100.5, 50.25, 0]);
+    expect(lin[9]).toEqual([0, 0, 150.75]);
+    expect(lin[11][2]).toBe("CUENTA 1.1.03.01.001");
+  });
+  it("vista previa en solo lectura: no inserta", async () => {
+    const c = fakeClient();
+    const r = await grabarAsiento(c, asientoParams({ ...PEDIDO, modo: "vista_previa" }));
+    expect(r).toMatchObject({ estado: "se_enviaria", codigo: "0101200000008" });
+    expect(c.log[0].sql).toBe("BEGIN READ ONLY");
+    expect(c.log.some((x) => x.sql === AS_CABECERA_SQL || x.sql === AS_LINEAS_SQL)).toBe(false);
+  });
+  it("no graba dos veces el mismo diario", async () => {
+    const c = fakeClient({ ya: { codigo: "0101200000003", estado: "MY", total: "150.75" } });
+    const r = await grabarAsiento(c, asientoParams(PEDIDO));
+    expect(r).toMatchObject({ estado: "existia", codigo: "0101200000003" });
+    expect(c.log.some((x) => x.sql === AS_CABECERA_SQL)).toBe(false);
+  });
+  it("no graba si falta un centro o una cuenta en el ERP", async () => {
+    let r = await grabarAsiento(fakeClient({ centros: ["1.12.001.2612.30"] }), asientoParams(PEDIDO));
+    expect(r).toMatchObject({ estado: "error" });
+    expect(r.mensaje).toMatch(/1\.12\.002\.2612\.30/);
+    r = await grabarAsiento(fakeClient({ cuentas: ["1.2.03.01.001"] }), asientoParams(PEDIDO));
+    expect(r.mensaje).toMatch(/1\.1\.03\.01\.001/);
+  });
+  it("sin tabla de plan de cuentas, sigue y lo avisa", async () => {
+    const c = fakeClient({ sinPlan: true });
+    const r = await grabarAsiento(c, asientoParams(PEDIDO));
+    expect(r.estado).toBe("enviado");
+    expect(r.mensaje).toMatch(/saecuen/);
+    expect(c.log.some((x) => x.sql === "ROLLBACK TO SAVEPOINT cuentas")).toBe(true);
+  });
+  it("periodo o ejercicio cerrados, o tipo de diario inexistente: no graba", async () => {
+    expect((await grabarAsiento(fakeClient({ prdo: "C" }), asientoParams(PEDIDO))).mensaje).toMatch(/periodo 12\/2026 está cerrado/);
+    expect((await grabarAsiento(fakeClient({ ejer: "C" }), asientoParams(PEDIDO))).mensaje).toMatch(/ejercicio 2026 está cerrado/);
+    expect((await grabarAsiento(fakeClient({ tidu: false }), asientoParams(PEDIDO))).mensaje).toMatch(/010 no existe/);
+    expect((await grabarAsiento(fakeClient({ usuario: false }), asientoParams(PEDIDO))).mensaje).toMatch(/no tiene usuario/);
+  });
+  it("código repetido: toma el siguiente", async () => {
+    const c = fakeClient({ repetidos: 1 });
+    const r = await grabarAsiento(c, asientoParams(PEDIDO));
+    expect(r.codigo).toBe("0101200000009");
+    expect(c.log.find((x) => x.sql === AS_LINEAS_SQL).values[0]).toBe("0101200000009");
+  });
+});

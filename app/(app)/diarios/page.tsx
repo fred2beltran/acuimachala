@@ -8,7 +8,8 @@ import { fmt, requireCompany } from "@/lib/data";
 import { CostosTabs } from "../costos/CostosHead";
 import { fmtDate } from "@/lib/format";
 import { entryStatus, entryTotals, journalsBySource, monthRange, monthStatus, sourceDoc, SOURCES, type MonthLine, type Source } from "@/lib/diarios";
-import { markExported, rebuildEntries } from "./actions";
+import { markExported, rebuildEntries, sendToErp } from "./actions";
+import { astoSettings } from "@/lib/diarios-erp";
 import { checkErpCosts } from "@/lib/descargos-erp";
 
 export const metadata: Metadata = { title: "Diarios contables" };
@@ -85,6 +86,14 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
   const byType = [...entries].sort((a, b) => order.indexOf(a.source) - order.indexOf(b.source));
   const diarios = journalsBySource(monthLines.map((l) => ({ ...l, source: l.accounting_entries.source })));
 
+  // Diarios al ERP (0063): modo de envío y asientos ya grabados en el mes.
+  const asto = await astoSettings(db, cid);
+  const sent = asto
+    ? (((await db.from("erp_journals").select("source, part, asto_code, tidu, total, status, sent_at").eq("company_id", cid).eq("month", r.month).order("part")).data ?? []) as
+        { source: Source; part: number; asto_code: string | null; tidu: string; total: number; status: string; sent_at: string }[])
+    : [];
+  const erpOn = !!asto && asto.mode !== "apagado";
+
   const here = `/diarios?periodo=${r.month}`;
   const open = sp.ver ? entries.find((e) => e.id === sp.ver) : undefined;
   const lines = open
@@ -149,6 +158,7 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
             const pending = own.filter((e) => e.status !== "anulado" && !e.exported_at).length;
             const blocked = own.some((e) => e.status === "incompleto" && !e.exported_at);
             const doc = sourceDoc(r.month, d.source);
+            const asientos = sent.filter((x) => x.source === d.source);
             return (
               <section key={d.source} className="panel" aria-labelledby={`diario-${d.source}`}>
                 <header className="panel-head">
@@ -157,9 +167,33 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
                   <span className={`status ${st.cls}`}>{st.text}</span>
                 </header>
                 <LinesTable rows={d.lines} />
+                {asientos.length > 0 && (
+                  <p className="panel-note">
+                    En el ERP: {asientos.map((x, i) => (
+                      <span key={x.part}>{i > 0 && " · "}asiento <b>{x.asto_code}</b> ({x.tidu}{x.part > 1 ? `, parte ${x.part}` : ""}) por {fmt(Number(x.total), 2)}</span>
+                    ))}
+                  </p>
+                )}
                 <div className="panel-actions">
                   <a className="btn btn-ghost" href={`/diarios/excel?periodo=${r.month}&tipo=${d.source}`}>Descargar Excel</a>
-                  {pending > 0 && !blocked && (
+                  {pending > 0 && !blocked && erpOn && (
+                    <>
+                      <form action={sendToErp}>
+                        <input type="hidden" name="periodo" value={r.month} />
+                        <input type="hidden" name="tipo" value={d.source} />
+                        <input type="hidden" name="vista_previa" value="1" />
+                        <SubmitButton className="secondary" pending="Revisando en el ERP…">Vista previa en el ERP</SubmitButton>
+                      </form>
+                      {asto?.mode === "activo" && (
+                        <form action={sendToErp}>
+                          <input type="hidden" name="periodo" value={r.month} />
+                          <input type="hidden" name="tipo" value={d.source} />
+                          <SubmitButton pending="Enviando al ERP…" confirm={`¿Enviar el ${doc} al ERP? Se graba como asiento ${asto.tidu[d.source]} y sus movimientos quedan como exportados.`}>Enviar al ERP</SubmitButton>
+                        </form>
+                      )}
+                    </>
+                  )}
+                  {pending > 0 && !blocked && !erpOn && (
                     <form action={markExported}>
                       <input type="hidden" name="periodo" value={r.month} />
                       <input type="hidden" name="tipo" value={d.source} />
@@ -170,7 +204,7 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
               </section>
             );
           })}
-          {diarios.length > 0 && <p className="page-sub">Exportado: el diario ya no cambia aunque cambien las cuentas. Si después entra un movimiento de ese tipo con fecha de ese mes, su diario vuelve a quedar pendiente.</p>}
+          {diarios.length > 0 && <p className="page-sub">Exportado: el diario ya no cambia aunque cambien las cuentas. Si después entra un movimiento de ese tipo con fecha de ese mes, su diario vuelve a quedar pendiente{erpOn ? " y se envía al ERP como una parte nueva, solo con lo que faltaba" : ""}.</p>}
 
           {entries.length > 0 && (
             <section className="panel" aria-labelledby="detalle">

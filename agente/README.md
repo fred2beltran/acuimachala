@@ -39,9 +39,17 @@ Acuimachala (Vercel) ──HTTPS──► Cloudflare ──túnel──► cloud
   ```sql
   GRANT UPDATE (prbo_dis_prod, prbo_uco_prod) ON public.saeprbo TO <usuario_del_agente>;
   ```
+- `POST /v1/asiento` (versión 1.11): graba un diario contable de la app como asiento del ERP: cabecera en `saeasto` y una línea por cuenta y centro de costo en `saedasi` (debe `dasi_dml_dasi`, haber `dasi_cml_dasi`), en una sola transacción y con las líneas en un solo `INSERT`. Tipo de diario de `saetidu` (descargo y siembra 010, cosecha 009, lo demás 051; se cambia en Ajustes), código tipo + mes + 8 dígitos (mayor del mes + 1, con bloqueo), ejercicio y periodo abiertos, usuario por la cédula. Revisa que el diario cuadre y que existan las cuentas (`saecuen`) y los centros de costo (`saeccosn`); si falta algo no graba nada. No graba dos veces el mismo diario (referencia de la app al inicio de `asto_det_asto`). En `vista_previa` corre `READ ONLY`. Permisos nuevos:
+  ```sql
+  GRANT SELECT ON public.saeasto, public.saetidu, public.saecuen TO <usuario_del_agente>;
+  GRANT INSERT ON public.saeasto, public.saedasi TO <usuario_del_agente>;
+  GRANT USAGE ON SEQUENCE public.saedasi_dasi_cod_dasi_seq TO <usuario_del_agente>;
+  -- El disparador de auditoría (audit.if_modified_func) escribe en el esquema audit: si no es SECURITY DEFINER,
+  -- el usuario también necesita INSERT en su tabla (ver grants_1.11.sql).
+  ```
 - `POST /v1/inventario` (versión 1.3): productos de una bodega con código de barras, unidad, stock disponible y costo promedio, para el descargo de alimento. Es la **consulta de la empresa, fija y de solo lectura** (`INVENTARIO_SQL` en `agente.mjs`, transacción `READ ONLY`) sobre `saeprbo`, `saeprod`, `saeunid`, `saelinp`, `saegrpr`, `saecate` y `saemarc`. La app solo manda empresa, sucursal, bodega y, si hace falta, códigos de producto; nunca SQL. Para actualizar un agente instalado: `actualizar.ps1` en PowerShell como administrador.
 
-Para actualizar: copia `agente.mjs`, `centros-costo.mjs`, `movimientos-inventario.mjs` y `package.json` encima de los anteriores y reinicia el servicio (tarea programada: `Stop-ScheduledTask AcuimachalaAgente; Start-ScheduledTask AcuimachalaAgente`; con NSSM: `nssm restart AcuimachalaAgente`; con Docker, vuelve a construir la imagen).
+Para actualizar: copia `agente.mjs`, `asientos.mjs`, `centros-costo.mjs`, `movimientos-inventario.mjs` y `package.json` encima de los anteriores y reinicia el servicio (tarea programada: `Stop-ScheduledTask AcuimachalaAgente; Start-ScheduledTask AcuimachalaAgente`; con NSSM: `nssm restart AcuimachalaAgente`; con Docker, vuelve a construir la imagen).
 
 Necesitas un equipo de la red que esté siempre encendido y que llegue al PostgreSQL (puede ser el mismo donde ya corre cloudflared).
 

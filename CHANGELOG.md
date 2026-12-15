@@ -7,6 +7,18 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
+## 0.52.0 — sin publicar
+
+Freddy (2026-12-15): insertar los diarios contables en el ERP de la forma más transparente posible, sin pasar por Excel.
+
+- **Diarios › Enviar al ERP:** cada diario del mes (uno por tipo de movimiento) entra al ERP como asiento: cabecera en `saeasto` y una línea por cuenta y centro de costo en `saedasi`, en una sola transacción. Código como el ERP (tipo + mes + 8 dígitos), estado MY, fecha del último día del mes. Los movimientos enviados quedan como exportados y el diario muestra su número de asiento.
+- **Vista previa en el ERP:** revisa sin escribir que el diario cuadre, que existan las cuentas y los centros de costo, que el ejercicio y el periodo estén abiertos y qué número tomaría.
+- Un diario no se graba dos veces (la referencia de la app va al inicio de `asto_det_asto`). Si después entran más movimientos de ese mes, se envían como parte 2, 3…, solo con lo que faltaba.
+- **Ajustes › Diarios en el ERP:** modo (apagado, vista previa, activo), estado del asiento y tipo de diario por movimiento. Freddy eligió descargo y siembra 010, cosecha 009 y lo demás 051. Apagado, Diarios sigue con «Marcar como exportado».
+- Agente 1.11.0: ruta `/v1/asiento` (`agente/asientos.mjs`) y permisos nuevos en `agente/grants_1.11.sql`.
+
+Migraciones: `0063_diarios_erp.sql`.
+
 ## 0.51.0 — sin publicar
 
 Freddy (2026-12-14): los CIF se registran en los centros 901–905 con el prorrateo de descargos, se pasan al activo biológico cuando el usuario lo pide, y al cosechar se valida que todo esté prorrateado.
