@@ -87,8 +87,8 @@ export const IconAlert = ({ size = 16 }: P) => (
 export const IconLogo = ({ size = 26 }: P) => (
   <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true" className="logo-mark">
     <rect width="48" height="48" rx="11" fill="#0366B4" />
-    <path d="M33.5 15.5a11 11 0 1 0 1.2 13.6" fill="none" stroke="#D3D3D3" strokeWidth={size < 24 ? 6.5 : 5} strokeLinecap="round" />
-    {size >= 24 && <path d="M34.7 29.1l4.3 2.4M34.7 29.1l1.6 4.8" stroke="#D3D3D3" strokeWidth="3" strokeLinecap="round" />}
+    <path d="M33.5 15.5a11 11 0 1 0 1.2 13.6" fill="none" stroke="#F2F0EF" strokeWidth={size < 24 ? 6.5 : 5} strokeLinecap="round" />
+    {size >= 24 && <path d="M34.7 29.1l4.3 2.4M34.7 29.1l1.6 4.8" stroke="#F2F0EF" strokeWidth="3" strokeLinecap="round" />}
     {size >= 24 && <circle cx="31.2" cy="17.6" r="1.7" fill="#fff" />}
   </svg>
 );

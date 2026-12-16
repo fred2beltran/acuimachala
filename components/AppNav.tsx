@@ -24,7 +24,7 @@ type Props = {
   person?: { erpUser: string | null; name: string };
   /** Piscinas sin registro de hoy (alimento, agua) o de la semana (muestreos). */
   pendingByAction?: Partial<Record<Accion, number>> | null;
-  /** Tono de color de la conexión ERP activa (primary = #0366B4, alt = #D3D3D3). */
+  /** Tono de color de la conexión ERP activa (primary = #0366B4, alt = #F2F0EF). */
   erpTone?: ErpTone;
 };
 
