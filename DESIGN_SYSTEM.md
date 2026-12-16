@@ -17,7 +17,7 @@ python3 .claude/skills/ui-ux-pro-max/scripts/search.py "drawer side panel focus 
 python3 .claude/skills/ui-ux-pro-max/scripts/search.py "bento grid" --domain style
 ```
 
-**Marca (16 dic 2026): dirección Zafiro & Plata Industrial**, rebranding corporativo basado en **Azul Zafiro (`#0366B4`)** y **Gris Plata (`#D3D3D3`)** con soporte completo para modo claro y modo oscuro verificado en WCAG 2.1 AA/AAA; títulos en Plus Jakarta Sans; logo con camarón (`BrandLogo`; ícono de la app en `public/icon.svg` + PNGs de PWA en `#0366B4` / `#D3D3D3`). Reemplaza la paleta Pacífico inicial (azul marino + coral).
+**Marca (16 dic 2026): dirección Zafiro & Blanco Roto**, rebranding corporativo basado en **Azul Zafiro (`#0366B4`)** y **Blanco Roto (`#F2F0EF`)** con soporte completo para modo claro y modo oscuro verificado en WCAG 2.1 AA/AAA; títulos en Plus Jakarta Sans; logo con camarón (`BrandLogo`; ícono de la app en `public/icon.svg` + PNGs de PWA en `#0366B4` / `#F2F0EF`). Reemplaza la paleta Pacífico inicial (azul marino + coral).
 
 La skill propuso el estilo **Minimalism & Swiss** y la densidad **8/10 (dashboard)**. Su paleta por defecto era azul con acento naranja; la cambiamos por su variante **GIS / Web Map Dashboard**, que usa teal y slate. Esa variante cumple el pedido de evitar azules saturados y encaja con el sector acuícola. Como tipografía se usa su perfil de una sola familia con **Inter**.
 
@@ -30,11 +30,11 @@ Estas reglas mantienen el orden en logo, tipografía, colores y diseño. Todo ca
 ### Logo
 - La marca se muestra **solo** con `components/BrandLogo.tsx`. No se usan imágenes del logo completo ni se arma el logo a mano.
 - Composición **asimétrica**: el camarón (`assets/acuimachala-mark.png`) a la izquierda; a su derecha, alineados a la izquierda, el nombre y el eslogan. El bloque de texto queda centrado en la altura del camarón.
-- Nombre: "Acui" en blanco (o `#0D1B2A` sobre fondo claro / `#D3D3D3`) y "machala" en plata (`#D3D3D3` sobre `#0366B4`, o `#024F8C` / `#5CB0F5` sobre fondos claros u oscuros). Plus Jakarta Sans 800, −0,03em.
+- Nombre: "Acui" en blanco (o `#0D1B2A` sobre fondo claro / `#F2F0EF`) y "machala" en blanco roto (`#F2F0EF` sobre `#0366B4`, 5,19:1 AA; o `#024F8C` / `#63B3F7` sobre fondos claros u oscuros). Plus Jakarta Sans 800, −0,03em.
 - Eslogan: "Control total, dentro y fuera de la piscina" (`APP_SLOGAN` en `lib/brand.ts`), en **texto**, Inter 600, mayúsculas, +0,08em, en dos líneas cortadas en la coma. Nunca dentro de una imagen.
 - Tamaños fijos por variante: `lg` (ingreso), `md` (cabeceras), `sm` (pie y pantallas sueltas). No se escala con `width` ni `transform`.
 - El eslogan solo aparece donde se lee a 10 px o más. En la cabecera del celular se muestran solo camarón y nombre.
-- Tono `dark` sobre Azul Zafiro (`#0366B4`); tono `light` sobre blanco, bruma o Gris Plata (`#D3D3D3`). El camarón no se recolorea ni se recorta.
+- Tono `dark` sobre Azul Zafiro (`#0366B4`); tono `light` sobre blanco, bruma o Blanco Roto (`#F2F0EF`). El camarón no se recolorea ni se recorta.
 - El ícono de la app (`public/icon.svg`, `IconLogo`) es la versión mínima para pestañas e íconos instalados; no reemplaza al logo en pantallas.
 
 ### Tipografía
@@ -45,8 +45,9 @@ Estas reglas mantienen el orden en logo, tipografía, colores y diseño. Todo ca
 
 ### Color
 - Solo los tokens de `:root` y `:root[data-theme="dark"]` en `app/globals.css`. No se escriben colores hexadecimales en componentes ni estilos en línea.
-- Azul Zafiro (`#0366B4`, `--brand-500` / `--brand-ink`) para cabeceras, bandas de marca, menú lateral ERP 1 y acciones primarias en claro; variante luminosa `#5CB0F5` (`--brand-400`) para acentos y enlaces en modo oscuro (7,27:1 AAA).
-- Gris Plata (`#D3D3D3`, `--brand-silver`) para acento del wordmark sobre azul, divisores en modo claro, texto secundario en modo oscuro (11,35:1 AAA) y menú lateral / barra de la conexión ERP 2 (con texto `#0D1B2A`, 11,62:1 AAA).
+- Azul Zafiro (`#0366B4`, `--brand-500` / `--brand-ink`) para cabeceras, bandas de marca, menú lateral ERP 1 y acciones primarias en claro; variante luminosa `#63B3F7` (`--brand-400`) para acentos y enlaces en modo oscuro (7,69:1 AAA sobre `#121B27`).
+- Blanco Roto (`#F2F0EF`, `--brand-offwhite`) para acento del wordmark sobre azul, superficies secundarias cálidas en claro, texto secundario en modo oscuro (`--text-2`, 15,26:1 AAA sobre `#121B27`) y menú lateral / barra de la conexión ERP 2 (con texto `#0D1B2A`, 15,3:1 AAA, y bordes `#D5D1CE`).
+- Modo oscuro (`:root[data-theme="dark"]`): lienzo `#0A1019`, tarjetas `#121B27`, superficie elevada `#1B2738`, inputs `#0D1520` con borde `#7F96B0`, divisores visibles `#30435C` / `#4A6280`, badges `--badge-bg` `#DC2626` (4,83:1 AA con blanco) y tooltips `--tip-bg` `#060D16` (19,5:1 AAA con blanco).
 - Los estados usan solo sus colores semánticos y siempre llevan texto.
 - Contraste mínimo 4,5:1 en texto y 3:1 en bordes de casillas e íconos.
 
