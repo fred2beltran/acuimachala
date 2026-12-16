@@ -61,7 +61,7 @@ export function ErpConnectionBar({ connections, isAdmin }: Props) {
         setFeedback({ text: res.error, error: true });
         return;
       }
-      setFeedback({ text: `Conexión activa: ${res.name} (${res.database_name})` });
+      setFeedback({ text: `Conexión activa: ${res.name}` });
       router.refresh();
     });
   }
@@ -74,8 +74,6 @@ export function ErpConnectionBar({ connections, isAdmin }: Props) {
         {active ? (
           <>
             <strong className="erp-bar-name">{active.name}</strong>
-            <code className="erp-bar-db" title={erpConnectionEndpoint(active)}>{active.database_name}</code>
-            <span className="erp-bar-host hide-sm">{active.host}:{active.port}</span>
             {active.last_test_ok === false && (
               <Link href="/ajustes#conexiones" className="erp-bar-warn" title="La última prueba falló: revisa Ajustes › Conexiones">
                 Sin validar
