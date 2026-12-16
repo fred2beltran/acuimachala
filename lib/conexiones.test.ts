@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describePgError, isPrivateHost, parseConnectionForm } from "./conexiones";
+import { describePgError, erpConnectionEndpoint, erpConnectionTone, isPrivateHost, parseConnectionForm } from "./conexiones";
 import { decryptSecret, encryptSecret } from "./conexiones-cifrado";
 
 const KEY = "clave-de-prueba-con-mas-de-32-caracteres-ok";
@@ -81,5 +81,23 @@ describe("modo agente", () => {
   });
   it("por el agente no sugiere la VPN: la IP interna es lo esperado", () => {
     expect(describePgError({ code: "ETIMEDOUT" }, "10.100.46.32", { viaAgent: true })).toMatch(/equipo del agente/);
+  });
+});
+
+describe("identificador visual de conexión ERP", () => {
+  const conns = [
+    { id: "c1", name: "erp 1", database_name: "acuimachala_08_12_2026", host: "10.100.46.32", port: 54320 },
+    { id: "c2", name: "erp2", database_name: "plomo2025", host: "10.100.46.35", port: 54320 },
+    { id: "c3", name: "erp3", database_name: "otra", host: "10.100.46.36", port: 54320 },
+  ];
+  it("asigna tonos distintos por posición y none cuando no hay activa", () => {
+    expect(erpConnectionTone(conns, "c1")).toBe("primary");
+    expect(erpConnectionTone(conns, "c2")).toBe("alt");
+    expect(erpConnectionTone(conns, "c3")).toBe("extra");
+    expect(erpConnectionTone(conns, null)).toBe("none");
+    expect(erpConnectionTone(conns, "inexistente")).toBe("none");
+  });
+  it("formatea destino con base de datos, host y puerto", () => {
+    expect(erpConnectionEndpoint(conns[1])).toBe("plomo2025 · 10.100.46.35:54320");
   });
 });

@@ -115,3 +115,31 @@ export function describePgError(e: unknown, host: string, opts: { viaAgent?: boo
   if (/self[- ]signed|certificate/i.test(msg)) return "El certificado SSL no se pudo verificar: elige «SSL sin verificar el certificado»";
   return `No se pudo conectar: ${msg.slice(0, 200)}`;
 }
+
+/** Resumen seguro (sin credenciales) de una conexión ERP para mostrar en la barra superior. */
+export type ErpConnectionSummary = {
+  id: string;
+  name: string;
+  database_name: string;
+  host: string;
+  port: number;
+  last_test_ok: boolean | null;
+  is_active: boolean;
+};
+
+export type ErpTone = "primary" | "alt" | "extra" | "none";
+
+/** Tono visual determinístico según el orden de creación para distinguir de un vistazo cada ERP. */
+export function erpConnectionTone(connections: Pick<ErpConnectionSummary, "id">[], activeId: string | null): ErpTone {
+  if (!activeId) return "none";
+  const idx = connections.findIndex((c) => c.id === activeId);
+  if (idx < 0) return "none";
+  if (idx === 0) return "primary";
+  if (idx === 1) return "alt";
+  return "extra";
+}
+
+/** Etiqueta compacta de destino ERP (base de datos y servidor). */
+export function erpConnectionEndpoint(c: Pick<ErpConnectionSummary, "database_name" | "host" | "port">): string {
+  return `${c.database_name} · ${c.host}:${c.port}`;
+}
