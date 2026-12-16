@@ -46,6 +46,17 @@ describe("formulario de conexión", () => {
   it("un modo SSL desconocido vuelve a «Sin SSL»", () => {
     expect(parseConnectionForm(fd({ ...ok, ssl_mode: "raro" })).value.ssl_mode).toBe("disable");
   });
+  it("normaliza y valida el prefijo/código de conexión (AZ / PL)", () => {
+    const az = parseConnectionForm(fd({ ...ok, code: " az " }));
+    expect(az.errors).toEqual([]);
+    expect(az.value.code).toBe("AZ");
+    const empty = parseConnectionForm(fd({ ...ok, code: "" }));
+    expect(empty.errors).toEqual([]);
+    expect(empty.value.code).toBe("");
+    expect(parseConnectionForm(fd({ ...ok, code: "A" })).errors.join()).toMatch(/prefijo/i);
+    expect(parseConnectionForm(fd({ ...ok, code: "AZ-1" })).errors.join()).toMatch(/prefijo/i);
+    expect(parseConnectionForm(fd({ ...ok, code: "ABCDEFG" })).errors.join()).toMatch(/prefijo/i);
+  });
 });
 
 describe("red privada y errores", () => {

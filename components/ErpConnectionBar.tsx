@@ -79,7 +79,7 @@ export function ErpConnectionBar({ connections, isAdmin }: Props) {
               <span className="erp-bar-tag">{active.code}</span>
             )}
             {active.last_test_ok === false && isAdmin && (
-              <Link href="/ajustes#conexiones" className="erp-bar-warn" title="La última prueba falló: revisa Ajustes › Conexiones">
+              <Link href="/ajustes/erp" className="erp-bar-warn" title="La última prueba falló: revisa Configuración ERP">
                 Sin validar
               </Link>
             )}
@@ -141,14 +141,14 @@ export function ErpConnectionBar({ connections, isAdmin }: Props) {
                 })}
                 {isAdmin && (
                   <div className="erp-bar-menu-foot">
-                    <Link href="/ajustes#conexiones" onClick={() => setOpen(false)}>Administrar conexiones…</Link>
+                    <Link href="/ajustes/erp" onClick={() => setOpen(false)}>Configuración ERP…</Link>
                   </div>
                 )}
               </div>
             )}
           </>
         ) : isAdmin ? (
-          <Link href="/ajustes#conexiones" className="erp-bar-btn">Conexiones</Link>
+          <Link href="/ajustes/erp" className="erp-bar-btn">Configuración ERP</Link>
         ) : null}
       </div>
     </div>

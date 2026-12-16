@@ -86,6 +86,7 @@ export function AppNav({ company, isAdmin, isOwner, signOut, pendingByAction, pe
       ...(isAdmin ? [
         { key: "costos", href: "/costos", label: "Costos y contabilidad", icon: <IconCosts /> },
         { key: "equipo", href: "/equipo", label: "Equipo", icon: <IconTeam /> },
+        { key: "ajustes-erp", href: "/ajustes/erp", label: "Configuración ERP", icon: <IconSettings /> },
         { key: "ajustes", href: "/ajustes", label: "Ajustes", icon: <IconSettings /> },
       ] : []),
       ...(isOwner ? [{ key: "admin", href: "/admin", label: "Plataforma", icon: <IconAdmin /> }] : []),
@@ -104,6 +105,8 @@ export function AppNav({ company, isAdmin, isOwner, signOut, pendingByAction, pe
       case "inicio": return path === "/";
       case "piscinas": return path.startsWith("/piscinas") && path !== "/piscinas/siembra";
       case "corridas": return path.startsWith("/corridas") || path.startsWith("/ciclos");
+      case "ajustes-erp": return path.startsWith("/ajustes/erp");
+      case "ajustes": return path === "/ajustes";
       default: return path.startsWith(`/${key}`);
     }
   };

@@ -8,12 +8,7 @@ import { rangesOf } from "@/lib/series";
 import { GrowthChart } from "@/components/GrowthChart";
 import { parseReferenceTable, referenceTableText, type GrowthPoint } from "@/lib/crecimiento";
 import Link from "next/link";
-import { Drawer } from "@/components/Drawer";
-import { fmtDateTime } from "@/lib/format";
-import { isPrivateHost } from "@/lib/conexiones";
-import { ConnectionForm, type ConnectionView } from "./ConnectionForm";
-import { deleteConnection, testSavedConnection } from "./conexiones-actions";
-import { DescargoBodegaAjustes } from "./DescargoBodegaAjustes";
+import { erpConnectionTone } from "@/lib/conexiones";
 import { EstructuraErp } from "./EstructuraErp";
 import { APP_COMMIT, APP_VERSION, migrationFiles, pendingMigrations } from "@/lib/version";
 import { DEFAULT_HARVEST_TARGET_G, HARVEST_TARGET_MAX_G, HARVEST_TARGET_MIN_G, harvestTarget } from "@/lib/proyeccion";
@@ -121,25 +116,13 @@ async function saveReference(f: FormData) {
 
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ error?: string; ok?: string; conexion?: string }> }) {
   const { error, ok, conexion } = await searchParams;
-  const { supabase, membership } = await requireCompany();
+  if (conexion) redirect(`/ajustes/erp?conexion=${encodeURIComponent(conexion)}#conexiones`);
+  const { supabase, membership, allConnections } = await requireCompany();
   if (membership.role !== "admin") redirect("/");
   const c = membership.companies;
   // Sin la migración 0014 no hay tabla: se avisa en el panel.
   const refRes = await supabase.from("growth_reference").select("day, weight_g").eq("company_id", membership.company_id).order("day");
   const refPoints: GrowthPoint[] = (refRes.data ?? []).map((x: any) => ({ d: Number(x.day), w: Number(x.weight_g) }));
-  // Conexiones: la contraseña cifrada no se lee; de la clave del agente y del secreto de
-  // Cloudflare solo se pasa al formulario si existen (sí/no), nunca su valor.
-  const BASE_COLS = "id, name, host, port, database_name, username, ssl_mode, last_test_at, last_test_ok, last_test_message";
-  const connQuery = (cols: string) => supabase.from("db_connections").select(cols).eq("company_id", membership.company_id).order("name");
-  let connRes = await connQuery(BASE_COLS + ", mode, agent_url, agent_key_enc, cf_access_client_id, cf_access_secret_enc");
-  const agentCols = connRes.error?.code !== "42703";
-  if (!agentCols) connRes = await connQuery(BASE_COLS);
-  type ConnRow = ConnectionView & { last_test_at: string | null; last_test_ok: boolean | null; last_test_message: string | null };
-  const conns: ConnRow[] = ((connRes.data ?? []) as any[]).map(({ agent_key_enc, cf_access_secret_enc, ...x }) => ({
-    ...x, mode: x.mode ?? "directa", has_agent_key: !!agent_key_enc, has_cf_secret: !!cf_access_secret_enc,
-  }));
-  const hasCipherKey = (process.env.CONEXIONES_CLAVE ?? "").trim().length >= 32;
-  const editing = conexion === "nueva" ? null : conns.find((x) => x.id === conexion);
   const okMsg = ok === "curva" ? "Curva de referencia guardada" : ok === "curva-borrada" ? "Curva borrada: el tablero vuelve a usar la mejor corrida anterior" : ok === "1" ? "Cambios guardados" : ok;
   const r = rangesOf(c);
   // Migraciones del repositorio frente a las registradas en Supabase (migración 0027).
@@ -308,80 +291,60 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
           <div className="panel-actions"><SubmitButton>Guardar</SubmitButton></div>
         </section>
       </form>
-      <DescargoBodegaAjustes db={supabase} cid={membership.company_id} />
-
-      <section className="panel" aria-labelledby="conexiones-t" id="conexiones">
+      <section className="panel" aria-labelledby="erp-central-t" id="conexiones">
         <header className="panel-head">
-          <h2 id="conexiones-t">Conexiones</h2>
-          <span className="panel-meta">{conns.length === 1 ? "1 conexión" : `${conns.length} conexiones`}</span>
+          <h2 id="erp-central-t">Configuración ERP centralizada</h2>
+          <span className="panel-meta">{allConnections.length === 1 ? "1 conexión" : `${allConnections.length} conexiones`}</span>
         </header>
         <p className="panel-note">
-          Bases de datos PostgreSQL externas, como la del ERP. La contraseña se guarda cifrada y no se vuelve a mostrar; la prueba de conexión se hace desde el servidor de la app.
+          Las conexiones PostgreSQL, bodegas, descargos, cosechas, diarios, cuentas globales, claves API y auditoría del Firewall ERP están unificadas por conexión (<b>AZ</b> / <b>PL</b>) en un solo módulo.
         </p>
-        {connRes.error ? (
-          <p className="panel-body muted">{setupHint(connRes.error, "0015_conexiones_bd.sql")}</p>
-        ) : (
-          <>
-            {!hasCipherKey && (
-              <div className="panel-body">
-                <div className="notice amarillo stack" role="status">
-                  <b>Falta la clave de cifrado del servidor</b>
-                  <p className="small-note">Agrega la variable <code>CONEXIONES_CLAVE</code> (32 caracteres o más) en Vercel y en <code>.env.local</code>. Sin ella no se puede guardar ni probar una conexión guardada.</p>
-                </div>
-              </div>
-            )}
-            {conns.length > 0 && (
-              <div className="table-wrap">
-                <table className="data">
-                  <thead><tr><th scope="col">Conexión</th><th scope="col" className="hide-sm">Usuario</th><th scope="col">Última prueba</th><th scope="col"><span className="sr-only">Acciones</span></th></tr></thead>
-                  <tbody>
-                    {conns.map((x) => (
-                      <tr key={x.id}>
-                        <th scope="row">{x.name}<span className="cell-sub">{x.host}:{x.port} · {x.database_name}{x.ssl_mode !== "disable" ? " · SSL" : ""}</span>
-                          {x.mode === "agente" && x.agent_url && <span className="cell-sub">Por agente · {x.agent_url.replace(/^https?:\/\//, "")}</span>}</th>
-                        <td className="hide-sm">{x.username}</td>
-                        <td className="cell-wrap">
-                          {x.last_test_at == null ? <span className="status neutral">Sin probar</span>
-                            : x.last_test_ok ? <span className="status verde">Correcta</span>
-                            : <span className="status rojo">Falló</span>}
-                          {x.last_test_at && <span className="cell-sub">{fmtDateTime(x.last_test_at)}{!x.last_test_ok && x.last_test_message ? ` · ${x.last_test_message}` : ""}</span>}
-                        </td>
-                        <td className="row-actions">
-                          <div className="conn-actions">
-                            <form action={testSavedConnection}>
-                              <input type="hidden" name="id" value={x.id} />
-                              <SubmitButton className="secondary small" pending="Probando…">Probar</SubmitButton>
-                            </form>
-                            <Link href={`/ajustes?conexion=${x.id}#conexiones`} scroll={false} className="btn btn-ghost btn-sm">Editar</Link>
-                            <form action={deleteConnection}>
-                              <input type="hidden" name="id" value={x.id} />
-                              <SubmitButton className="danger-ghost small" pending="Eliminando…" confirm={`¿Eliminar la conexión ${x.name}? Se borra también la contraseña guardada.`}>Eliminar</SubmitButton>
-                            </form>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-            {conns.some((x) => x.mode !== "agente" && isPrivateHost(x.host)) && (
-              <p className="panel-note panel-note-end">
-                Las IP de red interna (10.x, 172.16–31.x, 192.168.x) solo se alcanzan desde un equipo de esa red. Para usarlas desde la app publicada, elige el tipo «Por agente (túnel)» e instala el agente en tu red (carpeta <code>agente/</code> del repositorio).
-              </p>
-            )}
-            <div className="panel-actions">
-              <Link href="/ajustes?conexion=nueva#conexiones" scroll={false} className="btn">Nueva conexión</Link>
-            </div>
-          </>
+        {allConnections.length > 0 && (
+          <div className="table-wrap">
+            <table className="data">
+              <thead>
+                <tr>
+                  <th scope="col">Prefijo</th>
+                  <th scope="col">Conexión</th>
+                  <th scope="col">Estado</th>
+                  <th scope="col"><span className="sr-only">Configurar</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {allConnections.map((x) => {
+                  const xTone = erpConnectionTone(allConnections, x.id);
+                  return (
+                    <tr key={x.id}>
+                      <td>
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: "0.4rem" }}>
+                          <span className={`erp-bar-dot erp-dot--${xTone}`} aria-hidden="true" />
+                          <b>{x.code || x.name}</b>
+                        </span>
+                        {x.is_default && <span className="cell-sub">Principal</span>}
+                      </td>
+                      <th scope="row">
+                        {x.name}
+                        <span className="cell-sub">{x.database_name} · {x.host}:{x.port}</span>
+                      </th>
+                      <td>
+                        {x.last_test_ok === true ? <span className="status verde">Correcta</span>
+                          : x.last_test_ok === false ? <span className="status rojo">Falló</span>
+                          : <span className="status neutral">Sin probar</span>}
+                      </td>
+                      <td className="row-actions">
+                        <Link href={`/ajustes/erp?conn=${x.id}`} className="btn btn-ghost btn-sm">Configurar {x.code || x.name}</Link>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
+        <div className="panel-actions">
+          <Link href="/ajustes/erp" className="btn">Abrir configuración ERP</Link>
+        </div>
       </section>
-
-      {!connRes.error && (conexion === "nueva" || editing) && (
-        <Drawer title={editing ? `Editar ${editing.name}` : "Nueva conexión"} closeHref="/ajustes#conexiones">
-          <ConnectionForm key={editing?.id ?? "nueva"} initial={editing ?? undefined} agentCols={agentCols} />
-        </Drawer>
-      )}
     </>
   );
 }

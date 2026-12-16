@@ -11,8 +11,15 @@ import { testPgConnection, type PgTarget } from "@/lib/conexiones-pg";
 
 export type ConnFormState = { ok: boolean; message: string; intent?: "probar" | "guardar" } | null;
 
-const PATH = "/ajustes";
-const back = (kind: "ok" | "error", msg: string): never => redirect(`${PATH}?${kind}=${encodeURIComponent(msg)}#conexiones`);
+const DEFAULT_PATH = "/ajustes/erp";
+function safeReturn(f: FormData): string {
+  const raw = String(f.get("return_to") ?? "").trim();
+  return raw.startsWith("/ajustes") ? raw : DEFAULT_PATH;
+}
+function back(kind: "ok" | "error", msg: string, returnTo = DEFAULT_PATH): never {
+  const sep = returnTo.includes("?") ? "&" : "?";
+  redirect(`${returnTo}${sep}${kind}=${encodeURIComponent(msg)}#conexiones`);
+}
 
 async function admin() {
   const ctx = await requireCompany();
@@ -91,8 +98,11 @@ export async function connectionFormAction(_prev: ConnFormState, f: FormData): P
     if (agente && value.cf_access_secret) enc.cf_access_secret_enc = encryptSecret(value.cf_access_secret);
   } catch (e) { return fail((e as Error).message); }
 
+  const returnTo = safeReturn(f);
   const row: Record<string, unknown> = {
-    name: value.name, host: value.host, port: value.port, database_name: value.database_name,
+    name: value.name,
+    ...(value.code ? { code: value.code } : {}),
+    host: value.host, port: value.port, database_name: value.database_name,
     username: value.username, ssl_mode: value.ssl_mode, updated_at: new Date().toISOString(),
     // Datos nuevos: la prueba anterior ya no vale.
     last_test_at: null, last_test_ok: null, last_test_message: null,
@@ -109,20 +119,22 @@ export async function connectionFormAction(_prev: ConnFormState, f: FormData): P
     : await db.from("db_connections").insert({ ...row, company_id: cid });
   if (error) return fail(dbError(error));
   revalidatePath("/", "layout");
-  revalidatePath(PATH);
-  return back("ok", id ? "Conexión actualizada" : "Conexión guardada");
+  revalidatePath("/ajustes");
+  revalidatePath("/ajustes/erp");
+  return back("ok", id ? "Conexión actualizada" : "Conexión guardada", returnTo);
 }
 
 /** «Probar» desde la lista: usa los datos guardados y deja el resultado en la fila. */
 export async function testSavedConnection(f: FormData) {
   const { db, cid } = await admin();
   const id = String(f.get("id") ?? "");
+  const returnTo = safeReturn(f);
   let res = await db.from("db_connections")
     .select("host, port, database_name, username, password_enc, ssl_mode, mode, agent_url, agent_key_enc, cf_access_client_id, cf_access_secret_enc")
     .eq("id", id).eq("company_id", cid).maybeSingle();
   if (res.error?.code === "42703")
     res = await db.from("db_connections").select("host, port, database_name, username, password_enc, ssl_mode").eq("id", id).eq("company_id", cid).maybeSingle() as any;
-  if (res.error || !res.data) back("error", "No se encontró la conexión");
+  if (res.error || !res.data) back("error", "No se encontró la conexión", returnTo);
   const d = res.data as any;
   let r: { ok: boolean; message: string };
   try {
@@ -134,19 +146,22 @@ export async function testSavedConnection(f: FormData) {
     } : null;
     r = await runTest(d.mode === "agente" ? "agente" : "directa", t, agent);
   } catch (e) {
-    return back("error", (e as Error).message);
+    return back("error", (e as Error).message, returnTo);
   }
   await recordTest(db, cid, id, r);
   revalidatePath("/", "layout");
-  revalidatePath(PATH);
-  back(r.ok ? "ok" : "error", r.message);
+  revalidatePath("/ajustes");
+  revalidatePath("/ajustes/erp");
+  back(r.ok ? "ok" : "error", r.message, returnTo);
 }
 
 export async function deleteConnection(f: FormData) {
   const { db, cid } = await admin();
+  const returnTo = safeReturn(f);
   const { error } = await db.from("db_connections").delete().eq("id", String(f.get("id") ?? "")).eq("company_id", cid);
-  if (error) back("error", error.message);
+  if (error) back("error", error.message, returnTo);
   revalidatePath("/", "layout");
-  revalidatePath(PATH);
-  back("ok", "Conexión eliminada");
+  revalidatePath("/ajustes");
+  revalidatePath("/ajustes/erp");
+  back("ok", "Conexión eliminada", returnTo);
 }

@@ -54,7 +54,7 @@ function friendly(error: { code?: string; message: string }): string {
 async function admin() {
   const ctx = await requireCompany();
   if (ctx.membership.role !== "admin") redirect("/");
-  return { db: ctx.supabase, cid: ctx.membership.company_id, uid: ctx.user.id };
+  return { db: ctx.supabase, cid: ctx.membership.company_id, uid: ctx.user.id, connectionId: ctx.connectionId };
 }
 
 // Árbol --------------------------------------------------------------------------
@@ -295,10 +295,17 @@ export async function saveMappings(f: FormData) {
 }
 
 export async function createApiKey(f: FormData) {
-  const { db, cid } = await admin();
+  const { db, cid, connectionId } = await admin();
   const path = "/costos/contabilidad";
+  if (!connectionId) fail(path, "Configura y selecciona una conexión ERP activa antes de crear una clave.");
   const k = generateErpKey();
-  const { error } = await db.from("erp_api_keys").insert({ company_id: cid, name: str(f, "name") ?? "ERP", key_prefix: k.prefix, key_hash: k.hash });
+  const { error } = await db.from("erp_api_keys").insert({
+    company_id: cid,
+    connection_id: connectionId,
+    name: str(f, "name") ?? "ERP",
+    key_prefix: k.prefix,
+    key_hash: k.hash,
+  });
   if (error) fail(path, error);
   // La clave completa se muestra una sola vez y no viaja en la dirección.
   (await cookies()).set(ERP_KEY_COOKIE, k.key, { path: "/costos", maxAge: 120, httpOnly: true, sameSite: "strict", secure: process.env.NODE_ENV === "production" });
@@ -306,8 +313,8 @@ export async function createApiKey(f: FormData) {
 }
 
 export async function revokeApiKey(f: FormData) {
-  const { db } = await admin();
-  const { error } = await db.from("erp_api_keys").update({ revoked_at: new Date().toISOString() }).eq("id", str(f, "id") ?? "");
+  const { db, cid } = await admin();
+  const { error } = await db.from("erp_api_keys").update({ revoked_at: new Date().toISOString() }).eq("id", str(f, "id") ?? "").eq("company_id", cid);
   if (error) fail("/costos/contabilidad", error);
   done("/costos/contabilidad", "Clave revocada");
 }

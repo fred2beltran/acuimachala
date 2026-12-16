@@ -30,20 +30,21 @@ const KIND: Record<string, string> = { costos: "Consumos", prorrateo: "Prorrateo
 
 export default async function ContabilidadPage({ searchParams }: { searchParams: Promise<Search> }) {
   const sp = await searchParams;
-  const { supabase: db, membership } = await requireCompany();
+  const { supabase: db, membership, connectionId, connectionCode } = await requireCompany();
   if (membership.role !== "admin") redirect("/");
   const day = today();
   const period = parsePeriod(sp.periodo, day);
   if (!(await costsReady(db))) return <><h1>Cierre y ERP</h1><MissingMigration /></>;
   const cid = membership.company_id;
 
+  const keysQuery = db.from("erp_api_keys").select("id, name, key_prefix, created_at, last_used_at, revoked_at").eq("company_id", cid);
   const [status, closedRes, batchesRes, elements, mappings, keysRes, accountsRes] = await Promise.all([
     periodStatus(db, cid, period),
     db.from("cost_periods").select("period, status, closed_at").eq("company_id", cid).order("period", { ascending: false }).limit(24),
     db.from("journal_batches").select("*").eq("company_id", cid).order("period", { ascending: false }).order("created_at", { ascending: false }).limit(30),
     loadElements(db, cid),
     loadMappings(db, cid),
-    db.from("erp_api_keys").select("id, name, key_prefix, created_at, last_used_at, revoked_at").eq("company_id", cid).order("created_at", { ascending: false }),
+    (connectionId ? keysQuery.eq("connection_id", connectionId) : keysQuery).order("created_at", { ascending: false }),
     db.from("erp_accounts").select("code", { count: "exact", head: true }).eq("company_id", cid),
   ]);
   const batches = batchesRes.data ?? [];
@@ -176,7 +177,12 @@ export default async function ContabilidadPage({ searchParams }: { searchParams:
       </form>
 
       <section className="panel" aria-labelledby="api">
-        <header className="panel-head"><h2 id="api">Conexión con el ERP</h2></header>
+        <header className="panel-head">
+          <h2 id="api">Conexión con el ERP{connectionCode ? ` · ${connectionCode}` : ""}</h2>
+          <Link href={connectionId ? `/ajustes/erp?conn=${connectionId}&tab=api` : "/ajustes/erp?tab=api"} className="btn btn-ghost btn-sm">
+            Administrar en Configuración ERP
+          </Link>
+        </header>
         <p className="panel-note">
           Funciona con cualquier ERP. Si tiene API, usa una clave de servicio con estas rutas (cabecera <code>Authorization: Bearer &lt;clave&gt;</code>). Si no, descarga cada lote en CSV o Excel y márcalo como contabilizado con el número de asiento.
         </p>

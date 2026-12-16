@@ -7,18 +7,19 @@ import { CONN_MODES, SSL_MODES, type ConnMode, type SslMode } from "@/lib/conexi
 import { IconAlert, IconCheck } from "@/components/icons";
 
 export type ConnectionView = {
-  id: string; name: string; host: string; port: number; database_name: string; username: string; ssl_mode: SslMode;
+  id: string; name: string; code?: string | null; host: string; port: number; database_name: string; username: string; ssl_mode: SslMode;
   mode?: ConnMode; agent_url?: string | null; cf_access_client_id?: string | null;
   /** Solo dice si hay un secreto guardado; el valor nunca llega aquí. */
   has_agent_key?: boolean; has_cf_secret?: boolean;
 };
 
 /** `agentCols`: la migración 0016 está aplicada y se puede elegir el modo agente. */
-export function ConnectionForm({ initial, agentCols }: { initial?: ConnectionView; agentCols: boolean }) {
+export function ConnectionForm({ initial, agentCols, returnTo = "/ajustes/erp" }: { initial?: ConnectionView; agentCols: boolean; returnTo?: string }) {
   const [state, action, pending] = useActionState<ConnFormState, FormData>(connectionFormAction, null);
   const [intent, setIntent] = useState<"probar" | "guardar">("guardar");
   const [v, setV] = useState({
     name: initial?.name ?? "",
+    code: initial?.code ?? "",
     host: initial?.host ?? "",
     port: String(initial?.port ?? 5432),
     database_name: initial?.database_name ?? "",
@@ -40,8 +41,15 @@ export function ConnectionForm({ initial, agentCols }: { initial?: ConnectionVie
   return (
     <form action={action} className="form-stack conn-form" autoComplete="off">
       {initial && <input type="hidden" name="id" value={initial.id} />}
+      <input type="hidden" name="return_to" value={returnTo} />
       {agentCols && <input type="hidden" name="has_agent_cols" value="1" />}
-      <label>Nombre<input name="name" value={v.name} onChange={set("name")} placeholder="ERP contable" maxLength={80} required /></label>
+      <div className="form-row">
+        <label>Nombre<input name="name" value={v.name} onChange={set("name")} placeholder="Ej. AZ o PL" maxLength={80} required /></label>
+        <label>Prefijo (código)
+          <input name="code" value={v.code} onChange={set("code")} placeholder="AZ / PL" maxLength={6} pattern="[A-Za-z0-9]{2,6}" style={{ textTransform: "uppercase" }} />
+          <span className="field-hint">Prefijo de secuenciales (ej. PL-DA-000001).</span>
+        </label>
+      </div>
       {agentCols && (
         <fieldset className="conn-mode">
           <legend>Tipo de conexión</legend>
