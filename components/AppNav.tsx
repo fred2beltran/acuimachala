@@ -10,6 +10,7 @@ import {
 } from "./icons";
 import { ThemeToggle } from "./ThemeToggle";
 import { versionLabel } from "@/lib/version";
+import type { ErpTone } from "@/lib/conexiones";
 
 type Props = {
   appName: string;
@@ -23,6 +24,8 @@ type Props = {
   person?: { erpUser: string | null; name: string };
   /** Piscinas sin registro de hoy (alimento, agua) o de la semana (muestreos). */
   pendingByAction?: Partial<Record<Accion, number>> | null;
+  /** Tono de color de la conexión ERP activa (primary = #0366B4, alt = #D3D3D3). */
+  erpTone?: ErpTone;
 };
 
 type Item = { key: string; href: string; label: string; icon: React.ReactNode; count?: number; prefetch?: boolean };
@@ -32,7 +35,8 @@ type Group = { label: string; items: Item[] };
  * Menú en tres bloques. En computadora: barra lateral con Hoy, Piscinas y Administración.
  * En el celular: barra fija abajo con Inicio, Registrar (abre lo del día), Piscinas y Más.
  */
-export function AppNav({ company, isAdmin, isOwner, signOut, pendingByAction, person }: Props) {
+export function AppNav({ company, isAdmin, isOwner, signOut, pendingByAction, person, erpTone }: Props) {
+  const logoTone = erpTone === "alt" ? "light" : "dark";
   const path = usePathname();
   const search = useSearchParams();
   const [sheet, setSheet] = useState<"registrar" | "mas" | null>(null);
@@ -123,7 +127,7 @@ export function AppNav({ company, isAdmin, isOwner, signOut, pendingByAction, pe
   return (
     <>
       <aside className="sidebar" aria-label="Menú">
-        <Link href="/" className="brand" title="Ir al inicio"><BrandLogo size="md" /></Link>
+        <Link href="/" className="brand" title="Ir al inicio"><BrandLogo size="md" tone={logoTone} /></Link>
         <div className="side-company">{company}</div>
         {person && (
           <p className="side-user" title="Usuario con la sesión abierta">
@@ -144,7 +148,7 @@ export function AppNav({ company, isAdmin, isOwner, signOut, pendingByAction, pe
       </aside>
 
       <header className="top">
-        <Link href="/" className="brand" title="Ir al inicio"><BrandLogo size="sm" slogan={false} /></Link>
+        <Link href="/" className="brand" title="Ir al inicio"><BrandLogo size="sm" tone={logoTone} slogan={false} /></Link>
         <div className="company">{company}</div>
         {person && <span className="top-user erp-user" title={`${person.name}${person.erpUser ? ` · usuario ERP ${person.erpUser}` : ""}`}>{person.erpUser ?? person.name}</span>}
         <ThemeToggle />
