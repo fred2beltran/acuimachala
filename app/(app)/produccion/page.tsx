@@ -1,9 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ConnectionBadge } from "@/components/ConnectionBadge";
 import { FarmPondSelects, FilterForm } from "@/components/FilterForm";
 import { IndicatorInfo } from "@/components/IndicatorInfo";
 import { Metric } from "@/components/Metric";
+import { ScopeToggle } from "@/components/ScopeToggle";
 import { fmt, requireCompany } from "@/lib/data";
+import { formatHarvestRef, resolveReportScope } from "@/lib/doc-ref";
 import { fmtDate } from "@/lib/format";
 import type { IndicadorKey } from "@/lib/indicadores";
 import { GRAMS_PER_LB } from "@/lib/kpis";
@@ -36,9 +39,13 @@ function Th({ children, k, num = true, cls = "" }: { children: React.ReactNode; 
  */
 export default async function ProduccionPage({ searchParams }: { searchParams: Promise<ProdSearch> }) {
   const sp = await searchParams;
-  const { supabase, membership } = await requireCompany();
+  const { supabase, membership, connectionId, connectionCode, activeConnection, connections, allConnections } = await requireCompany();
   const isAdmin = membership.role === "admin";
-  const p = await loadProduccion(supabase, membership.company_id, sp);
+  const allCodes = allConnections.map((c) => c.code ?? c.name);
+  const scopeInfo = resolveReportScope(sp.ambito, connectionId, connectionCode, allConnections.length, allCodes);
+  const ambitoParam = scopeInfo.isConsolidated ? "todos" : undefined;
+  const connCodeById = new Map(allConnections.map((c) => [c.id, c.code ?? c.name]));
+  const p = await loadProduccion(supabase, membership.company_id, sp, scopeInfo.filterConnId);
   const r = p.resumen;
   const showFarmCol = p.manyFarms && !p.farmId;
 
@@ -60,15 +67,36 @@ export default async function ProduccionPage({ searchParams }: { searchParams: P
     <>
       <div className="page-head">
         <div>
-          <h1>Producción</h1>
-          <p className="page-sub">Del {fmtDate(p.desde)} al {fmtDate(p.hasta)} · {p.corridas.length} {p.corridas.length === 1 ? "corrida" : "corridas"} · {fmt(r.total)} lb cosechadas</p>
+          <h1>
+            Producción{" "}
+            {scopeInfo.isConsolidated
+              ? <ConnectionBadge code={allCodes.join(" + ")} tone="all" size="md" />
+              : connectionCode
+                ? <ConnectionBadge code={connectionCode} name={activeConnection?.name} connections={connections} connectionId={connectionId} size="md" />
+                : null}
+          </h1>
+          <p className="page-sub">{scopeInfo.label} · Del {fmtDate(p.desde)} al {fmtDate(p.hasta)} · {p.corridas.length} {p.corridas.length === 1 ? "corrida" : "corridas"} · {fmt(r.total)} lb cosechadas</p>
         </div>
-        <div className="page-actions">
-          <a href={`/produccion/excel?${prodQuery(p)}`} className="btn btn-ghost btn-sm">Descargar Excel</a>
+        <div className="page-actions" style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", alignItems: "center" }}>
+          <ScopeToggle
+            basePath="/produccion"
+            params={{ camaronera: sp.camaronera, piscina: sp.piscina, estado: sp.estado, desde: sp.desde, hasta: sp.hasta }}
+            scope={scopeInfo.scope}
+            activeCode={connectionCode ?? "ERP"}
+            allCodes={allCodes}
+          />
+          <a href={`/produccion/excel?${prodQuery(p, ambitoParam)}`} className="btn btn-ghost btn-sm">Descargar Excel</a>
         </div>
       </div>
 
-      <FilterForm key={[p.farmId, p.pondId, p.estado, p.desde, p.hasta].join("|")} label="Filtrar la producción">
+      {scopeInfo.isConsolidated && (
+        <div className="scope-banner" role="status">
+          <span><b>Vista consolidada ({allCodes.join(" + ")}) · Solo lectura:</b> suma libras, alimento y costos de todas las conexiones.</span>
+        </div>
+      )}
+
+      <FilterForm key={[p.farmId, p.pondId, p.estado, p.desde, p.hasta, ambitoParam ?? ""].join("|")} label="Filtrar la producción">
+        {ambitoParam && <input type="hidden" name="ambito" value={ambitoParam} />}
         <FarmPondSelects farms={p.farms} ponds={p.ponds} farmId={p.farmId} pondId={p.pondId} />
         <label>Corridas
           <select name="estado" defaultValue={p.estado}>
@@ -77,7 +105,7 @@ export default async function ProduccionPage({ searchParams }: { searchParams: P
         </label>
         <label>Desde<input type="date" name="desde" defaultValue={p.desde} max={p.today} /></label>
         <label>Hasta<input type="date" name="hasta" defaultValue={p.hasta} max={p.today} /></label>
-        {p.filtered && <div className="form-end"><Link href="/produccion" scroll={false} className="btn btn-ghost">Quitar filtros</Link></div>}
+        {p.filtered && <div className="form-end"><Link href={ambitoParam ? "/produccion?ambito=todos" : "/produccion"} scroll={false} className="btn btn-ghost">Quitar filtros</Link></div>}
       </FilterForm>
 
       <section className="panel" aria-labelledby="cosechado">
@@ -228,7 +256,12 @@ export default async function ProduccionPage({ searchParams }: { searchParams: P
               <tbody>
                 {p.cosechas.map((h) => (
                   <tr key={h.id}>
-                    <td className="doc-num"><Link href={`/ciclos/${h.cycleId}?tab=historial&editar=harvests.${h.id}`}>{h.doc ? `COS-${String(h.doc).padStart(6, "0")}` : "Ver"}</Link></td>
+                    <td className="doc-num">
+                      <Link href={`/ciclos/${h.cycleId}?tab=historial&editar=harvests.${h.id}`}>{h.doc ? formatHarvestRef(h.doc, h.docPrefix) : "Ver"}</Link>
+                      {scopeInfo.isConsolidated && h.connectionId && (
+                        <> <ConnectionBadge code={connCodeById.get(h.connectionId)} connections={allConnections} connectionId={h.connectionId} /></>
+                      )}
+                    </td>
                     <td data-l="Fecha">{fmtDate(h.date)}</td>
                     <td data-l="Piscina">{h.pond}{showFarmCol && <span className="cell-sub">{p.farmLabel(h.farmId)}</span>}</td>
                     <td data-l="Tipo">{h.harvest_type === "final" ? "Final" : "Raleo"} · {h.presentation === "cola" ? "cola" : "entero"}</td>

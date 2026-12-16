@@ -1,9 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { ConnectionBadge } from "@/components/ConnectionBadge";
 import { FarmPondSelects, FilterForm } from "@/components/FilterForm";
 import { Metric } from "@/components/Metric";
+import { ScopeToggle } from "@/components/ScopeToggle";
 import { fmt, requireCompany } from "@/lib/data";
+import { resolveReportScope } from "@/lib/doc-ref";
 import { fmtDate } from "@/lib/format";
 import { cadenaActivo, estadoCuadre } from "@/lib/cuadre";
 import { loadCuadre, type CuadreFila } from "@/lib/cuadre-data";
@@ -29,9 +32,11 @@ const signed = (n: number) => `${n < 0 ? "−" : ""}USD ${fmt(Math.abs(n), 2)}`;
  */
 export default async function CuadrePage({ searchParams }: { searchParams: Promise<ProdSearch> }) {
   const sp = await searchParams;
-  const { supabase, membership } = await requireCompany();
+  const { supabase, membership, connectionId, connectionCode, activeConnection, connections, allConnections } = await requireCompany();
   if (membership.role !== "admin") redirect("/");
-  const p = await loadCuadre(supabase, membership.company_id, sp);
+  const allCodes = allConnections.map((c) => c.code ?? c.name);
+  const scopeInfo = resolveReportScope(sp.ambito, connectionId, connectionCode, allConnections.length, allCodes);
+  const p = await loadCuadre(supabase, membership.company_id, sp, scopeInfo.filterConnId);
   const t = p.total;
   const conDif = p.filas.filter((f) => f.diferencias.length > 0);
   const errores = p.filas.reduce((a, f) => a + f.diferencias.filter((d) => d.nivel === "error").length, 0);
@@ -46,27 +51,49 @@ export default async function CuadrePage({ searchParams }: { searchParams: Promi
   );
   const cosechas = p.filas.flatMap((f) => f.cosechas.filter((h) => h.date >= p.desde && h.date <= p.hasta).map((h) => ({ ...h, fila: f })))
     .sort((a, b) => b.date.localeCompare(a.date));
+  const ambitoParam = scopeInfo.isConsolidated ? "todos" : undefined;
 
   return (
     <>
       <div className="page-head">
         <div>
-          <h1>Cuadre de producción</h1>
-          <p className="page-sub">Lo cosechado contra lo que costó: por corrida, cosecha, diario e ingreso al ERP · del {fmtDate(p.desde)} al {fmtDate(p.hasta)}</p>
+          <h1>
+            Cuadre de producción{" "}
+            {scopeInfo.isConsolidated
+              ? <ConnectionBadge code={allCodes.join(" + ")} tone="all" size="md" />
+              : connectionCode
+                ? <ConnectionBadge code={connectionCode} name={activeConnection?.name} connections={connections} connectionId={connectionId} size="md" />
+                : null}
+          </h1>
+          <p className="page-sub">{scopeInfo.label} · lo cosechado contra lo que costó · del {fmtDate(p.desde)} al {fmtDate(p.hasta)}</p>
         </div>
         {!p.missing && (
-          <div className="page-actions">
-            <a href={`/costos/cuadre/excel?${prodQuery(p)}`} className="btn btn-ghost btn-sm">Descargar Excel</a>
+          <div className="page-actions" style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", alignItems: "center" }}>
+            <ScopeToggle
+              basePath="/costos/cuadre"
+              params={{ camaronera: sp.camaronera, piscina: sp.piscina, estado: sp.estado, desde: sp.desde, hasta: sp.hasta }}
+              scope={scopeInfo.scope}
+              activeCode={connectionCode ?? "ERP"}
+              allCodes={allCodes}
+            />
+            <a href={`/costos/cuadre/excel?${prodQuery(p, ambitoParam)}`} className="btn btn-ghost btn-sm">Descargar Excel</a>
           </div>
         )}
       </div>
       <CostosTabs active="/costos/cuadre" />
 
+      {scopeInfo.isConsolidated && (
+        <div className="scope-banner" role="status">
+          <span><b>Vista consolidada ({allCodes.join(" + ")}) · Solo lectura:</b> suma producción, libro, diarios e ingresos ERP de todas las conexiones.</span>
+        </div>
+      )}
+
       {p.missing ? (
         <div className="panel empty"><p>Falta ejecutar la migración <code>0051_cuadre_produccion.sql</code> en el editor SQL de Supabase (después de la 0048 a la 0050). Solo lee datos: no cambia nada.</p></div>
       ) : (
         <>
-          <FilterForm key={[p.farmId, p.pondId, p.estado, p.desde, p.hasta].join("|")} label="Filtrar el cuadre">
+          <FilterForm key={[p.farmId, p.pondId, p.estado, p.desde, p.hasta, ambitoParam ?? ""].join("|")} label="Filtrar el cuadre">
+            {ambitoParam === "todos" && <input type="hidden" name="ambito" value="todos" />}
             <FarmPondSelects farms={p.farms} ponds={p.ponds} farmId={p.farmId} pondId={p.pondId} />
             <label>Corridas
               <select name="estado" defaultValue={p.estado}>
@@ -75,7 +102,7 @@ export default async function CuadrePage({ searchParams }: { searchParams: Promi
             </label>
             <label>Desde<input type="date" name="desde" defaultValue={p.desde} max={p.today} /></label>
             <label>Hasta<input type="date" name="hasta" defaultValue={p.hasta} max={p.today} /></label>
-            {p.filtered && <div className="form-end"><Link href="/costos/cuadre" scroll={false} className="btn btn-ghost">Quitar filtros</Link></div>}
+            {p.filtered && <div className="form-end"><Link href={ambitoParam === "todos" ? "/costos/cuadre?ambito=todos" : "/costos/cuadre"} scroll={false} className="btn btn-ghost">Quitar filtros</Link></div>}
           </FilterForm>
 
           {p.filas.length > 0 && (errores > 0

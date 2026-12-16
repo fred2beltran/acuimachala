@@ -20,11 +20,11 @@ function friendly(e: { code?: string; message: string }) {
 async function admin() {
   const ctx = await requireCompany();
   if (ctx.membership.role !== "admin") redirect("/");
-  return { db: ctx.supabase, cid: ctx.membership.company_id, uid: ctx.user.id };
+  return { db: ctx.supabase, cid: ctx.membership.company_id, uid: ctx.user.id, connectionId: ctx.connectionId };
 }
 
 export async function crearValorRazonable(f: FormData) {
-  const { db, cid, uid } = await admin();
+  const { db, cid, uid, connectionId } = await admin();
   const date = String(f.get("date") ?? "").trim();
   const note = String(f.get("note") ?? "").trim();
   const rawLines = String(f.get("lines_json") ?? "[]");
@@ -38,11 +38,11 @@ export async function crearValorRazonable(f: FormData) {
 
   const { error } = await db.rpc("crear_valor_razonable", {
     cid,
-    p: { date, note, lines },
+    p: { connection_id: connectionId, date, note, lines },
   });
   if (error) redirect(withMsg("error", friendly(error)));
-  // Integración en línea (Ajustes › Diarios en el ERP): su asiento va al ERP después de responder.
-  after(() => pushEntriesAfterSave(db, cid, uid, { source: "valor_razonable" }));
+  // Integración en línea: su asiento va al ERP de la conexión activa después de responder.
+  after(() => pushEntriesAfterSave(db, cid, uid, { source: "valor_razonable", connectionId }));
   revalidatePath(PATH);
   revalidatePath("/diarios");
   redirect(withMsg("ok", "Valuación a Valor Razonable (NIC 41) registrada y diario generado en Diarios"));

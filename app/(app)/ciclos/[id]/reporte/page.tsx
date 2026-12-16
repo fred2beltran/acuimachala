@@ -2,8 +2,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { computeCycleKpis } from "@/lib/kpis";
 import { fmt, loadCycleData, requireCompany, today } from "@/lib/data";
+import { resolveReportScope } from "@/lib/doc-ref";
 import { cycleSheets, kpiRows, type Column } from "@/lib/export";
 import { dailyFeed, rangesOf, waterSeries, weightSeries } from "@/lib/series";
+import { ConnectionBadge } from "@/components/ConnectionBadge";
 import { LineChart } from "@/components/LineChart";
 import { PrintButton } from "@/components/PrintButton";
 import { APP_NAME } from "@/lib/brand";
@@ -20,10 +22,14 @@ function cell(c: Column, v: unknown) {
   return typeof v === "number" ? fmt(v, digits(c.numFmt)) : String(v);
 }
 
-export default async function ReportePage({ params }: { params: Promise<{ id: string }> }) {
+export default async function ReportePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ambito?: string }> }) {
   const { id } = await params;
-  const { supabase, membership: active, memberships } = await requireCompany();
-  const loaded = await loadCycleData(supabase, id, { allWater: true });
+  const { ambito } = await searchParams;
+  const { supabase, membership: active, memberships, connectionId, connectionCode, activeConnection, connections, allConnections } = await requireCompany();
+  const allCodes = allConnections.map((c) => c.code ?? c.name);
+  const scopeInfo = resolveReportScope(ambito, connectionId, connectionCode, allConnections.length, allCodes);
+  const ambitoQs = scopeInfo.isConsolidated ? "?ambito=todos" : "";
+  const loaded = await loadCycleData(supabase, id, { allWater: true, connectionId: scopeInfo.filterConnId });
   if (!loaded) notFound();
   const { raw, data } = loaded;
   const membership = memberships.find((m) => m.company_id === raw.cycle.company_id) ?? active;
@@ -39,13 +45,21 @@ export default async function ReportePage({ params }: { params: Promise<{ id: st
   return (
     <article className="report">
       <div className="no-print report-actions">
-        <Link href={`/ciclos/${id}`}>← Volver al ciclo</Link>
+        <Link href={`/ciclos/${id}${ambitoQs}`}>← Volver al ciclo</Link>
         <PrintButton />
-        <a href={`/ciclos/${id}/excel`}>Descargar Excel</a>
+        <a href={`/ciclos/${id}/excel${ambitoQs}`}>Descargar Excel</a>
       </div>
       <header>
-        <p className="muted">{APP_NAME} · {membership.companies.name} · reporte del {new Date().toLocaleDateString("es-EC", { timeZone: "America/Guayaquil" })}</p>
-        <h1>Piscina {raw.cycle.ponds.name} · ciclo sembrado el {raw.cycle.stocking_date}{raw.cycle.closed_at ? `, cerrado el ${raw.cycle.closed_at}` : " (en curso)"}</h1>
+        <p className="muted">{APP_NAME} · {membership.companies.name} · {scopeInfo.label} · reporte del {new Date().toLocaleDateString("es-EC", { timeZone: "America/Guayaquil" })}</p>
+        <h1>
+          Piscina {raw.cycle.ponds.name}{" "}
+          {scopeInfo.isConsolidated
+            ? <ConnectionBadge code={allCodes.join(" + ")} tone="all" size="md" />
+            : connectionCode
+              ? <ConnectionBadge code={connectionCode} name={activeConnection?.name} connections={connections} connectionId={connectionId} size="md" />
+              : null}{" "}
+          · ciclo sembrado el {raw.cycle.stocking_date}{raw.cycle.closed_at ? `, cerrado el ${raw.cycle.closed_at}` : " (en curso)"}
+        </h1>
         <p className="muted">{fmt(Number(raw.cycle.ponds.hectares), 2)} ha · {fmt(Number(raw.cycle.larvae_stocked))} larvas sembradas{raw.cycle.hatchery ? ` · laboratorio ${raw.cycle.hatchery}` : ""}</p>
       </header>
 

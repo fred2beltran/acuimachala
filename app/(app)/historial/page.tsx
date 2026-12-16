@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ConnectionBadge } from "@/components/ConnectionBadge";
 import { FarmPondSelects, FilterForm } from "@/components/FilterForm";
+import { ScopeToggle } from "@/components/ScopeToggle";
 import { requireCompany } from "@/lib/data";
+import { resolveReportScope } from "@/lib/doc-ref";
 import { addDays, dayIn } from "@/lib/acciones";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 import { docLabel, RECORD_LABEL, type RecordKind } from "@/lib/registro";
@@ -11,9 +14,9 @@ export const dynamic = "force-dynamic";
 
 type Kind = Exclude<RecordKind, "expenses">;
 const KINDS: Kind[] = ["feedings", "samplings", "water_readings", "harvests"];
-type Search = { tipo?: string; camaronera?: string; piscina?: string; desde?: string; hasta?: string; anulados?: string };
+type Search = { tipo?: string; camaronera?: string; piscina?: string; desde?: string; hasta?: string; anulados?: string; ambito?: string };
 type Row = Record<string, any>;
-type Item = { kind: Kind; id: string; cycle_id: string; doc: string; when: string; day: string; pond: string; detail: string; voided: boolean };
+type Item = { kind: Kind; id: string; cycle_id: string; doc: string; connection_id?: string | null; when: string; day: string; pond: string; detail: string; voided: boolean };
 
 const isDay = (s?: string) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
 const n = (v: unknown, d = 0) => (v == null || !Number.isFinite(Number(v)) ? null : Number(v).toLocaleString("es-EC", { maximumFractionDigits: d }));
@@ -40,8 +43,12 @@ function detail(kind: Kind, r: Row): string {
 /** Historial de toda la finca: los registros numerados de todas las piscinas, con filtros. */
 export default async function HistorialPage({ searchParams }: { searchParams: Promise<Search> }) {
   const sp = await searchParams;
-  const { supabase: db, membership } = await requireCompany();
+  const { supabase: db, membership, connectionId, connectionCode, activeConnection, connections, allConnections } = await requireCompany();
   const cid = membership.company_id;
+  const allCodes = allConnections.map((c) => c.code ?? c.name);
+  const scopeInfo = resolveReportScope(sp.ambito, connectionId, connectionCode, allConnections.length, allCodes);
+  const ambitoParam = scopeInfo.isConsolidated ? "todos" : undefined;
+  const connCodeById = new Map(allConnections.map((c) => [c.id, c.code ?? c.name]));
   const today = dayIn();
   const desde = isDay(sp.desde) ? sp.desde! : addDays(today, -6);
   const hasta = isDay(sp.hasta) ? sp.hasta! : today;
@@ -71,8 +78,12 @@ export default async function HistorialPage({ searchParams }: { searchParams: Pr
   const read = async (kind: Kind): Promise<{ rows: Row[]; numbered: boolean }> => {
     if (cycleIds && cycleIds.length === 0) return { rows: [], numbered: true };
     const dateCol = kind === "water_readings" ? "taken_at" : "date";
+    const isIsolated = kind === "feedings" || kind === "harvests";
+    const connCols = isIsolated ? ", doc_prefix, connection_id" : "";
     const q = (cols: string, numbered: boolean) => {
-      let query = db.from(kind).select(`id, cycle_id, created_at, ${cols}${numbered ? ", doc_number, voided_at" : ""}`).eq("company_id", cid);
+      let query = db.from(kind).select(`id, cycle_id, created_at, ${cols}${numbered ? `, doc_number, voided_at${connCols}` : ""}`).eq("company_id", cid);
+      // Muestreos y agua siempre globales; alimento y cosechas filtrados por conexión activa (o todos en consolidado).
+      if (isIsolated && scopeInfo.filterConnId) query = query.eq("connection_id", scopeInfo.filterConnId);
       query = kind === "water_readings"
         ? query.gte(dateCol, `${desde}T00:00:00-05:00`).lt(dateCol, `${addDays(hasta, 1)}T00:00:00-05:00`)
         : query.gte(dateCol, desde).lte(dateCol, hasta);
@@ -94,7 +105,8 @@ export default async function HistorialPage({ searchParams }: { searchParams: Pr
       kind,
       id: r.id,
       cycle_id: r.cycle_id,
-      doc: docLabel(kind, r.doc_number),
+      doc: docLabel(kind, r.doc_number, r.doc_prefix),
+      connection_id: r.connection_id ?? null,
       when: kind === "water_readings" ? fmtDateTime(r.taken_at) : fmtDate(r.date),
       day: kind === "water_readings" ? dayIn(new Date(r.taken_at)) : r.date,
       pond: pondName.get(pondOfCycle.get(r.cycle_id) ?? "") ?? "Piscina",
@@ -110,12 +122,29 @@ export default async function HistorialPage({ searchParams }: { searchParams: Pr
     <>
       <div className="page-head">
         <div>
-          <h1>Historial</h1>
-          <p className="page-sub">Registros de todas las piscinas, del {fmtDate(desde)} al {fmtDate(hasta)} · {items.length} {items.length === 1 ? "registro" : "registros"}</p>
+          <h1>
+            Historial{" "}
+            {scopeInfo.isConsolidated
+              ? <ConnectionBadge code={allCodes.join(" + ")} tone="all" size="md" />
+              : connectionCode
+                ? <ConnectionBadge code={connectionCode} name={activeConnection?.name} connections={connections} connectionId={connectionId} size="md" />
+                : null}
+          </h1>
+          <p className="page-sub">{scopeInfo.label} (muestreos y agua globales) · del {fmtDate(desde)} al {fmtDate(hasta)} · {items.length} {items.length === 1 ? "registro" : "registros"}</p>
+        </div>
+        <div className="page-actions">
+          <ScopeToggle
+            basePath="/historial"
+            params={{ tipo: sp.tipo, camaronera: sp.camaronera, piscina: sp.piscina, desde: sp.desde, hasta: sp.hasta, anulados: sp.anulados }}
+            scope={scopeInfo.scope}
+            activeCode={connectionCode ?? "ERP"}
+            allCodes={allCodes}
+          />
         </div>
       </div>
 
-      <FilterForm key={[tipo, farmId, pondId, desde, hasta, withVoided].join("|")} label="Filtrar el historial">
+      <FilterForm key={[tipo, farmId, pondId, desde, hasta, withVoided, ambitoParam ?? ""].join("|")} label="Filtrar el historial">
+        {ambitoParam && <input type="hidden" name="ambito" value={ambitoParam} />}
         <label>Tipo
           <select name="tipo" defaultValue={tipo ?? ""}>
             <option value="">Todos</option>
@@ -130,7 +159,7 @@ export default async function HistorialPage({ searchParams }: { searchParams: Pr
         <label>Desde<input type="date" name="desde" defaultValue={desde} max={today} /></label>
         <label>Hasta<input type="date" name="hasta" defaultValue={hasta} max={today} /></label>
         <label className="check-row filter-check"><input type="checkbox" name="anulados" value="1" defaultChecked={withVoided} /><span>Ver anulados</span></label>
-        {(tipo || farmId || pondId || sp.desde || sp.hasta || withVoided) && <div className="form-end"><Link href="/historial" scroll={false} className="btn btn-ghost">Quitar filtros</Link></div>}
+        {(tipo || farmId || pondId || sp.desde || sp.hasta || withVoided) && <div className="form-end"><Link href={ambitoParam ? "/historial?ambito=todos" : "/historial"} scroll={false} className="btn btn-ghost">Quitar filtros</Link></div>}
       </FilterForm>
 
       <section className="panel">
@@ -154,6 +183,9 @@ export default async function HistorialPage({ searchParams }: { searchParams: Pr
                   <tr key={`${it.kind}.${it.id}`} className={it.voided ? "is-voided" : undefined}>
                     <td className="doc-num">
                       <Link href={`/ciclos/${it.cycle_id}?tab=historial&editar=${it.kind}.${it.id}`}>{it.doc || "Ver"}</Link>
+                      {scopeInfo.isConsolidated && it.connection_id && (
+                        <> <ConnectionBadge code={connCodeById.get(it.connection_id)} connections={allConnections} connectionId={it.connection_id} /></>
+                      )}
                       {it.voided && <span className="status neutral">Anulado</span>}
                     </td>
                     <td data-l="Fecha">{it.when}</td>

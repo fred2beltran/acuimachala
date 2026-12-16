@@ -1,4 +1,5 @@
 import { requireCompany } from "@/lib/data";
+import { resolveReportScope } from "@/lib/doc-ref";
 import type { Sheet } from "@/lib/export";
 import { estadoCuadre } from "@/lib/cuadre";
 import { loadCuadre } from "@/lib/cuadre-data";
@@ -14,10 +15,12 @@ export const maxDuration = 60;
 
 /** Cuadre de producción en Excel, con los filtros de la pantalla: corridas, cosechas y diferencias. Solo administración. */
 export async function GET(req: Request) {
-  const { supabase, membership } = await requireCompany();
+  const { supabase, membership, connectionId, connectionCode, allConnections } = await requireCompany();
   if (membership.role !== "admin") return new Response("Solo administración", { status: 403 });
   const sp = Object.fromEntries(new URL(req.url).searchParams) as ProdSearch;
-  const p = await loadCuadre(supabase, membership.company_id, sp);
+  const allCodes = allConnections.map((c) => c.code ?? c.name);
+  const scopeInfo = resolveReportScope(sp.ambito, connectionId, connectionCode, allConnections.length, allCodes);
+  const p = await loadCuadre(supabase, membership.company_id, sp, scopeInfo.filterConnId);
   if (p.missing) return new Response("Falta ejecutar la migración 0051_cuadre_produccion.sql", { status: 409 });
 
   const corridas: Sheet = {
@@ -67,6 +70,6 @@ export async function GET(req: Request) {
     }))),
   };
 
-  const buf = await toXlsx([corridas, cosechas, diferencias], `Cuadre de producción ${p.desde} a ${p.hasta}`);
-  return xlsxResponse(buf, `cuadre-produccion-${p.desde}-${p.hasta}`);
+  const buf = await toXlsx([corridas, cosechas, diferencias], `Cuadre de producción (${scopeInfo.label}) ${p.desde} a ${p.hasta}`);
+  return xlsxResponse(buf, `cuadre-produccion-${scopeInfo.fileTag}-${p.desde}-${p.hasta}`);
 }

@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ConnectionBadge } from "@/components/ConnectionBadge";
 import { Flash } from "@/components/Flash";
+import { ScopeToggle } from "@/components/ScopeToggle";
 import { SubmitButton } from "@/components/SubmitButton";
 import { LineChart } from "@/components/LineChart";
 import { IndicatorInfo } from "@/components/IndicatorInfo";
@@ -17,6 +19,7 @@ import { feedByDay, feedSignals, pctChange, survivalSignals } from "@/lib/dashbo
 import { pondStatus } from "@/lib/pond-status";
 import { computeCycleKpis, waterAlerts } from "@/lib/kpis";
 import { fmt, loadCycleData, requireCompany, today } from "@/lib/data";
+import { resolveReportScope } from "@/lib/doc-ref";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 import { dailyFeed, rangesOf, waterSeries, weightSeries } from "@/lib/series";
 import { addRecord, checkHarvestErpAction, closeCycle, registerMortality, sendHarvestErpAction, updateStocking, voidAdjustment, voidCycle } from "../../actions";
@@ -38,13 +41,16 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
 
-type Search = { error?: string; ok?: string; tab?: string; form?: string; editar?: string };
+type Search = { error?: string; ok?: string; tab?: string; form?: string; editar?: string; ambito?: string };
 
 export default async function CyclePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Search> }) {
   const { id } = await params;
-  const { error, ok, tab: tabParam, form, editar } = await searchParams;
-  const { supabase, user, membership: active, memberships } = await requireCompany();
-  const loaded = await loadCycleData(supabase, id);
+  const { error, ok, tab: tabParam, form, editar, ambito } = await searchParams;
+  const { supabase, user, membership: active, memberships, connectionId, connectionCode, activeConnection, connections, allConnections } = await requireCompany();
+  const allCodes = allConnections.map((c) => c.code ?? c.name);
+  const scopeInfo = resolveReportScope(ambito, connectionId, connectionCode, allConnections.length, allCodes);
+  const ambitoParam = scopeInfo.isConsolidated ? "todos" : undefined;
+  const loaded = await loadCycleData(supabase, id, { connectionId: scopeInfo.filterConnId });
   if (!loaded) notFound();
   const { raw, data } = loaded;
   // Rol y rangos de la empresa dueña de este ciclo (puede no ser la activa del menú).
@@ -104,21 +110,23 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
   // Costo de las cosechas y ajustes de la corrida (migración 0048; sin ella, nada).
   type Ajuste = { id: string; kind: "mortalidad" | "cierre"; doc_number: number | null; date: string; animals: number | null; population: number | null;
     pct: number | string | null; amount: number | string; reason: string | null; status: string; void_reason: string | null };
+  const ajQ = supabase.from("corrida_ajustes").select("*").eq("cycle_id", id);
   const ajustes = isAdmin
-    ? (((await supabase.from("corrida_ajustes").select("*").eq("cycle_id", id).order("date")).data ?? []) as Ajuste[])
+    ? (((await (scopeInfo.filterConnId ? ajQ.eq("connection_id", scopeInfo.filterConnId) : ajQ).order("date")).data ?? []) as Ajuste[])
     : [];
-  type CostedHarvest = { id: string; date: string; doc_number: number | null; harvest_type: string | null; presentation: string | null; pounds: number | string;
+  type CostedHarvest = { id: string; date: string; doc_number: number | null; doc_prefix?: string | null; harvest_type: string | null; presentation: string | null; pounds: number | string;
     cost: number | string | null; cost_pct: number | string | null; legacy?: boolean; emergency?: boolean; voided_at: string | null };
   const costed = isAdmin
     ? ((raw.harvests ?? []) as CostedHarvest[]).filter((h) => !h.voided_at && h.legacy === false).sort((a, b) => a.date.localeCompare(b.date))
     : [];
   // Ingreso de producción en el ERP de cada cosecha (migración 0049). Cada cosecha dice siempre si llegó y, si no, por qué.
   const allHarvestIds = isAdmin ? ((raw.all?.harvests ?? []) as { id: string }[]).map((h) => h.id) : [];
+  const erpQ = supabase.from("erp_inventory_sync").select("harvest_id, status, message, erp_tran, erp_num_sec, erp_num_comp, erp_voided_at").in("harvest_id", allHarvestIds);
   const erpRes = allHarvestIds.length
-    ? await supabase.from("erp_inventory_sync").select("harvest_id, status, message, erp_tran, erp_num_sec, erp_num_comp, erp_voided_at").in("harvest_id", allHarvestIds)
+    ? await (scopeInfo.filterConnId ? erpQ.eq("connection_id", scopeInfo.filterConnId) : erpQ)
     : null;
   const erpBy = new Map(((erpRes && !erpRes.error ? erpRes.data : []) as HarvestErpRow[]).map((r) => [r.harvest_id, r]));
-  const erpSettings = isAdmin && costed.length ? await invSettings(supabase, raw.cycle.company_id) : null;
+  const erpSettings = isAdmin && costed.length ? await invSettings(supabase, raw.cycle.company_id, connectionId) : null;
   // Para el historial: cosechas en el ERP (no se corrigen, se anulan) y anuladas también allá (no se reactivan).
   const erpHarvests: Record<string, "en_erp" | "anulada_erp"> = {};
   for (const r of erpBy.values()) {
@@ -129,9 +137,15 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
     ? ((await supabase.rpc("cosecha_avisos", { cyid: id, d: today() })).data as { prorrateos_pendientes?: number; saldo_cif?: number } | null)
     : null;
 
-  const tabs = TABS.filter((t) => t.id !== "registrar" || (open && isAdmin));
+  const tabs = TABS.filter((t) => t.id !== "registrar" || (open && isAdmin && !scopeInfo.isConsolidated));
   const tab: Tab = tabs.some((t) => t.id === tabParam) ? (tabParam as Tab) : "resumen";
-  const href = (t: Tab) => `/ciclos/${id}${t === "resumen" ? "" : `?tab=${t}`}`;
+  const href = (t: Tab) => {
+    const qs = new URLSearchParams();
+    if (t !== "resumen") qs.set("tab", t);
+    if (ambitoParam) qs.set("ambito", ambitoParam);
+    const s = qs.toString();
+    return s ? `/ciclos/${id}?${s}` : `/ciclos/${id}`;
+  };
   // El aviso de un formulario va junto a ese formulario; los demás, arriba.
   const formMsg = (name: string) => (form === name ? <Flash ok={ok} error={error} /> : null);
   const isOpen = (name: string, byDefault = false) => form === name || (!form && byDefault);
@@ -177,21 +191,39 @@ export default async function CyclePage({ params, searchParams }: { params: Prom
         <div>
           <h1 className="title-with-status">
             Piscina {raw.cycle.ponds.name}
+            {scopeInfo.isConsolidated
+              ? <ConnectionBadge code={allCodes.join(" + ")} tone="all" size="md" />
+              : connectionCode
+                ? <ConnectionBadge code={connectionCode} name={activeConnection?.name} connections={connections} connectionId={connectionId} size="md" />
+                : null}
             <span className={`status ${status ? status.light : "neutral"}`}>{status ? status.label : "Cerrado"}</span>
           </h1>
           <p className="page-sub">
+            {scopeInfo.label} ·{" "}
             {raw.cycle.origin_stocking_date
               ? <>Sembrada el {fmtDate(raw.cycle.origin_stocking_date)} en pre-cría · en esta piscina desde el {fmtDate(raw.cycle.stocking_date)}</>
               : <>Sembrada el {fmtDate(raw.cycle.stocking_date)}</>}
             {!open && <> · cerrada el {fmtDate(raw.cycle.closed_at)}</>} · {k.daysOfCulture} días · {fmt(data.hectares, 2)} ha
           </p>
         </div>
-        <div className="page-actions">
-          <a href={`/ciclos/${id}/excel`} className="btn btn-ghost btn-sm">Excel</a>
-          <Link href={`/ciclos/${id}/reporte`} className="btn btn-ghost btn-sm">Reporte</Link>
-          {open && <Link href={`/registrar?accion=agua&ciclo=${id}`} prefetch={false} className="btn btn-sm"><IconField size={18} /><span>Registrar</span></Link>}
+        <div className="page-actions" style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", alignItems: "center" }}>
+          <ScopeToggle
+            basePath={`/ciclos/${id}`}
+            params={{ tab: tab !== "resumen" ? tab : undefined }}
+            scope={scopeInfo.scope}
+            activeCode={connectionCode ?? "ERP"}
+            allCodes={allCodes}
+          />
+          <a href={`/ciclos/${id}/excel${ambitoParam ? "?ambito=todos" : ""}`} className="btn btn-ghost btn-sm">Excel</a>
+          <Link href={`/ciclos/${id}/reporte${ambitoParam ? "?ambito=todos" : ""}`} className="btn btn-ghost btn-sm">Reporte</Link>
+          {open && !scopeInfo.isConsolidated && <Link href={`/registrar?accion=agua&ciclo=${id}`} prefetch={false} className="btn btn-sm"><IconField size={18} /><span>Registrar</span></Link>}
         </div>
       </header>
+      {scopeInfo.isConsolidated && (
+        <div className="scope-banner" role="status">
+          <span><b>Vista consolidada ({allCodes.join(" + ")}) · Solo lectura:</b> suma costos, alimento y cosechas de ambas conexiones en esta corrida.</span>
+        </div>
+      )}
 
       <CycleSteps current={step} next={nextStep} />
 

@@ -57,8 +57,8 @@ type CycleIdRow = { cycle_id: string };
 
 const naturalPond = (a: { pond: string }, b: { pond: string }) => a.pond.localeCompare(b.pond, "es", { numeric: true });
 
-/** Corridas abiertas con lo que hace falta para registrar y validar por acción. */
-export async function loadActionData(db: Db, companyId: string) {
+/** Corridas abiertas con lo que hace falta para registrar y validar por acción. Alimento/cosechas se filtran por conexión; muestreos/agua son globales. */
+export async function loadActionData(db: Db, companyId: string, connectionId?: string | null) {
   const today = dayIn();
   const [cyclesRes, farmsRes] = await Promise.all([
     // Corridas sembradas: la que está en preparación (sin siembra) no lleva registro diario.
@@ -70,13 +70,17 @@ export async function loadActionData(db: Db, companyId: string) {
   const pondIds = raw.map((c) => c.pond_id);
   const since = addDays(today, -8);
   // Sin la migración 0009 no hay camaroneras; sin la 0011, el alimento no tiene sacos ni raciones.
-  const readFeeds = (cols: string) => db.from("feedings").select(cols).in("cycle_id", ids).gte("date", since).limit(5000);
+  const readFeeds = (cols: string) => {
+    const q = db.from("feedings").select(cols).in("cycle_id", ids).gte("date", since);
+    return (connectionId ? q.eq("connection_id", connectionId) : q).limit(5000);
+  };
+  const harvestsQ = db.from("harvests").select("cycle_id, doc_number, date, harvest_type, pounds, voided_at").in("cycle_id", ids);
   const [pondFarm, samplings, feedsFull, harvests, water] = ids.length
     ? await Promise.all([
         db.from("ponds").select("id, farm_id").in("id", pondIds),
         db.from("samplings").select("cycle_id, date, avg_weight_g").in("cycle_id", ids).order("date", { ascending: false }).limit(2000),
         readFeeds("cycle_id, date, kg, bags, rations, voided_at"),
-        db.from("harvests").select("cycle_id, doc_number, date, harvest_type, pounds, voided_at").in("cycle_id", ids).order("date"),
+        (connectionId ? harvestsQ.eq("connection_id", connectionId) : harvestsQ).order("date"),
         db.from("water_readings").select("cycle_id, taken_at, oxygen_mg_l").in("cycle_id", ids).gte("taken_at", `${addDays(today, -14)}T00:00:00-05:00`).order("taken_at", { ascending: false }).limit(3000),
       ])
     : [null, null, null, null, null];

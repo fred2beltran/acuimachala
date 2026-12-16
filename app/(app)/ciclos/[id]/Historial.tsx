@@ -129,7 +129,7 @@ export function Historial({
                     {rows.slice(0, limit).map((r) => (
                       <tr key={r.id} className={r.voided_at ? "is-voided" : undefined}>
                         <td className="doc-num">
-                          <Link href={`${base}&editar=${kind}.${r.id}`} scroll={false} replace>{docLabel(kind, r.doc_number) || "Ver"}</Link>
+                          <Link href={`${base}&editar=${kind}.${r.id}`} scroll={false} replace>{docLabel(kind, r.doc_number, r.doc_prefix) || "Ver"}</Link>
                           {r.voided_at && <span className="status neutral">Anulado</span>}
                         </td>
                         {cols.map((c) => (
@@ -151,7 +151,7 @@ export function Historial({
       })}
 
       {editKind && rec && (
-        <Drawer title={`${RECORD_LABEL[editKind]} ${docLabel(editKind, rec.doc_number)}`.trim()} closeHref={base}>
+        <Drawer title={`${RECORD_LABEL[editKind]} ${docLabel(editKind, rec.doc_number, rec.doc_prefix)}`.trim()} closeHref={base}>
           <Flash ok={ok} error={error} />
           <p className="muted small-note">
             Registrado el {fmtDateTime(rec.created_at)}

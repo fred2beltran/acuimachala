@@ -29,19 +29,23 @@ export const loadElements = async (db: Db, cid: string) =>
 export const loadMappings = async (db: Db, cid: string) =>
   ((await db.from("account_mappings").select("cost_element_id, center_kind, debit_account, credit_account").eq("company_id", cid)).data ?? []) as Mapping[];
 
-export const loadSums = (db: Db, cid: string, period: string) =>
-  fetchAll<CenterSum>((a, b) => db.rpc("cost_center_sums", { cid, p: period }).range(a, b));
-
-export const loadPeriodMovements = (db: Db, cid: string, period: string) =>
-  fetchAll<Movement>((a, b) =>
-    // "*" incluye phase_code cuando ya existe la migración 0008.
-    db.from("cost_movements").select("*")
-      .eq("company_id", cid).eq("period", period).order("date").order("id").range(a, b),
+/** Sumas por centro de costo; `connectionId = null` devuelve el consolidado (AZ + PL). */
+export const loadSums = (db: Db, cid: string, period: string, connectionId: string | null = null) =>
+  fetchAll<CenterSum>((a, b) =>
+    db.rpc("cost_center_sums", { cid, p: period, p_connection: connectionId ?? null }).range(a, b),
   );
 
+/** Movimientos del libro en el período; `connectionId = null` devuelve todas las conexiones (consolidado AZ + PL). */
+export const loadPeriodMovements = (db: Db, cid: string, period: string, connectionId: string | null = null) =>
+  fetchAll<Movement & { connection_id?: string | null }>((a, b) => {
+    const q = db.from("cost_movements").select("*").eq("company_id", cid).eq("period", period);
+    return (connectionId ? q.eq("connection_id", connectionId) : q).order("date").order("id").range(a, b);
+  });
+
 export type PeriodStatus = "abierto" | "cerrado" | "exportado";
-export async function periodStatus(db: Db, cid: string, period: string): Promise<PeriodStatus> {
-  const { data } = await db.from("cost_periods").select("status").eq("company_id", cid).eq("period", period).maybeSingle();
+export async function periodStatus(db: Db, cid: string, period: string, connectionId?: string | null): Promise<PeriodStatus> {
+  const q = db.from("cost_periods").select("status").eq("company_id", cid).eq("period", period);
+  const { data } = await (connectionId ? q.eq("connection_id", connectionId) : q).maybeSingle();
   return (data?.status as PeriodStatus | undefined) ?? "abierto";
 }
 

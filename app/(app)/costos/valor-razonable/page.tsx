@@ -20,6 +20,7 @@ type Search = { periodo?: string; fecha?: string; ok?: string; error?: string };
 type Doc = {
   id: string;
   doc_number: number;
+  doc_prefix?: string | null;
   date: string;
   reverses_id: string | null;
   total_vrn: number;
@@ -34,7 +35,7 @@ type Doc = {
 
 export default async function ValorRazonablePage({ searchParams }: { searchParams: Promise<Search> }) {
   const sp = await searchParams;
-  const { supabase: db, membership } = await requireCompany();
+  const { supabase: db, membership, connectionId, connectionCode } = await requireCompany();
   if (membership.role !== "admin") redirect("/");
   const day = today();
   const period = parsePeriod(sp.periodo, day);
@@ -42,13 +43,15 @@ export default async function ValorRazonablePage({ searchParams }: { searchParam
   const cid = membership.company_id;
   const date = sp.fecha && /^\d{4}-\d{2}-\d{2}$/.test(sp.fecha) ? sp.fecha : day;
 
+  const docsQ = db.from("valuaciones_nic41")
+    .select("id, doc_number, doc_prefix, date, reverses_id, total_vrn, total_book, total_gain, total_loss, net_adjustment, deferred_tax, note, status")
+    .eq("company_id", cid);
+
   const [status, accRes, candRes, docsRes] = await Promise.all([
-    periodStatus(db, cid, `${date.slice(0, 7)}-01`),
-    db.rpc("vr_accounts", { cid }),
-    db.rpc("vr_candidatos", { cid, d: date }),
-    db.from("valuaciones_nic41")
-      .select("id, doc_number, date, reverses_id, total_vrn, total_book, total_gain, total_loss, net_adjustment, deferred_tax, note, status")
-      .eq("company_id", cid)
+    periodStatus(db, cid, `${date.slice(0, 7)}-01`, connectionId),
+    db.rpc("vr_accounts", { cid, p_connection: connectionId }),
+    db.rpc("vr_candidatos", { cid, d: date, p_connection: connectionId }),
+    (connectionId ? docsQ.eq("connection_id", connectionId) : docsQ)
       .order("date", { ascending: false })
       .order("doc_number", { ascending: false })
       .limit(20),
@@ -104,7 +107,7 @@ export default async function ValorRazonablePage({ searchParams }: { searchParam
       centerCode: l.center_code,
       adjustment: Number(l.adjustment ?? 0),
     }));
-    prev = { docLabel: vrLabel(latestActive.doc_number), date: fmtDate(latestActive.date), lines: prevLines };
+    prev = { docLabel: vrLabel(latestActive.doc_number, latestActive.doc_prefix), date: fmtDate(latestActive.date), lines: prevLines };
   }
 
   const reversedIds = new Set(docs.filter((d) => d.status === "aplicado" && d.reverses_id).map((d) => d.reverses_id!));
@@ -113,8 +116,8 @@ export default async function ValorRazonablePage({ searchParams }: { searchParam
     <>
       <CostosHead
         active="/costos/valor-razonable"
-        title="Valor razonable (NIC 41)"
-        sub="Medición de biomasa a valor razonable neto (subcuenta separada del costo histórico) con reverso automático del mes anterior"
+        title={`Valor razonable (NIC 41)${connectionCode ? ` · ${connectionCode}` : ""}`}
+        sub="Medición de biomasa a valor razonable neto de la conexión activa (subcuenta separada del costo histórico) con reverso automático del mes anterior"
         period={period}
         status={status}
         today={day}
@@ -131,7 +134,7 @@ export default async function ValorRazonablePage({ searchParams }: { searchParam
           <button className="secondary">Calcular al corte</button>
         </div>
         <div className="filter-clear">
-          <Link href="/cuentas-contables#vr-acc" className="btn btn-ghost">Configurar cuentas NIC 41</Link>
+          <Link href={connectionId ? `/ajustes/erp?conn=${connectionId}&tab=diarios#cuentas-globales` : "/ajustes/erp?tab=diarios"} className="btn btn-ghost">Configurar cuentas NIC 41</Link>
         </div>
       </form>
 
@@ -170,7 +173,7 @@ export default async function ValorRazonablePage({ searchParams }: { searchParam
                   return (
                     <tr key={d.id}>
                       <td>
-                        {vrLabel(d.doc_number)}
+                        {vrLabel(d.doc_number, d.doc_prefix)}
                         <span className="cell-sub">{fmtDate(d.date)}{d.note ? ` · ${d.note}` : ""}</span>
                       </td>
                       <td className="num">{fmt(Number(d.total_vrn), 2)}</td>

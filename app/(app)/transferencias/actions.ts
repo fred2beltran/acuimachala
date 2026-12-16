@@ -25,7 +25,7 @@ function refresh() {
 }
 
 export async function createTransfer(f: FormData) {
-  const { supabase, membership, user } = await requireCompany();
+  const { supabase, membership, user, connectionId, connectionCode } = await requireCompany();
   if (membership.role !== "admin") redirect(back({ error: "Solo la administración registra transferencias." }));
   let lines: TransferLine[] = [];
   try { lines = JSON.parse(String(f.get("lines") ?? "[]")); } catch { lines = []; }
@@ -37,14 +37,14 @@ export async function createTransfer(f: FormData) {
   const errors = checkTransfer({ date, basis, lines, isFinal }, dayIn());
   if (errors.length) redirect(back({ ...keep, error: errors.join(" · ") }));
   const { data, error } = await supabase.rpc("bio_transfer_create", {
-    p: { company_id: membership.company_id, date, basis, is_final: isFinal, notes: String(f.get("notes") ?? ""), lines: toPayload(lines) },
+    p: { company_id: membership.company_id, connection_id: connectionId, date, basis, is_final: isFinal, notes: String(f.get("notes") ?? ""), lines: toPayload(lines) },
   });
   if (error) redirect(back({ ...keep, error: friendly(error) }));
   const r = data as { id: string; doc_number: number };
-  // Integración en línea (Ajustes › Diarios en el ERP): su asiento va al ERP después de responder.
-  after(() => pushEntriesAfterSave(supabase, membership.company_id, user.id, { source: "transferencia", sourceId: r.id }));
+  // Integración en línea (Configuración ERP › Diarios y cuentas): su asiento va al ERP de la conexión activa.
+  after(() => pushEntriesAfterSave(supabase, membership.company_id, user.id, { source: "transferencia", sourceId: r.id, connectionId }));
   refresh();
-  redirect(back({ ver: r.id, ok: `Transferencia ${transferLabel(r.doc_number)} registrada` }));
+  redirect(back({ ver: r.id, ok: `Transferencia ${transferLabel(r.doc_number, connectionCode)} registrada` }));
 }
 
 export async function voidTransfer(f: FormData) {

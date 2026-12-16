@@ -15,7 +15,7 @@ export const maxDuration = 60;
  * Sin `tipo`: una hoja por tipo y el "Detalle" de todos.
  */
 export async function GET(req: Request) {
-  const { supabase: db, membership } = await requireCompany();
+  const { supabase: db, membership, connectionId, connectionCode } = await requireCompany();
   if (membership.role !== "admin") return new Response("Solo la administración", { status: 403 });
   const params = new URL(req.url).searchParams;
   const r = monthRange(params.get("periodo") ?? "");
@@ -24,6 +24,7 @@ export async function GET(req: Request) {
     .select("line_no, account_code, account_name, cost_center_code, debit, credit, description, accounting_entries!inner(date, doc, source, description, status)")
     .eq("company_id", membership.company_id).gte("accounting_entries.date", r.from).lte("accounting_entries.date", r.to)
     .neq("accounting_entries.status", "anulado");
+  if (connectionId) q = q.eq("connection_id", connectionId);
   if (isSource(tipo)) q = q.eq("accounting_entries.source", tipo);
   const { data, error } = await q.range(0, 49999);
   if (error) return new Response(error.message, { status: 500 });
@@ -60,7 +61,8 @@ export async function GET(req: Request) {
   const sheets = one
     ? [{ name: "Diario", columns: cols(false), rows: diarios[0]?.rows ?? [] }]
     : diarios.map((d) => ({ name: SOURCES[d.source].slice(0, 31), columns: cols(false), rows: d.rows }));
-  const title = one ? sourceDoc(r.month, tipo) : monthDoc(r.month);
+  const code = (connectionCode ?? "erp").toLowerCase().replace(/[^a-z0-9_-]/g, "");
+  const title = `${one ? sourceDoc(r.month, tipo) : monthDoc(r.month)}${connectionCode ? ` · ${connectionCode}` : ""}`;
   const buf = await toXlsx([...sheets, { name: "Detalle", columns: cols(true), rows: detalle }], title);
-  return xlsxResponse(buf, one ? `diario-${tipo}-${r.month}` : `diarios-${r.month}`);
+  return xlsxResponse(buf, one ? `diario-${code}-${tipo}-${r.month}` : `diarios-${code}-${r.month}`);
 }

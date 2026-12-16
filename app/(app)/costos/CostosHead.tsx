@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { periodLabel, recentPeriods } from "@/lib/costos";
 import type { PeriodStatus } from "@/lib/costos-data";
@@ -21,13 +22,16 @@ export const STATUS_LABEL: Record<PeriodStatus, { text: string; cls: string }> =
 };
 
 /** Cabecera común de Costos: título, período elegido con su estado y pestañas. */
-export function CostosHead({ active, title, sub, period, status, today }: {
+export function CostosHead({ active, title, sub, period, status, today, badge, extra, ambito }: {
   active: TabHref;
   title: string;
   sub: string;
   period: string;
   status: PeriodStatus;
   today: string;
+  badge?: ReactNode;
+  extra?: ReactNode;
+  ambito?: string;
 }) {
   const periods = recentPeriods(today, 24);
   if (!periods.includes(period)) periods.push(period);
@@ -36,17 +40,21 @@ export function CostosHead({ active, title, sub, period, status, today }: {
     <>
       <header className="page-head">
         <div>
-          <h1>{title}</h1>
+          <h1>{title}{badge ? <> {badge}</> : null}</h1>
           <p className="page-sub">{sub}</p>
         </div>
-        <form className="page-actions period-pick" action={active} method="get">
-          <label className="sr-only" htmlFor="periodo">Período</label>
-          <select id="periodo" name="periodo" defaultValue={period.slice(0, 7)}>
-            {periods.map((p) => <option key={p} value={p.slice(0, 7)}>{periodLabel(p)}</option>)}
-          </select>
-          <button className="secondary small">Ver</button>
-          <span className={`status ${st.cls}`}>{st.text}</span>
-        </form>
+        <div className="page-actions" style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", alignItems: "center" }}>
+          {extra}
+          <form className="period-pick" action={active} method="get">
+            {ambito === "todos" && <input type="hidden" name="ambito" value="todos" />}
+            <label className="sr-only" htmlFor="periodo">Período</label>
+            <select id="periodo" name="periodo" defaultValue={period.slice(0, 7)}>
+              {periods.map((p) => <option key={p} value={p.slice(0, 7)}>{periodLabel(p)}</option>)}
+            </select>
+            <button className="secondary small">Ver</button>
+            <span className={`status ${st.cls}`}>{st.text}</span>
+          </form>
+        </div>
       </header>
       <CostosTabs active={active} period={period} />
     </>

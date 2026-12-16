@@ -38,14 +38,17 @@ export default async function ContabilidadPage({ searchParams }: { searchParams:
   const cid = membership.company_id;
 
   const keysQuery = db.from("erp_api_keys").select("id, name, key_prefix, created_at, last_used_at, revoked_at").eq("company_id", cid);
+  const periodsQuery = db.from("cost_periods").select("period, status, closed_at").eq("company_id", cid);
+  const batchesQuery = db.from("journal_batches").select("*").eq("company_id", cid);
+  const accountsQuery = db.from("erp_accounts").select("code", { count: "exact", head: true }).eq("company_id", cid);
   const [status, closedRes, batchesRes, elements, mappings, keysRes, accountsRes] = await Promise.all([
-    periodStatus(db, cid, period),
-    db.from("cost_periods").select("period, status, closed_at").eq("company_id", cid).order("period", { ascending: false }).limit(24),
-    db.from("journal_batches").select("*").eq("company_id", cid).order("period", { ascending: false }).order("created_at", { ascending: false }).limit(30),
+    periodStatus(db, cid, period, connectionId),
+    (connectionId ? periodsQuery.eq("connection_id", connectionId) : periodsQuery).order("period", { ascending: false }).limit(24),
+    (connectionId ? batchesQuery.eq("connection_id", connectionId) : batchesQuery).order("period", { ascending: false }).order("created_at", { ascending: false }).limit(30),
     loadElements(db, cid),
     loadMappings(db, cid),
     (connectionId ? keysQuery.eq("connection_id", connectionId) : keysQuery).order("created_at", { ascending: false }),
-    db.from("erp_accounts").select("code", { count: "exact", head: true }).eq("company_id", cid),
+    connectionId ? accountsQuery.eq("connection_id", connectionId) : accountsQuery,
   ]);
   const batches = batchesRes.data ?? [];
   const keys = keysRes.data ?? [];

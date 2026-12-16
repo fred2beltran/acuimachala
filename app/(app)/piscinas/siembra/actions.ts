@@ -16,9 +16,9 @@ export type SowResult = { ok: true; cycleId: string } | { ok: false; message: st
 
 /** Larvas de la bodega (línea 01-ACTIVOS BIOLOGICOS), tal como las da el ERP. */
 export async function larvaStockAction(warehouseId: string): Promise<LarvaStockResult> {
-  const { supabase, membership } = await requireCompany();
+  const { supabase, membership, connectionId } = await requireCompany();
   if (!warehouseId) return { ok: false, message: "Elige la bodega" };
-  const r = await loadWarehouseStock(supabase, membership.company_id, warehouseId);
+  const r = await loadWarehouseStock(supabase, membership.company_id, warehouseId, undefined, connectionId);
   return r.ok ? { ok: true, items: larvaItems(r.items), at: new Date().toISOString() } : { ok: false, message: r.message };
 }
 
@@ -30,15 +30,16 @@ export async function larvaStockAction(warehouseId: string): Promise<LarvaStockR
  * activo (migración 0042), después de crear los centros de costo de la corrida.
  */
 export async function sowAction(f: SowingForm): Promise<SowResult> {
-  const { supabase, membership, user } = await requireCompany();
+  const { supabase, membership, user, connectionId } = await requireCompany();
   const cid = membership.company_id;
   if (membership.role !== "admin") return { ok: false, message: "Solo la administración registra siembras." };
   if (!f.warehouse_id) return { ok: false, message: "Elige la bodega" };
 
+  const perQ = supabase.from("cost_periods").select("period").eq("company_id", cid).neq("status", "abierto");
   const [stock, pondsRes, periodsRes] = await Promise.all([
-    loadWarehouseStock(supabase, cid, f.warehouse_id, f.item_code ? [f.item_code] : undefined),
+    loadWarehouseStock(supabase, cid, f.warehouse_id, f.item_code ? [f.item_code] : undefined, connectionId),
     supabase.from("ponds").select("id, farm_id, cycles(id, closed_at, start_date, stocking_date)").eq("company_id", cid),
-    supabase.from("cost_periods").select("period").eq("company_id", cid).neq("status", "abierto"),
+    connectionId ? perQ.eq("connection_id", connectionId) : perQ,
   ]);
   if (!stock.ok) return { ok: false, message: `No se pudo leer el stock del ERP: ${stock.message}` };
   const items = larvaItems(stock.items);
@@ -61,8 +62,9 @@ export async function sowAction(f: SowingForm): Promise<SowResult> {
     stocking_weight_g: Number((f.weight_g || "0").replace(",", ".")) || 0,
     larvae_cost: check.usd,
     hatchery: f.hatchery.trim() || null,
-    // Origen de la larva (migración 0022).
+    // Origen de la larva (migración 0022) y conexión ERP (migración 0071).
     larvae_warehouse_id: f.warehouse_id,
+    larvae_connection_id: connectionId,
     larvae_item_code: it.code,
     larvae_item_name: it.name,
     larvae_unit_name: it.unitName,
@@ -78,17 +80,17 @@ export async function sowAction(f: SowingForm): Promise<SowResult> {
     if (error.code === "PGRST116") return { ok: false, message: "Esa corrida ya se sembró" };
     return { ok: false, message: error.message };
   }
-  // Si la corrida nació con la siembra, sus centros van al ERP antes del diario (migración 0041).
+  // Si la corrida nació con la siembra, sus centros van a TODAS las conexiones ERP activas (AZ y PL).
   if (!started) await pushCostCentersAfterChange(supabase, cid);
   // Con corrida abierta, la piscina queda Activa (0021).
   await supabase.from("ponds").update({ status: "activa" }).eq("id", f.pond_id).eq("company_id", cid);
   revalidatePath("/piscinas");
   revalidatePath("/costos", "layout");
   const cycleId = data.id as string;
-  // Primero el egreso de la larva; después el diario de la siembra (uno por siembra, Freddy 2026-12-15), que lo deja mayorizado.
+  // Primero el egreso de la larva; después el diario de la siembra, ambos estrictamente en la conexión activa.
   after(async () => {
-    await pushAfterSave(supabase, cid, { cycleId });
-    await pushEntriesAfterSave(supabase, cid, user.id, { source: "siembra", sourceId: cycleId });
+    await pushAfterSave(supabase, cid, { cycleId }, connectionId);
+    await pushEntriesAfterSave(supabase, cid, user.id, { source: "siembra", sourceId: cycleId, connectionId });
   });
   return { ok: true, cycleId };
 }

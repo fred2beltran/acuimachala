@@ -12,8 +12,14 @@ export type RecordKind = "feedings" | "water_readings" | "samplings" | "harvests
 /** Prefijo del número de documento de cada tipo de registro (numeración correlativa por empresa). */
 export const DOC_PREFIX: Record<RecordKind, string> = { feedings: "ALI", water_readings: "AGU", samplings: "MUE", harvests: "COS", expenses: "GAS" };
 export const RECORD_LABEL: Record<RecordKind, string> = { feedings: "Alimentación", water_readings: "Calidad de agua", samplings: "Muestreo", harvests: "Cosecha", expenses: "Costo" };
-/** ALI-000123; sin número (registro anterior a la migración 0011), vacío. */
-export const docLabel = (kind: RecordKind, n: number | null | undefined) => (n == null ? "" : `${DOC_PREFIX[kind]}-${String(n).padStart(6, "0")}`);
+/** ALI-000123 (histórico/global) o PL-ALI-000123 (nuevo por conexión); sin número (anterior a 0011), vacío. */
+export const docLabel = (kind: RecordKind, n: number | null | undefined, prefix?: string | null) => {
+  if (n == null) return "";
+  const base = `${DOC_PREFIX[kind]}-${String(n).padStart(6, "0")}`;
+  if (kind === "samplings" || kind === "water_readings") return base;
+  const pre = (prefix ?? "").trim().toUpperCase();
+  return pre ? `${pre}-${base}` : base;
+};
 
 /** Etapas de la corrida en Costos (centros .10 a .90, migración 0009). */
 export const COST_STAGES: [string, string][] = [

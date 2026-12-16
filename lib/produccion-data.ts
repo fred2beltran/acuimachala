@@ -4,7 +4,7 @@ import { camaroneraLabel, corridaLabel } from "./estructura";
 import { computeCycleKpis } from "./kpis";
 import { corridaProd, resumenCosechas, sumarCorridas, type CorridaProd, type CosechaProd, type ProdTotales } from "./produccion";
 
-export type ProdSearch = { camaronera?: string; piscina?: string; estado?: string; desde?: string; hasta?: string };
+export type ProdSearch = { camaronera?: string; piscina?: string; estado?: string; desde?: string; hasta?: string; ambito?: string };
 export type Estado = "" | "curso" | "cerradas";
 
 type Db = Awaited<ReturnType<typeof requireCompany>>["supabase"];
@@ -22,7 +22,7 @@ export type Corrida = CorridaProd & {
   /** Cerrada dentro del período: entra en los índices por camaronera. */
   inPeriod: boolean;
 };
-export type Cosecha = CosechaProd & { id: string; cycleId: string; doc: number | null; pond: string; farmId: string };
+export type Cosecha = CosechaProd & { id: string; cycleId: string; doc: number | null; docPrefix?: string | null; connectionId?: string | null; pond: string; farmId: string };
 export type GrupoCamaronera = { id: string; label: string; corridas: Corrida[]; cerradas: ProdTotales; ha: number };
 
 const isDay = (s?: string) => !!s && /^\d{4}-\d{2}-\d{2}$/.test(s);
@@ -32,8 +32,9 @@ const byName = (a: string, b: string) => a.localeCompare(b, "es", { numeric: tru
  * Lo que muestra Producción (y su Excel): corridas sembradas de las piscinas de engorde que estuvieron
  * en cultivo en el período (abiertas, o cerradas desde la fecha «desde»), sus índices, los índices de
  * las cerradas por camaronera y las cosechas con fecha en el período.
+ * `connectionId = null` devuelve el consolidado (AZ + PL).
  */
-export async function loadProduccion(db: Db, cid: string, sp: ProdSearch) {
+export async function loadProduccion(db: Db, cid: string, sp: ProdSearch, connectionId: string | null = null) {
   const today = dayIn();
   const desde = isDay(sp.desde) ? sp.desde! : `${today.slice(0, 4)}-01-01`;
   const hasta = isDay(sp.hasta) && sp.hasta! >= desde ? sp.hasta! : today;
@@ -61,7 +62,7 @@ export async function loadProduccion(db: Db, cid: string, sp: ProdSearch) {
   // En cultivo en el período: sembrada hasta «hasta» y abierta, o cerrada desde «desde».
   const cycles = ((cyclesRes.data ?? []) as CycleRow[]).filter((c) =>
     pondOk(c.pond_id) && c.stocking_date! <= hasta && (c.closed_at == null || c.closed_at >= desde));
-  const loaded = await loadCyclesData(db, cycles.map((c) => c.id), { water: "none" });
+  const loaded = await loadCyclesData(db, cycles.map((c) => c.id), { water: "none", connectionId });
 
   const corridas: Corrida[] = [];
   const cosechas: Cosecha[] = [];
@@ -69,7 +70,7 @@ export async function loadProduccion(db: Db, cid: string, sp: ProdSearch) {
     const l = loaded.get(c.id);
     if (!l) continue;
     const p = pondById.get(c.pond_id)!;
-    const hs = (l.raw.harvests ?? []) as (CosechaProd & { id: string; doc_number?: number | null })[];
+    const hs = (l.raw.harvests ?? []) as (CosechaProd & { id: string; doc_number?: number | null; doc_prefix?: string | null; connection_id?: string | null })[];
     const k = computeCycleKpis(l.data, today);
     const inPeriod = c.closed_at != null && c.closed_at <= hasta;
     const row: Corrida = {
@@ -80,7 +81,16 @@ export async function loadProduccion(db: Db, cid: string, sp: ProdSearch) {
     if (estado === "" || (estado === "curso" ? c.closed_at == null : inPeriod)) corridas.push(row);
     for (const h of hs) {
       if (h.date < desde || h.date > hasta) continue;
-      cosechas.push({ ...h, id: h.id, cycleId: c.id, doc: h.doc_number ?? null, pond: p.name, farmId: farmOf(p) });
+      cosechas.push({
+        ...h,
+        id: h.id,
+        cycleId: c.id,
+        doc: h.doc_number ?? null,
+        docPrefix: h.doc_prefix ?? null,
+        connectionId: h.connection_id ?? null,
+        pond: p.name,
+        farmId: farmOf(p),
+      });
     }
   }
   corridas.sort((a, b) => byName(a.pond, b.pond) || b.stockingDate.localeCompare(a.stockingDate));
@@ -112,13 +122,14 @@ export async function loadProduccion(db: Db, cid: string, sp: ProdSearch) {
 export type Produccion = Awaited<ReturnType<typeof loadProduccion>>;
 
 /** Dirección con los filtros actuales (para el Excel). */
-export function prodQuery(p: Pick<Produccion, "farmId" | "pondId" | "estado" | "desde" | "hasta">) {
+export function prodQuery(p: Pick<Produccion, "farmId" | "pondId" | "estado" | "desde" | "hasta">, ambito?: string) {
   const q = new URLSearchParams();
   if (p.farmId) q.set("camaronera", p.farmId);
   if (p.pondId) q.set("piscina", p.pondId);
   if (p.estado) q.set("estado", p.estado);
   q.set("desde", p.desde);
   q.set("hasta", p.hasta);
+  if (ambito === "todos") q.set("ambito", "todos");
   return q.toString();
 }
 

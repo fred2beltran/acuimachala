@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { ConnectionBadge } from "@/components/ConnectionBadge";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { requireCompany } from "@/lib/data";
@@ -28,31 +29,38 @@ const Status = ({ s }: { s: keyof typeof STATUS_LABEL }) => <span className={`st
  */
 export default async function CentrosErpPage({ searchParams }: { searchParams: Promise<Search> }) {
   const sp = await searchParams;
-  const { supabase: db, membership } = await requireCompany();
+  const { supabase: db, membership, connectionId, connectionCode, activeConnection, connections } = await requireCompany();
   if (membership.role !== "admin") redirect("/");
   const cid = membership.company_id;
 
-  const res = await db.from("erp_cost_center_sync")
+  const q = db.from("erp_cost_center_sync")
     .select("id, code, parent_code, name, level, movement, start_date, status, message, created_cedula, created_at, attempts, last_try_at, sent_at, erp_order")
-    .eq("company_id", cid).order("level").order("code").range(0, 9999);
+    .eq("company_id", cid);
+  const res = await (connectionId ? q.eq("connection_id", connectionId) : q).order("level").order("code").range(0, 9999);
   const missing = res.error && ["42P01", "PGRST205"].includes(res.error.code ?? "");
   const rows = (res.data ?? []) as SyncRow[];
-  const mode = missing ? null : await syncMode(db, cid);
-  const { data: settings } = await db.from("inventory_settings").select("erp_company, erp_branch, connection_id").eq("company_id", cid).maybeSingle();
+  const mode = missing ? null : await syncMode(db, cid, connectionId);
+  const { data: settings } = connectionId
+    ? await db.from("erp_connection_settings").select("erp_company, erp_branch, connection_id").eq("company_id", cid).eq("connection_id", connectionId).maybeSingle()
+    : await db.from("inventory_settings").select("erp_company, erp_branch, connection_id").eq("company_id", cid).maybeSingle();
 
   const filter = FILTERS.find((f) => f.key === sp.estado) ?? FILTERS[0];
   const shown = rows.filter((r) => filter.match(r.status));
   const counts = countBy(rows.map((r) => ({ estado: r.status })));
   const pending = (counts.pendiente ?? 0) + (counts.error ?? 0);
-  const preview = sp.vista === "1" && pending > 0 ? await syncCostCenters(db, cid, { preview: true }) : null;
+  const preview = sp.vista === "1" && pending > 0 ? await syncCostCenters(db, cid, { preview: true, connectionId }) : null;
   const base = `/centros-erp${sp.estado ? `?estado=${sp.estado}` : ""}`;
+  const erpCfgHref = connectionId ? `/ajustes/erp?conn=${connectionId}&tab=integracion` : "/ajustes/erp?tab=integracion";
 
   return (
     <>
       <div className="page-head">
         <div>
-          <h1>Centros de costo en el ERP</h1>
-          <p className="page-sub">La estructura nueva de la app se crea sola en el ERP al crear una camaronera, una piscina o un pre-criadero y al iniciar una corrida. Solo se agregan los códigos que faltan: nada del ERP se modifica ni se borra.</p>
+          <h1>
+            Centros de costo en el ERP{" "}
+            {connectionCode && <ConnectionBadge code={connectionCode} name={activeConnection?.name} connections={connections} connectionId={connectionId} size="md" />}
+          </h1>
+          <p className="page-sub">El árbol de centros de costo es único y se encola automáticamente en todas las conexiones (AZ y PL). Aquí ves el estado de envío en <b>{activeConnection?.database_name ?? connectionCode ?? "ERP"}</b>.</p>
         </div>
       </div>
       <CostosTabs active="/centros-erp" />
@@ -64,14 +72,14 @@ export default async function CentrosErpPage({ searchParams }: { searchParams: P
         <>
           <section className="panel" aria-labelledby="envio">
             <header className="panel-head">
-              <h2 id="envio">Envío al ERP</h2>
+              <h2 id="envio">Envío al ERP ({connectionCode ?? "ERP"})</h2>
               {mode && <span className={`status ${mode === "activo" ? "verde" : mode === "vista_previa" ? "amarillo" : "neutral"}`}>{MODE_LABEL[mode]}</span>}
             </header>
             <div className="panel-body stack">
               {!settings?.connection_id ? (
-                <p className="alert">Primero elige la conexión del ERP en <Link href="/ajustes">Ajustes › Descargo de bodega</Link>.</p>
+                <p className="alert">Primero configura la conexión en <Link href={erpCfgHref}>Configuración ERP</Link>.</p>
               ) : (
-                <p className="muted">Tabla <code>saeccosn</code> · empresa {settings.erp_company} · sucursal {settings.erp_branch}, con la conexión de Ajustes › Descargo de bodega.</p>
+                <p className="muted">Tabla <code>saeccosn</code> · empresa {settings.erp_company} · sucursal {settings.erp_branch} · destino <b>{activeConnection?.database_name ?? connectionCode}</b> (<Link href={erpCfgHref}>Configuración ERP</Link>).</p>
               )}
               <form action={setSyncMode} className="page-actions">
                 <label className="sr-only" htmlFor="cc-mode">Modo de envío</label>

@@ -4,8 +4,13 @@
 export type Basis = "juveniles" | "libras";
 export type TransferLine = { origin: string; dest: string; juveniles: string; pounds: string };
 
-/** Número de documento: TRB-000001. */
-export const transferLabel = (n: number | null | undefined) => (n ? `TRB-${String(n).padStart(6, "0")}` : "TRB-nuevo");
+/** Número de documento: TRB-000001 (histórico) o PL-TRB-000001 / AZ-TRB-000002. */
+export const transferLabel = (n: number | null | undefined, prefix?: string | null) => {
+  const pre = (prefix ?? "").trim().toUpperCase();
+  if (!n) return pre ? `${pre}-TRB-nuevo` : "TRB-nuevo";
+  const base = `TRB-${String(n).padStart(6, "0")}`;
+  return pre ? `${pre}-${base}` : base;
+};
 
 /** Pre-criadero 01 = número 501. */
 export const isPrecriaderoNumber = (n: number | null | undefined) => n != null && n >= 501 && n <= 599;

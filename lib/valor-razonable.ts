@@ -134,4 +134,8 @@ export function buildVrPreviewEntry(
   return { lines: out, totalDebit, totalCredit, balanced: totalDebit === totalCredit };
 }
 
-export const vrLabel = (n: number) => `VRN-${String(n).padStart(6, "0")}`;
+export const vrLabel = (n: number, prefix?: string | null) => {
+  const pre = (prefix ?? "").trim().toUpperCase();
+  const base = `VRN-${String(n).padStart(6, "0")}`;
+  return pre ? `${pre}-${base}` : base;
+};
