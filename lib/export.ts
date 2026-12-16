@@ -22,6 +22,7 @@ const LABELS: Record<string, (v: unknown) => unknown> = {
 
 type ExportRow = Record<string, unknown> & {
   doc_number?: number | null;
+  doc_prefix?: string | null;
   voided_at?: string | null;
   void_reason?: string | null;
 };
@@ -43,7 +44,7 @@ const CONTROL: Column[] = [
 ];
 /** Número de documento y estado (vigente o anulado con su motivo) de cada registro. */
 const withDoc = (kind: RecordKind, rows: ExportRow[]) =>
-  rows.map((r) => ({ ...r, numero: docLabel(kind, r.doc_number), estado: r.voided_at ? `Anulado: ${r.void_reason ?? ""}` : "Vigente" }));
+  rows.map((r) => ({ ...r, numero: docLabel(kind, r.doc_number, r.doc_prefix), estado: r.voided_at ? `Anulado: ${r.void_reason ?? ""}` : "Vigente" }));
 
 export const kpiRows = (k: CycleKpis) => [
   { indicador: "Días de cultivo", valor: k.daysOfCulture, fmt: N0 },

@@ -31,17 +31,18 @@ export type CycleOption = {
   farm?: string | null; hectares?: number | null;
 };
 /** Último descargo grabado de una camaronera, para «Repetir el último descargo». */
-export type LastIssue = { farm_id: string | null; doc_number: number; date: string; lines: IssueLine[] };
+export type LastIssue = { farm_id: string | null; doc_number: number; doc_prefix?: string | null; date: string; lines: IssueLine[] };
 export type Option = { id: string; label: string };
 
 type Props = {
   companyId: string;
   connectionId?: string | null;
+  connectionCode?: string | null;
   userId: string;
   userLabel: string;
   isAdmin: boolean;
   today: string;
-  issue: { id: string; doc_number: number; status: IssueStatus; created_by: string | null; requested_by_label: string } | null;
+  issue: { id: string; doc_number: number; doc_prefix?: string | null; status: IssueStatus; created_by: string | null; requested_by_label: string } | null;
   initialHeader: IssueHeader;
   initialLines: IssueLine[];
   warehouses: (Option & { farm_id: string | null })[];
@@ -87,6 +88,7 @@ export function DescargoForm(p: Props) {
   // Id propio del descargo nuevo: si se reenvía (sin señal, sin respuesta), la base no lo duplica.
   const clientId = useRef(uuid());
   const [docNumber, setDocNumber] = useState<number | null>(p.issue?.doc_number ?? null);
+  const docPrefix = p.issue ? (p.issue.doc_prefix ?? "") : (p.connectionCode ?? "");
   const status: IssueStatus = p.issue?.status ?? "borrador";
   const canEdit = status === "borrador" && (!p.issue || p.isAdmin || p.issue.created_by === p.userId);
 
@@ -256,10 +258,10 @@ export function DescargoForm(p: Props) {
   function repeatLast() {
     if (!lastIssue || !items) return;
     const r = repeatLines(lastIssue.lines, itemMap, openCycles, uuid);
-    if (!r.lines.length) return setMsg({ text: `Ninguna línea de ${issueLabel(lastIssue.doc_number)} se puede repetir: las corridas se cerraron o los productos no están en esta bodega.`, error: true });
+    if (!r.lines.length) return setMsg({ text: `Ninguna línea de ${issueLabel(lastIssue.doc_number, lastIssue.doc_prefix)} se puede repetir: las corridas se cerraron o los productos no están en esta bodega.`, error: true });
     touch();
     setLines(r.lines);
-    setMsg({ text: `Se copiaron ${r.lines.length} línea${r.lines.length === 1 ? "" : "s"} de ${issueLabel(lastIssue.doc_number)} (${lastIssue.date.split("-").reverse().join("/")}) con el costo de hoy.${r.dropped ? ` ${r.dropped} no se copiaron (corrida cerrada o producto sin stock en esta bodega).` : ""} Ajusta lo que cambió.` });
+    setMsg({ text: `Se copiaron ${r.lines.length} línea${r.lines.length === 1 ? "" : "s"} de ${issueLabel(lastIssue.doc_number, lastIssue.doc_prefix)} (${lastIssue.date.split("-").reverse().join("/")}) con el costo de hoy.${r.dropped ? ` ${r.dropped} no se copiaron (corrida cerrada o producto sin stock en esta bodega).` : ""} Ajusta lo que cambió.` });
   }
 
   function onScanKey(e: React.KeyboardEvent<HTMLInputElement>) {
@@ -325,7 +327,7 @@ export function DescargoForm(p: Props) {
     setSavedAt(r.saved_at);
     setSaveState("guardado");
     store(prefKey, { ...(load<object>(prefKey) ?? {}), warehouse_id: header.warehouse_id, farm_id: header.farm_id, area: header.area, consumption_type: header.consumption_type });
-    if (reason === "manual") setMsg({ text: `Borrador ${issueLabel(r.doc_number)} guardado. No afecta el stock.` });
+    if (reason === "manual") setMsg({ text: `Borrador ${issueLabel(r.doc_number, docPrefix)} guardado. No afecta el stock.` });
     return r;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canEdit, busy, id, header, lines]);
@@ -380,7 +382,7 @@ export function DescargoForm(p: Props) {
     store(draftKey(r.id), null);
     store(draftKey(null), null);
     dirty.current = false;
-    router.replace(`/bodega/descargo/${r.id}?ok=${encodeURIComponent(`${issueLabel(r.doc_number)} grabado: ${r.lines} línea${r.lines === 1 ? "" : "s"}`)}`);
+    router.replace(`/bodega/descargo/${r.id}?ok=${encodeURIComponent(`${issueLabel(r.doc_number, docPrefix)} grabado: ${r.lines} línea${r.lines === 1 ? "" : "s"}`)}`);
     router.refresh();
   }
 
@@ -469,7 +471,8 @@ export function DescargoForm(p: Props) {
         <div>
           <p className="crumbs"><Link href="/bodega">Bodega</Link> › Descargo de bodega</p>
           <div className="title-with-status">
-            <h1>{issueLabel(docNumber)}</h1>
+            <h1>{issueLabel(docNumber, docPrefix)}</h1>
+            {p.connectionCode && <span className={`conn-badge conn-badge--${p.connectionCode === "PL" ? "alt" : "primary"} conn-badge--sm`}>{p.connectionCode}</span>}
             <span className={`status ${STATUS_TONE[status]}`}>{STATUS_LABEL[status]}</span>
             {canEdit && <span className={`save-state is-${saveState}`} role="status" aria-live="polite">{saveLabel}</span>}
           </div>
@@ -499,7 +502,7 @@ export function DescargoForm(p: Props) {
         )}
         <fieldset className={`bulk-common issue-head${headFolded ? " is-folded" : ""}`} disabled={!canEdit}>
           <legend className="sr-only">Cabecera</legend>
-          <label className="issue-docno">N° documento<input value={issueLabel(docNumber)} readOnly tabIndex={-1} /></label>
+          <label className="issue-docno">N° documento<input value={issueLabel(docNumber, docPrefix)} readOnly tabIndex={-1} /></label>
           <label>Fecha
             <input type="date" value={header.date} aria-invalid={!!check.header.date || undefined} onChange={(e) => setH("date", e.target.value)} />
             {check.header.date && <span className="field-error">{check.header.date}</span>}
@@ -539,7 +542,7 @@ export function DescargoForm(p: Props) {
             {lines.length === 0 && lastIssue && (
               <button type="button" className="secondary" disabled={!items} onClick={repeatLast}
                 title="Copia piscinas, productos y cantidades; el costo es el de hoy">
-                Repetir el último descargo ({issueLabel(lastIssue.doc_number)} · {lastIssue.date.split("-").reverse().join("/")} · {lastIssue.lines.length} línea{lastIssue.lines.length === 1 ? "" : "s"})
+                Repetir el último descargo ({issueLabel(lastIssue.doc_number, lastIssue.doc_prefix)} · {lastIssue.date.split("-").reverse().join("/")} · {lastIssue.lines.length} línea{lastIssue.lines.length === 1 ? "" : "s"})
               </button>
             )}
           </div>

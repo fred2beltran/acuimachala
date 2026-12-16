@@ -3,6 +3,7 @@
 // selección) y «Prorratear» por POST.
 import { SubmitButton } from "@/components/SubmitButton";
 import { fmt } from "@/lib/data";
+import { formatDocRef } from "@/lib/doc-ref";
 import { fmtDate } from "@/lib/format";
 import type { supabaseServer } from "@/lib/supabase/server";
 import { anularProrrateo, prorratearDescargos } from "../actions";
@@ -21,32 +22,35 @@ export const PRO_BASIS: Record<string, string> = {
 const STAGES: Record<string, string> = { "30": "30 Engorde", "10": "10 Preparación" };
 
 export type ProSearch = { l?: string | string[]; cam?: string; base?: string; etapa?: string; pis?: string | string[]; fecha?: string; nota?: string; pv?: string; destino?: string; cc?: string | string[] };
-type Pend = { issue_line_id: string; doc_number: number; date: string; farm_id: string | null; farm_name: string | null; item_code: string; item_name: string; qty: number | null; unit_name: string | null; amount: number };
+type Pend = { issue_line_id: string; doc_number: number; doc_prefix?: string | null; date: string; farm_id: string | null; farm_name: string | null; item_code: string; item_name: string; qty: number | null; unit_name: string | null; amount: number };
 // «id» es la corrida o el centro CIF (0046); antes de 0046 solo viene cycle_id.
 type Dest = { id?: string; cycle_id?: string; label: string; path?: string; weight: number; pct: number; amount: number };
 const destId = (d: Dest) => d.id ?? d.cycle_id ?? "";
-type Doc = { id: string; doc_number: number; date: string; basis: string; stage: string; total: number; status: string; note: string | null; destino?: string; farms: { name: string } | null };
+type Doc = { id: string; doc_number: number; doc_prefix?: string | null; date: string; basis: string; stage: string; total: number; status: string; note: string | null; destino?: string; farms: { name: string } | null };
 
 const list = (v?: string | string[]) => (Array.isArray(v) ? v : v ? [v] : []);
-const label = (n: number, p: string) => `${p}-${String(n).padStart(6, "0")}`;
+const label = (n: number, p: string, prefix?: string | null) => formatDocRef(prefix, p, n);
 
-/** Lo pendiente de prorratear (para el recuadro «Por repartir»). null si falta la migración 0037. */
-export async function pendingProrrateo(db: SupabaseClient, cid: string): Promise<number | null> {
-  const { data, error } = await db.from("prorrateo_pendientes").select("amount").eq("company_id", cid).range(0, 9999);
+/** Lo pendiente de prorratear (para el recuadro «Por repartir»). `connectionId = null` suma todas las conexiones (consolidado). */
+export async function pendingProrrateo(db: SupabaseClient, cid: string, connectionId: string | null = null): Promise<number | null> {
+  const q = db.from("prorrateo_pendientes").select("amount").eq("company_id", cid);
+  const { data, error } = await (connectionId ? q.eq("connection_id", connectionId) : q).range(0, 9999);
   if (error) return null;
   return (data ?? []).reduce((a, r) => a + Number(r.amount ?? 0), 0);
 }
 
-export async function DescargosPorProrratear({ db, cid, sp, today, farms, here }: {
-  db: SupabaseClient; cid: string; sp: ProSearch; today: string; farms: { id: string; name: string }[]; here: string;
+export async function DescargosPorProrratear({ db, cid, connectionId, sp, today, farms, here }: {
+  db: SupabaseClient; cid: string; connectionId?: string | null; sp: ProSearch; today: string; farms: { id: string; name: string }[]; here: string;
 }) {
+  const pendQ = db.from("prorrateo_pendientes")
+    .select("issue_line_id, doc_number, doc_prefix, date, farm_id, farm_name, item_code, item_name, qty, unit_name, amount")
+    .eq("company_id", cid);
+  const docsQ = db.from("prorrateos")
+    .select("id, doc_number, doc_prefix, date, basis, stage, total, status, note, destino, farms(name)")
+    .eq("company_id", cid);
   const [pendRes, docsRes] = await Promise.all([
-    db.from("prorrateo_pendientes").select("issue_line_id, doc_number, date, farm_id, farm_name, item_code, item_name, qty, unit_name, amount")
-      .eq("company_id", cid).order("date").order("doc_number").range(0, 999),
-    db.from("prorrateos").select("id, doc_number, date, basis, stage, total, status, note, destino, farms(name)").eq("company_id", cid)
-      .order("created_at", { ascending: false }).limit(20)
-      .then(async (r) => (r.error ? db.from("prorrateos").select("id, doc_number, date, basis, stage, total, status, note, farms(name)").eq("company_id", cid)
-        .order("created_at", { ascending: false }).limit(20) : r)),
+    (connectionId ? pendQ.eq("connection_id", connectionId) : pendQ).order("date").order("doc_number").range(0, 999),
+    (connectionId ? docsQ.eq("connection_id", connectionId) : docsQ).order("created_at", { ascending: false }).limit(20),
   ]);
   if (pendRes.error) {
     return (
@@ -70,7 +74,7 @@ export async function DescargosPorProrratear({ db, cid, sp, today, farms, here }
   // Centros CIF: hay que elegirlos (ninguno marcado por defecto).
   const cc = list(sp.cc);
   const picked = cif ? cc : pis;
-  const params = { date: fecha, basis: base, stage: etapa, farm_id: cam || null, line_ids: chosen, destino: cif ? "cif" : "corridas" };
+  const params = { connection_id: connectionId ?? null, date: fecha, basis: base, stage: etapa, farm_id: cam || null, line_ids: chosen, destino: cif ? "cif" : "corridas" };
 
   // Destinos posibles (corridas o centros CIF de la camaronera) y reparto con los elegidos.
   const [allRes, prevRes] = pend.length && chosen.length
@@ -112,8 +116,8 @@ export async function DescargosPorProrratear({ db, cid, sp, today, farms, here }
                 <tbody>
                   {pend.map((x) => (
                     <tr key={x.issue_line_id}>
-                      <td><input type="checkbox" name="l" value={x.issue_line_id} defaultChecked={chosen.includes(x.issue_line_id)} aria-label={`Elegir ${x.item_name} de ${label(x.doc_number, "DB")}`} /></td>
-                      <td>{label(x.doc_number, "DB")}<span className="cell-sub">{fmtDate(x.date)}</span></td>
+                      <td><input type="checkbox" name="l" value={x.issue_line_id} defaultChecked={chosen.includes(x.issue_line_id)} aria-label={`Elegir ${x.item_name} de ${label(x.doc_number, "DA", x.doc_prefix)}`} /></td>
+                      <td>{label(x.doc_number, "DA", x.doc_prefix)}<span className="cell-sub">{fmtDate(x.date)}</span></td>
                       <td>{x.item_name}<span className="cell-sub">{x.item_code}{x.qty != null ? ` · ${fmt(Number(x.qty), 2)} ${x.unit_name ?? ""}` : ""}</span></td>
                       <td className="hide-sm">{x.farm_name ?? "—"}</td>
                       <td className="num">{fmt(Number(x.amount), 2)}</td>
@@ -216,7 +220,7 @@ export async function DescargosPorProrratear({ db, cid, sp, today, farms, here }
               <tbody>
                 {docs.map((d) => (
                   <tr key={d.id}>
-                    <td>{label(d.doc_number, "PRO")}<span className="cell-sub">{fmtDate(d.date)}</span></td>
+                    <td>{label(d.doc_number, "PRO", d.doc_prefix)}<span className="cell-sub">{fmtDate(d.date)}</span></td>
                     <td>{d.destino === "cif" ? `A costos indirectos (CIF) · ${PRO_BASIS[d.basis] ?? d.basis}` : `${PRO_BASIS[d.basis] ?? d.basis} · etapa ${STAGES[d.stage] ?? d.stage}`}<span className="cell-sub">{d.farms?.name ?? "Todas las camaroneras"}{d.note ? ` · ${d.note}` : ""}</span></td>
                     <td className="num">{fmt(Number(d.total), 2)}</td>
                     <td>{d.status === "aplicado" ? <span className="status verde">Aplicado</span> : <span className="status neutral">Anulado</span>}</td>

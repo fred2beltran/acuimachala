@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { requireCompany } from "@/lib/data";
-import type { IssueListRow, IssueStatus } from "@/lib/bodega";
+import { issueLabel, type IssueListRow, type IssueStatus } from "@/lib/bodega";
+import { ConnectionBadge } from "@/components/ConnectionBadge";
 import { Flash } from "@/components/Flash";
 import { BodegaTabs } from "./BodegaTabs";
 import { DescargosReport } from "./DescargosReport";
@@ -11,22 +12,27 @@ export const dynamic = "force-dynamic";
 
 const STATUSES: IssueStatus[] = ["borrador", "confirmado", "contabilizado", "anulado"];
 
-/** Descargos de alimento: reporte dinámico con totales en USD, numeración y filtros. */
+/** Descargos de alimento: reporte dinámico con totales en USD, numeración y filtros, segregado por conexión ERP. */
 export default async function BodegaPage({ searchParams }: { searchParams: Promise<{ estado?: string; ok?: string; error?: string }> }) {
   const sp = await searchParams;
-  const { supabase: db, membership } = await requireCompany();
+  const { supabase: db, membership, connectionId, connectionCode, activeConnection, connections } = await requireCompany();
   const cid = membership.company_id;
   const initialStatus: IssueStatus | "todos" = (STATUSES as string[]).includes(sp.estado ?? "") ? (sp.estado as IssueStatus) : "todos";
+
+  const issuesQ = db.from("feed_issues").select("id, doc_number, doc_prefix, date, status, total, reference, requested_by, warehouse_id, created_at").eq("company_id", cid);
+  const whQ = db.from("warehouses").select("id, name").eq("company_id", cid);
+  const linesQ = db.from("feed_issue_lines").select("issue_id, qty").eq("company_id", cid);
+  const erpSyncQ = db.from("erp_inventory_sync").select("issue_id, cycle_id, source, status, erp_num_sec, created_cedula, reference").eq("company_id", cid).in("source", ["descargo", "siembra"]);
+  const sowingsQ = db.from("cycles").select("id, stocking_date, larvae_item_code, larvae_item_name, larvae_qty, larvae_cost, larvae_warehouse_id, ponds(name)").eq("company_id", cid)
+    .not("larvae_item_code", "is", null).not("stocking_date", "is", null);
+
   const [issues, wh, members, lines, erpSync, sowings] = await Promise.all([
-    db.from("feed_issues").select("id, doc_number, date, status, total, reference, requested_by, warehouse_id, created_at").eq("company_id", cid)
-      .order("doc_number", { ascending: false }).limit(500),
-    db.from("warehouses").select("id, name").eq("company_id", cid).order("name"),
+    (connectionId ? issuesQ.eq("connection_id", connectionId) : issuesQ).order("doc_number", { ascending: false }).limit(500),
+    (connectionId ? whQ.eq("connection_id", connectionId) : whQ).order("name"),
     db.rpc("company_members", { cid }),
-    db.from("feed_issue_lines").select("issue_id, qty").eq("company_id", cid).limit(5000),
-    db.from("erp_inventory_sync").select("issue_id, cycle_id, source, status, erp_num_sec, created_cedula, reference").eq("company_id", cid)
-      .in("source", ["descargo", "siembra"]).limit(2000),
-    db.from("cycles").select("id, stocking_date, larvae_item_code, larvae_item_name, larvae_qty, larvae_cost, larvae_warehouse_id, ponds(name)").eq("company_id", cid)
-      .not("larvae_item_code", "is", null).not("stocking_date", "is", null).order("stocking_date", { ascending: false }).limit(500),
+    (connectionId ? linesQ.eq("connection_id", connectionId) : linesQ).limit(5000),
+    (connectionId ? erpSyncQ.eq("connection_id", connectionId) : erpSyncQ).limit(2000),
+    (connectionId ? sowingsQ.eq("larvae_connection_id", connectionId) : sowingsQ).order("stocking_date", { ascending: false }).limit(500),
   ]);
   if (issues.error?.code === "42P01") {
     return <div className="panel empty"><h1>Bodega</h1><p>Falta ejecutar la migración <code>0018_descargo_alimento.sql</code> en Supabase.</p></div>;
@@ -52,11 +58,12 @@ export default async function BodegaPage({ searchParams }: { searchParams: Promi
     }
   }
 
-  const rawRows = (issues.data ?? []) as { id: string; doc_number: number; date: string; status: IssueStatus; total: number; reference: string | null; requested_by: string; warehouse_id: string | null }[];
+  const rawRows = (issues.data ?? []) as { id: string; doc_number: number; doc_prefix?: string | null; date: string; status: IssueStatus; total: number; reference: string | null; requested_by: string; warehouse_id: string | null }[];
   const descargoRows: IssueListRow[] = rawRows.map((r) => ({
     id: r.id,
     kind: "descargo",
     doc_number: r.doc_number,
+    doc_label: issueLabel(r.doc_number, r.doc_prefix),
     erp_num_sec: erpSecOf.get(r.id) ?? null,
     date: r.date,
     status: r.status,
@@ -104,8 +111,11 @@ export default async function BodegaPage({ searchParams }: { searchParams: Promi
     <>
       <div className="page-head">
         <div>
-          <h1>Bodega</h1>
-          <p className="page-sub">Descargos de alimento con el stock del ERP. Al grabar, cada línea queda como alimento de su piscina.</p>
+          <h1>
+            Bodega{" "}
+            {connectionCode && <ConnectionBadge code={connectionCode} name={activeConnection?.name} connections={connections} connectionId={connectionId} size="md" />}
+          </h1>
+          <p className="page-sub">Descargos de alimento e insumos de la conexión activa ({activeConnection?.database_name ?? connectionCode ?? "ERP"}). Al grabar, cada línea queda como alimento o costo de su piscina.</p>
         </div>
         <div className="page-actions"><Link className="btn btn-lg" href="/bodega/descargo/nuevo">Nuevo descargo</Link></div>
       </div>

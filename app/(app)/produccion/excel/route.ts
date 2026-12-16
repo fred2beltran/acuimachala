@@ -1,4 +1,5 @@
 import { requireCompany } from "@/lib/data";
+import { formatHarvestRef, resolveReportScope } from "@/lib/doc-ref";
 import type { Column, Sheet } from "@/lib/export";
 import { GRAMS_PER_LB } from "@/lib/kpis";
 import type { ProdTotales } from "@/lib/produccion";
@@ -15,10 +16,13 @@ export const maxDuration = 60;
 
 /** Producción en Excel con los mismos filtros de la pantalla: índices por camaronera, corridas y cosechas. */
 export async function GET(req: Request) {
-  const { supabase, membership } = await requireCompany();
+  const { supabase, membership, connectionId, connectionCode, allConnections } = await requireCompany();
   const isAdmin = membership.role === "admin";
   const sp = Object.fromEntries(new URL(req.url).searchParams) as ProdSearch;
-  const p = await loadProduccion(supabase, membership.company_id, sp);
+  const allCodes = allConnections.map((c) => c.code ?? c.name);
+  const scopeInfo = resolveReportScope(sp.ambito, connectionId, connectionCode, allConnections.length, allCodes);
+  const connCodeById = new Map(allConnections.map((c) => [c.id, c.code ?? c.name]));
+  const p = await loadProduccion(supabase, membership.company_id, sp, scopeInfo.filterConnId);
 
   const idxCols: Column[] = [
     { header: "Días de cultivo", key: "days", numFmt: N0 },
@@ -72,20 +76,22 @@ export async function GET(req: Request) {
   const cosechas: Sheet = {
     name: "Cosechas",
     columns: [
-      { header: "Nº", key: "doc", width: 12 }, { header: "Fecha", key: "date", date: true, numFmt: "dd/mm/yyyy" },
+      { header: "Nº", key: "doc", width: 14 }, { header: "Conexión", key: "conn", width: 10 }, { header: "Fecha", key: "date", date: true, numFmt: "dd/mm/yyyy" },
       { header: "Camaronera", key: "farm", width: 24 }, { header: "Piscina", key: "pond" }, { header: "Tipo", key: "type" },
       { header: "Presentación", key: "pres" }, { header: "Libras", key: "lb", numFmt: N0 }, { header: "Peso g", key: "w", numFmt: N2 },
       { header: "Talla (piezas/lb)", key: "talla", numFmt: N0 },
       ...(isAdmin ? [{ header: "Costo USD", key: "cost", numFmt: N2 }, { header: "Costo por lb USD", key: "costLb", numFmt: N3 }] : []),
     ],
     rows: p.cosechas.map((h) => ({
-      doc: h.doc ? `COS-${String(h.doc).padStart(6, "0")}` : "", date: h.date, farm: p.farmLabel(h.farmId), pond: h.pond,
+      doc: h.doc ? formatHarvestRef(h.doc, h.docPrefix) : "",
+      conn: (h.connectionId && connCodeById.get(h.connectionId)) ?? connectionCode ?? "",
+      date: h.date, farm: p.farmLabel(h.farmId), pond: h.pond,
       type: h.harvest_type === "final" ? "Final" : "Raleo", pres: h.presentation === "cola" ? "Cola" : "Entero", lb: r(Number(h.pounds), 0),
       w: r(h.avg_weight_g ?? null), talla: h.avg_weight_g ? r(GRAMS_PER_LB / Number(h.avg_weight_g), 0) : null,
       cost: h.cost == null ? null : r(Number(h.cost)), costLb: h.cost == null ? null : r(Number(h.cost) / Number(h.pounds), 3),
     })),
   };
 
-  const buf = await toXlsx([camaroneras, corridas, cosechas], `Producción ${p.desde} a ${p.hasta}`);
-  return xlsxResponse(buf, `produccion-${p.desde}-${p.hasta}`);
+  const buf = await toXlsx([camaroneras, corridas, cosechas], `Producción (${scopeInfo.label}) ${p.desde} a ${p.hasta}`);
+  return xlsxResponse(buf, `produccion-${scopeInfo.fileTag}-${p.desde}-${p.hasta}`);
 }

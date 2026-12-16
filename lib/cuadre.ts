@@ -11,6 +11,7 @@
 // 4. El costo que muestra Producción (registros de la corrida) = el costo cargado en el libro.
 
 import { harvestErpState, type HarvestErpRow, type InvSettings } from "./descargos-erp";
+import { formatHarvestRef } from "./doc-ref";
 
 /** Diferencias menores a medio dólar son redondeo de las líneas. */
 export const TOL = 0.5;
@@ -31,6 +32,8 @@ export type CuadreRpc = {
 export type CosechaIn = {
   id: string;
   doc_number?: number | null;
+  doc_prefix?: string | null;
+  connection_id?: string | null;
   date: string;
   pounds: number | string;
   harvest_type?: string | null;
@@ -107,7 +110,7 @@ export function agruparElementos(por: Record<string, number | string> | null | u
   return { larva: r2(e.larva), alimento: r2(e.alimento), insumos: r2(e.insumos), indirectos: r2(e.indirectos), otros: r2(e.otros) };
 }
 
-const docLabel = (d?: number | null) => (d == null ? "COS" : `COS-${String(d).padStart(6, "0")}`);
+const docLabel = (d?: number | null, prefix?: string | null) => (d == null ? "COS" : formatHarvestRef(d, prefix));
 const usd = (x: number) => x.toLocaleString("es-EC", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const lbs = (x: number) => x.toLocaleString("es-EC", { maximumFractionDigits: 2 });
 
@@ -140,7 +143,7 @@ export function cuadreCosecha(h: CosechaIn, lineas: number | null, diario: Diari
   }
   return {
     id: h.id,
-    doc: docLabel(h.doc_number),
+    doc: docLabel(h.doc_number, h.doc_prefix),
     date: h.date,
     tipo: h.harvest_type === "final" ? "Final" : "Raleo",
     presentacion: h.presentation === "cola" ? "Cola" : "Entero",

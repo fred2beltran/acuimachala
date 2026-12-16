@@ -13,17 +13,19 @@ export const maxDuration = 60;
 /** Siembra simplificada: larva de la bodega del ERP (línea 01-ACTIVOS BIOLOGICOS) a una piscina sin corrida. */
 export default async function SiembraPage({ searchParams }: { searchParams: Promise<{ piscina?: string }> }) {
   const { piscina } = await searchParams;
-  const { supabase: db, membership } = await requireCompany();
+  const { supabase: db, membership, connectionId } = await requireCompany();
   const cid = membership.company_id;
   if (membership.role !== "admin") {
     return <div className="panel empty"><h1>Siembra</h1><p>Solo la administración registra siembras.</p></div>;
   }
 
+  const whQ = db.from("warehouses").select("id, name, erp_code, farm_id, active").eq("company_id", cid).eq("active", true);
+  const perQ = db.from("cost_periods").select("period").eq("company_id", cid).neq("status", "abierto");
   const [whRes, farmsRes, pondsRes, periodsRes] = await Promise.all([
-    db.from("warehouses").select("id, name, erp_code, farm_id, active").eq("company_id", cid).eq("active", true).order("name"),
+    (connectionId ? whQ.eq("connection_id", connectionId) : whQ).order("name"),
     db.from("farms").select("id, code, name").eq("company_id", cid).order("code"),
     db.from("ponds").select("id, name, hectares, farm_id, cycles(id, closed_at, start_date, stocking_date)").eq("company_id", cid),
-    db.from("cost_periods").select("period").eq("company_id", cid).neq("status", "abierto"),
+    connectionId ? perQ.eq("connection_id", connectionId) : perQ,
   ]);
   if (whRes.error?.code === "42P01") {
     return <div className="panel empty"><h1>Siembra</h1><p>Falta ejecutar la migración <code>0018_descargo_alimento.sql</code> en Supabase.</p></div>;
@@ -45,7 +47,7 @@ export default async function SiembraPage({ searchParams }: { searchParams: Prom
   const warehouseId = warehouses.length === 1 ? warehouses[0].id : "";
   let initialStock: { items: any[]; at: string } | { error: string } | null = null;
   if (warehouseId) {
-    const r = await loadWarehouseStock(db, cid, warehouseId);
+    const r = await loadWarehouseStock(db, cid, warehouseId, undefined, connectionId);
     initialStock = r.ok ? { items: larvaItems(r.items), at: new Date().toISOString() } : { error: r.message };
   }
 

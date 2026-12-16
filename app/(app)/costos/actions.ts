@@ -176,10 +176,11 @@ export async function saveLevels(f: FormData) {
 
 // Libro ----------------------------------------------------------------------------
 export async function addMovement(f: FormData) {
-  const { db, cid } = await admin();
+  const { db, cid, connectionId } = await admin();
   const path = back(f, "/costos");
   const { error } = await db.from("cost_movements").insert({
     company_id: cid,
+    connection_id: connectionId,
     cost_center_id: str(f, "cost_center_id"),
     cost_element_id: str(f, "cost_element_id"),
     date: str(f, "date"),
@@ -195,41 +196,42 @@ export async function addMovement(f: FormData) {
 }
 
 export async function deleteMovement(f: FormData) {
-  const { db } = await admin();
+  const { db, connectionId } = await admin();
   const path = back(f, "/costos");
-  const { error } = await db.from("cost_movements").delete().eq("id", str(f, "id") ?? "").eq("source_type", "manual");
+  const q = db.from("cost_movements").delete().eq("id", str(f, "id") ?? "").eq("source_type", "manual");
+  const { error } = await (connectionId ? q.eq("connection_id", connectionId) : q);
   if (error) fail(path, error);
   done(path, "Registro eliminado");
 }
 
 // Cierre y lotes -----------------------------------------------------------------------
 export async function closePeriod(f: FormData) {
-  const { db, cid } = await admin();
+  const { db, cid, connectionId } = await admin();
   const p = periodFrom(f);
   const path = back(f, "/costos/contabilidad");
   if (!p) fail(path, "Elige un período");
-  const { error } = await db.rpc("close_cost_period", { cid, p });
+  const { error } = await db.rpc("close_cost_period", { cid, p, p_connection: connectionId });
   if (error) fail(path, error);
   done(path, `${periodLabel(p)} cerrado`);
 }
 
 export async function reopenPeriod(f: FormData) {
-  const { db, cid } = await admin();
+  const { db, cid, connectionId } = await admin();
   const p = periodFrom(f);
   const path = back(f, "/costos/contabilidad");
   if (!p) fail(path, "Elige un período");
-  const { error } = await db.rpc("reopen_cost_period", { cid, p });
+  const { error } = await db.rpc("reopen_cost_period", { cid, p, p_connection: connectionId });
   if (error) fail(path, error);
   done(path, `${periodLabel(p)} reabierto`);
 }
 
 export async function generateBatches(f: FormData) {
-  const { db, cid } = await admin();
+  const { db, cid, connectionId } = await admin();
   const p = periodFrom(f);
   const path = back(f, "/costos/contabilidad");
   if (!p) fail(path, "Elige un período");
   const [movements, centers, elements, mappings] = await Promise.all([
-    loadPeriodMovements(db, cid, p), loadCenters(db, cid), loadElements(db, cid), loadMappings(db, cid),
+    loadPeriodMovements(db, cid, p, connectionId), loadCenters(db, cid), loadElements(db, cid), loadMappings(db, cid),
   ]);
   const made: string[] = [];
   for (const kind of ["costos", "prorrateo"] as JournalKind[]) {
@@ -432,9 +434,10 @@ const proFriendly = (e: { code?: string; message: string }) =>
 
 /** Reparte los descargos elegidos entre las corridas con los parámetros elegidos y arma su diario. */
 export async function prorratearDescargos(f: FormData) {
-  const { db, cid, uid } = await admin();
+  const { db, cid, uid, connectionId } = await admin();
   const volver = back(f, PRO_PATH);
   const p = {
+    connection_id: connectionId,
     date: str(f, "fecha"),
     line_ids: f.getAll("l").map(String).filter(Boolean),
     basis: str(f, "base") ?? "hectareas",
@@ -450,8 +453,8 @@ export async function prorratearDescargos(f: FormData) {
   if (p.destino === "cif" && p.center_ids.length === 0) fail(volver, "Elige al menos un centro de costos indirectos (901 a 905).");
   const { error } = await db.rpc("prorratear", { cid, p });
   if (error) fail(volver, proFriendly(error));
-  // Freddy (2026-12-15): el diario del prorrateo entra al ERP en ese momento, si el envío de diarios está activo.
-  const erp = await pushEntriesAfterSave(db, cid, uid, { source: "prorrateo" });
+  // El diario del prorrateo entra al ERP de la conexión activa si está en modo en línea.
+  const erp = await pushEntriesAfterSave(db, cid, uid, { source: "prorrateo", connectionId });
   revalidatePath("/diarios");
   const base = `Prorrateo aplicado: el costo quedó en ${p.destino === "cif" ? "los centros de costos indirectos" : "las corridas"} y su diario de tipo Prorrateo está en Diarios`;
   if (erp && !erp.ok) fail(volver, `${base}, pero no entró al ERP: ${erp.message}`);

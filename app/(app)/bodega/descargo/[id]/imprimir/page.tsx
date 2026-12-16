@@ -5,6 +5,7 @@ import { requireCompany } from "@/lib/data";
 import { CONSUMPTION_TYPES, issueLabel, STATUS_LABEL, type IssueStatus } from "@/lib/bodega";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 import { APP_NAME } from "@/lib/brand";
+import { ConnectionBadge } from "@/components/ConnectionBadge";
 import { PrintButton } from "@/components/PrintButton";
 
 export const metadata: Metadata = { title: "Imprimir descargo" };
@@ -17,7 +18,7 @@ const q = (v: unknown) => (v == null ? "" : Number(v).toLocaleString("es-EC", { 
 export default async function ImprimirDescargo({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
-  const { supabase: db, membership } = await requireCompany();
+  const { supabase: db, membership, allConnections } = await requireCompany();
   const cid = membership.company_id;
   const [issueRes, linesRes, members, phasesRes] = await Promise.all([
     db.from("feed_issues").select("*, warehouses(name, erp_code), farms(code, name)").eq("id", id).eq("company_id", cid).maybeSingle(),
@@ -27,6 +28,7 @@ export default async function ImprimirDescargo({ params }: { params: Promise<{ i
   ]);
   const i = issueRes.data as Record<string, any> | null;
   if (!i) notFound();
+  const conn = i.connection_id ? allConnections.find((c) => c.id === i.connection_id) : null;
   const lines = (linesRes.data ?? []) as Record<string, any>[];
   const phaseName = new Map(((phasesRes.data ?? []) as { code: string; name: string }[]).map((ph) => [ph.code, ph.name]));
   const who = new Map(((members.data ?? []) as { user_id: string; email: string }[]).map((m) => [m.user_id, m.email]));
@@ -40,8 +42,12 @@ export default async function ImprimirDescargo({ params }: { params: Promise<{ i
         <PrintButton />
       </div>
       <header>
-        <p className="muted">{APP_NAME} · {membership.companies.name} · impreso el {fmtDateTime(new Date().toISOString())}</p>
-        <h1>Descargo de bodega {issueLabel(i.doc_number)} <span className="muted">· {STATUS_LABEL[i.status as IssueStatus]}</span></h1>
+        <p className="muted">{APP_NAME} · {membership.companies.name}{conn ? ` · Conexión ${conn.code ?? conn.name} (${conn.database_name})` : ""} · impreso el {fmtDateTime(new Date().toISOString())}</p>
+        <h1>
+          Descargo de bodega {issueLabel(i.doc_number, i.doc_prefix)}{" "}
+          {conn && <ConnectionBadge code={conn.code ?? conn.name} name={conn.name} connections={allConnections} connectionId={conn.id} size="md" />}{" "}
+          <span className="muted">· {STATUS_LABEL[i.status as IssueStatus]}</span>
+        </h1>
       </header>
       <dl className="issue-facts">
         <dt>Fecha</dt><dd>{fmtDate(i.date)}</dd>

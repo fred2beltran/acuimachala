@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { ConnectionBadge } from "@/components/ConnectionBadge";
 import { Drawer } from "@/components/Drawer";
 import { SubmitButton } from "@/components/SubmitButton";
 import { fmt, requireCompany } from "@/lib/data";
@@ -108,66 +109,68 @@ function Ocultos({ month, en, extra = {} }: { month: string; en: string; extra?:
  */
 export default async function DiariosPage({ searchParams }: { searchParams: Promise<Search> }) {
   const sp = await searchParams;
-  const { supabase: db, membership } = await requireCompany();
+  const { supabase: db, membership, connectionId, connectionCode, activeConnection, connections } = await requireCompany();
   if (membership.role !== "admin") redirect("/");
   const cid = membership.company_id;
   const r = monthRange(sp.periodo ?? "");
-  // Antes de revisar o exportar: el costo de los descargos y siembras sigue al ERP (0044), cada 30 minutos como máximo.
-  const costs = await checkErpCosts(db, cid);
-  const costAlerts = ((await db.from("erp_inventory_sync").select("id", { count: "exact", head: true }).eq("company_id", cid)
-    .in("status", ["enviado", "existia"]).not("cost_alert", "is", null)).count) ?? 0;
+  // Antes de revisar o exportar: el costo de los descargos y siembras sigue al ERP de la conexión activa.
+  const costs = await checkErpCosts(db, cid, { connectionId });
+  const alertQ = db.from("erp_inventory_sync").select("id", { count: "exact", head: true }).eq("company_id", cid)
+    .in("status", ["enviado", "existia"]).not("cost_alert", "is", null);
+  const costAlerts = ((await (connectionId ? alertQ.eq("connection_id", connectionId) : alertQ)).count) ?? 0;
 
-  const res = await db.from("accounting_entries")
+  const entriesQ = db.from("accounting_entries")
     .select("id, source, date, doc, description, status, missing, total_debit, total_credit, exported_at")
-    .eq("company_id", cid).gte("date", r.from).lte("date", r.to).order("date").order("doc").range(0, 4999);
+    .eq("company_id", cid).gte("date", r.from).lte("date", r.to);
+  const res = await (connectionId ? entriesQ.eq("connection_id", connectionId) : entriesQ).order("date").order("doc").range(0, 4999);
   const missingTable = res.error && ["42P01", "PGRST205"].includes(res.error.code ?? "");
   const entries = (res.data ?? []) as Entry[];
   const live = entries.filter((e) => e.status !== "anulado");
   const incomplete = live.filter((e) => e.status === "incompleto" && !e.exported_at);
 
+  const monthLinesQ = db.from("accounting_entry_lines")
+    .select("entry_id, line_no, account_code, account_name, cost_center_code, debit, credit, accounting_entries!inner(date, status, source)")
+    .eq("company_id", cid).gte("accounting_entries.date", r.from).lte("accounting_entries.date", r.to)
+    .neq("accounting_entries.status", "anulado");
   const monthLines = live.length
-    ? ((await db.from("accounting_entry_lines")
-        .select("entry_id, line_no, account_code, account_name, cost_center_code, debit, credit, accounting_entries!inner(date, status, source)")
-        .eq("company_id", cid).gte("accounting_entries.date", r.from).lte("accounting_entries.date", r.to)
-        .neq("accounting_entries.status", "anulado").order("line_no").range(0, 49999)).data ?? []) as unknown as (Line & { entry_id: string; accounting_entries: { source: Source } })[]
+    ? ((await (connectionId ? monthLinesQ.eq("connection_id", connectionId) : monthLinesQ).order("line_no").range(0, 49999)).data ?? []) as unknown as (Line & { entry_id: string; accounting_entries: { source: Source } })[]
     : [];
   const diarios = journalsBySource(monthLines.map((l) => ({ ...l, source: l.accounting_entries.source })));
-  // Siembras, cosechas, prorrateos…: un diario por movimiento, igual que en el ERP (1 a 1). Lo que va en lote, según Ajustes (0067).
   const linesByEntry = new Map<string, Line[]>();
   for (const l of monthLines) linesByEntry.set(l.entry_id, [...(linesByEntry.get(l.entry_id) ?? []), l]);
 
-  // Diarios al ERP (0063): modo de envío y asientos ya grabados en el mes.
-  const asto = await astoSettings(db, cid);
+  // Diarios al ERP (0063): modo de envío y asientos ya grabados en el mes, estrictamente en la conexión activa.
+  const asto = await astoSettings(db, cid, connectionId);
   type Sent = ErpJournal & { source: Source; status: string };
-  const sentQuery = (cols: string) => db.from("erp_journals").select(cols).eq("company_id", cid).eq("month", r.month).order("part");
+  const sentQuery = (cols: string) => {
+    const q = db.from("erp_journals").select(cols).eq("company_id", cid).eq("month", r.month);
+    return (connectionId ? q.eq("connection_id", connectionId) : q).order("part");
+  };
   let sent: Sent[] = [];
   if (asto) {
-    // Con 0064 trae también lo leído del ERP (info); sin ella, lo básico.
     const full = await sentQuery("id, source, part, asto_code, tidu, total, lines, status, sent_at, info");
     sent = ((full.error ? (await sentQuery("id, source, part, asto_code, tidu, total, lines, status, sent_at")).data : full.data) ?? []) as unknown as Sent[];
   }
-  // «Consultar en el ERP»: cómo están hoy los asientos del mes en el ERP (solo lectura); lo leído queda guardado.
-  // Los asientos grabados sin esa información (antes de 0064 o del agente 1.12) se consultan solos una vez.
   let erpCheck: string | null = null;
   const sinInfo = sent.filter((x) => x.asto_code && !x.info && "info" in x);
   if (sp.erp !== "1" && sinInfo.length) {
-    const live = await checkJournalsInErp(db, cid, sinInfo.map((x) => x.asto_code ?? ""));
-    if (live.ok) for (const x of sinInfo) x.info = live.asientos.get(x.asto_code!) ?? x.info;
+    const liveCheck = await checkJournalsInErp(db, cid, sinInfo.map((x) => x.asto_code ?? ""), fetch, connectionId);
+    if (liveCheck.ok) for (const x of sinInfo) x.info = liveCheck.asientos.get(x.asto_code!) ?? x.info;
   }
   if (sp.erp === "1" && sent.length) {
-    const live = await checkJournalsInErp(db, cid, sent.map((x) => x.asto_code ?? ""));
-    if (live.ok) {
-      for (const x of sent) if (x.asto_code && live.asientos.has(x.asto_code)) x.info = live.asientos.get(x.asto_code) ?? { estado: "NE", estado_nombre: "No está en el ERP" };
+    const liveCheck = await checkJournalsInErp(db, cid, sent.map((x) => x.asto_code ?? ""), fetch, connectionId);
+    if (liveCheck.ok) {
+      for (const x of sent) if (x.asto_code && liveCheck.asientos.has(x.asto_code)) x.info = liveCheck.asientos.get(x.asto_code) ?? { estado: "NE", estado_nombre: "No está en el ERP" };
       const raros = sent.filter((x) => (x.info?.estado ?? "MY") !== "MY").length;
       erpCheck = raros ? `${raros} ${raros === 1 ? "asiento no está mayorizado" : "asientos no están mayorizados"} en el ERP: revisa los marcados en rojo` : `Consultado en el ERP: los ${sent.length} asientos del mes están mayorizados`;
-    } else erpCheck = `No se pudo consultar el ERP: ${live.message}`;
+    } else erpCheck = `No se pudo consultar el ERP: ${liveCheck.message}`;
   }
-  // Asiento de cada movimiento (solo con 0063).
   const entryJournal = new Map<string, Sent>();
   if (asto && entries.length) {
     const byId = new Map(sent.map((x) => [x.id, x]));
-    const ej = ((await db.from("accounting_entries").select("id, erp_journal_id").eq("company_id", cid).gte("date", r.from).lte("date", r.to)
-      .not("erp_journal_id", "is", null).range(0, 4999)).data ?? []) as { id: string; erp_journal_id: string }[];
+    const ejQ = db.from("accounting_entries").select("id, erp_journal_id").eq("company_id", cid).gte("date", r.from).lte("date", r.to)
+      .not("erp_journal_id", "is", null);
+    const ej = ((await (connectionId ? ejQ.eq("connection_id", connectionId) : ejQ).range(0, 4999)).data ?? []) as { id: string; erp_journal_id: string }[];
     for (const x of ej) {
       const j = byId.get(x.erp_journal_id);
       if (j?.asto_code) entryJournal.set(x.id, j);
@@ -217,7 +220,7 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
               <SubmitButton pending="Marcando…" confirm="¿Marcar todos los diarios listos del mes como exportados? Sus movimientos ya no se volverán a armar.">Marcar el mes como exportado</SubmitButton>
             </form>
           )}
-          <Link href="/cuentas-contables">Cuentas contables</Link>
+          <Link href={connectionId ? `/cuentas-contables?conn=${connectionId}` : "/cuentas-contables"}>Cuentas contables</Link>
         </div>
       </details>
     </>
@@ -227,8 +230,11 @@ export default async function DiariosPage({ searchParams }: { searchParams: Prom
     <>
       <div className="page-head">
         <div>
-          <h1>Diarios contables</h1>
-          <p className="page-sub">Cada diario es un asiento en el ERP. Pulsa una fila para ver sus líneas, enviarlo, consultarlo o anularlo.</p>
+          <h1>
+            Diarios contables{" "}
+            {connectionCode && <ConnectionBadge code={connectionCode} name={activeConnection?.name} connections={connections} connectionId={connectionId} size="md" />}
+          </h1>
+          <p className="page-sub">Asientos exclusivos de la conexión activa ({activeConnection?.database_name ?? connectionCode ?? "ERP"}). Pulsa una fila para ver sus líneas, enviarlo, consultarlo o anularlo.</p>
         </div>
         {!missingTable && (
           <nav className="mes-nav" aria-label="Mes">

@@ -3,6 +3,7 @@ import { DashboardView, type PondRow } from "@/components/dashboard/DashboardVie
 import { computeCycleKpis, waterAlerts } from "@/lib/kpis";
 import { ejemplosCiclo, feedWeeks } from "@/lib/ejemplos";
 import { loadCyclesData, requireCompany } from "@/lib/data";
+import { resolveReportScope } from "@/lib/doc-ref";
 import { fetchAll } from "@/lib/costos-data";
 import { dayIn } from "@/lib/acciones";
 import { feedSignals, survivalSignals } from "@/lib/dashboard";
@@ -17,13 +18,15 @@ export const dynamic = "force-dynamic";
 // Datos del Inicio: carga los ciclos abiertos y calcula estado e indicadores de cada piscina.
 const ORDER: Record<Light, number> = { rojo: 0, amarillo: 1, verde: 2 };
 
-type Search = { ok?: string; estado?: string; ver?: string; camaronera?: string; piscina?: string };
+type Search = { ok?: string; estado?: string; ver?: string; camaronera?: string; piscina?: string; ambito?: string };
 type Farm = { id: string; code: string; name: string };
 
 export default async function Dashboard({ searchParams }: { searchParams: Promise<Search> }) {
   const sp = await searchParams;
-  const { supabase, membership } = await requireCompany();
+  const { supabase, membership, connectionId, connectionCode, activeConnection, connections, allConnections } = await requireCompany();
   const cid = membership.company_id;
+  const allCodes = allConnections.map((c) => c.code ?? c.name);
+  const scopeInfo = resolveReportScope(sp.ambito, connectionId, connectionCode, allConnections.length, allCodes);
   const ranges = rangesOf(membership.companies);
   const isAdmin = membership.role === "admin";
   const now = new Date();
@@ -52,7 +55,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   const closed = (closedRes.error ? [] : closedRes.data ?? []) as unknown as { id: string; pond_id: string; stocking_date: string; closed_at: string; ponds: { name: string } | null }[];
   const closedSamplings = !ownRef && closed.length && open.length ? readClosedSamplings(supabase, closed.map((c) => c.id)) : null;
   // Todos los ciclos abiertos en pocas consultas (antes eran 7 consultas por piscina).
-  const loadedById = await loadCyclesData(supabase, open.map((c) => c.id), { water: "recent" });
+  const loadedById = await loadCyclesData(supabase, open.map((c) => c.id), { water: "recent", connectionId: scopeInfo.filterConnId });
   const cycles = open.map((c): PondRow | null => {
     const loaded = loadedById.get(c.id);
     if (!loaded) return null;
@@ -114,6 +117,9 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
     <DashboardView
       company={membership.companies.name} day={day} rows={rows} farms={farms} ranges={ranges} isAdmin={isAdmin}
       ok={sp.ok} estado={sp.estado} ver={sp.ver} camaronera={sp.camaronera} piscina={sp.piscina}
+      scope={scopeInfo.scope} scopeLabel={scopeInfo.label} activeCode={connectionCode ?? "ERP"}
+      activeName={activeConnection?.name} activeConnectionId={connectionId}
+      connections={connections} allCodes={allCodes}
     />
   );
 }

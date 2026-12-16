@@ -47,7 +47,12 @@ export function lineStage(kind: "alimento" | "insumo" | undefined, sown: boolean
   return chosen === "10" ? "10" : "30";
 }
 
-export const issueLabel = (n: number | null | undefined) => (n ? `DA-${String(n).padStart(6, "0")}` : "DA-nuevo");
+export const issueLabel = (n: number | null | undefined, prefix?: string | null) => {
+  const pre = (prefix ?? "").trim().toUpperCase();
+  if (!n) return pre ? `${pre}-DA-nuevo` : "DA-nuevo";
+  const base = `DA-${String(n).padStart(6, "0")}`;
+  return pre ? `${pre}-${base}` : base;
+};
 
 /** Producto de la bodega, tal como lo da el ERP (la app no lo cambia). */
 export type StockItem = {

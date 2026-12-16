@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ConnectionBadge } from "@/components/ConnectionBadge";
 import { Drawer } from "@/components/Drawer";
 import { Flash } from "@/components/Flash";
 import { Ruta } from "@/components/Ruta";
@@ -18,7 +19,7 @@ type Search = { ok?: string; error?: string; nueva?: string; origen?: string; ca
 type Pond = { id: string; name: string; number: number | null; kind: string; farm_id: string | null };
 type Cy = { id: string; pond_id: string; start_date: string; stocking_date: string | null; larvae_stocked: number | null; closed_at: string | null; stocking_origin: string };
 type Line = { id: string; line_no: number; origin_cycle_id: string; dest_cycle_id: string; juveniles: number; pounds: number | string | null; share_pct: number | string; cost: number | string };
-type Transfer = { id: string; doc_number: number; date: string; basis: string; is_final?: boolean; notes: string | null; status: string; farm_id: string | null; void_reason: string | null; bio_transfer_lines: Line[] };
+type Transfer = { id: string; doc_number: number; doc_prefix?: string | null; date: string; basis: string; is_final?: boolean; notes: string | null; status: string; farm_id: string | null; void_reason: string | null; bio_transfer_lines: Line[] };
 
 /**
  * Transferir: los juveniles de uno o varios pre-criaderos pasan a una o varias piscinas. El costo acumulado del
@@ -26,18 +27,18 @@ type Transfer = { id: string; doc_number: number; date: string; basis: string; i
  */
 export default async function TransferenciasPage({ searchParams }: { searchParams: Promise<Search> }) {
   const { ok, error, nueva, origen, cam, ver } = await searchParams;
-  const { supabase, membership } = await requireCompany();
+  const { supabase, membership, connectionId, connectionCode, activeConnection, connections } = await requireCompany();
   const cid = membership.company_id;
   if (membership.role !== "admin") {
     return <div className="panel empty"><h1>Transferir</h1><p>Solo la administración registra transferencias.</p></div>;
   }
 
+  const trQ = supabase.from("bio_transfers").select("*, farm_id, void_reason, bio_transfer_lines(id, line_no, origin_cycle_id, dest_cycle_id, juveniles, pounds, share_pct, cost)").eq("company_id", cid);
   const [farmsRes, pondsRes, cyclesRes, trRes] = await Promise.all([
     supabase.from("farms").select("id, code, name").eq("company_id", cid).order("code"),
     supabase.from("ponds").select("id, name, number, kind, farm_id").eq("company_id", cid),
     supabase.from("cycles").select("id, pond_id, start_date, stocking_date, larvae_stocked, closed_at, stocking_origin").eq("company_id", cid),
-    supabase.from("bio_transfers").select("*, farm_id, void_reason, bio_transfer_lines(id, line_no, origin_cycle_id, dest_cycle_id, juveniles, pounds, share_pct, cost)")
-      .eq("company_id", cid).order("date", { ascending: false }).order("doc_number", { ascending: false }).limit(100),
+    (connectionId ? trQ.eq("connection_id", connectionId) : trQ).order("date", { ascending: false }).order("doc_number", { ascending: false }).limit(100),
   ]);
   if (trRes.error && (trRes.error.code === "42P01" || trRes.error.code === "PGRST205")) {
     return <div className="panel empty"><h1>Transferir</h1><p>Falta ejecutar la migración <code>0034_precriaderos_transferencias.sql</code> en Supabase.</p></div>;
@@ -63,7 +64,8 @@ export default async function TransferenciasPage({ searchParams }: { searchParam
     for (const s of (stages ?? []) as { id: string; parent_id: string }[]) cycleOfCenter.set(s.id, cycleOfCenter.get(s.parent_id)!);
     const ids = [...cycleOfCenter.keys()];
     if (ids.length) {
-      const { data: movs } = await supabase.from("cost_movements").select("cost_center_id, amount").in("cost_center_id", ids);
+      const movQ = supabase.from("cost_movements").select("cost_center_id, amount").in("cost_center_id", ids);
+      const { data: movs } = await (connectionId ? movQ.eq("connection_id", connectionId) : movQ);
       for (const m of (movs ?? []) as { cost_center_id: string; amount: number | string }[]) {
         const cy = cycleOfCenter.get(m.cost_center_id)!;
         costByCycle.set(cy, Math.round(((costByCycle.get(cy) ?? 0) + Number(m.amount)) * 100) / 100);
@@ -96,7 +98,10 @@ export default async function TransferenciasPage({ searchParams }: { searchParam
       <header className="page-head">
         <div>
           <Ruta label="Estructura" niveles={[{ valor: membership.companies.name }]} />
-          <h1>Transferir</h1>
+          <h1>
+            Transferir{" "}
+            {connectionCode && <ConnectionBadge code={connectionCode} name={activeConnection?.name} connections={connections} connectionId={connectionId} size="md" />}
+          </h1>
           <p className="page-sub">Juveniles del pre-criadero a las piscinas</p>
         </div>
         {origins.length > 0 && <div className="page-actions"><Link href="/transferencias?nueva=1" scroll={false} className="btn btn-sm">Nueva transferencia</Link></div>}
@@ -124,7 +129,7 @@ export default async function TransferenciasPage({ searchParams }: { searchParam
               <tbody>
                 {transfers.map((t) => (
                   <tr key={t.id}>
-                    <th scope="row"><Link href={`/transferencias?ver=${t.id}`} scroll={false} className="row-link">{transferLabel(t.doc_number)}</Link>
+                    <th scope="row"><Link href={`/transferencias?ver=${t.id}`} scroll={false} className="row-link">{transferLabel(t.doc_number, t.doc_prefix)}</Link>
                       {t.farm_id && <span className="cell-sub">{farmName.get(t.farm_id)}</span>}</th>
                     <td>{fmtDate(t.date)}</td>
                     <td className="hide-sm">{t.is_final === false ? "Parcial" : "Vaciado final"}</td>
@@ -148,7 +153,7 @@ export default async function TransferenciasPage({ searchParams }: { searchParam
       )}
 
       {detail && (
-        <Drawer title={`Transferencia ${transferLabel(detail.doc_number)}`} closeHref="/transferencias">
+        <Drawer title={`Transferencia ${transferLabel(detail.doc_number, detail.doc_prefix)}`} closeHref="/transferencias">
           <Flash ok={ok} error={error} />
           <p className="small-note">{fmtDate(detail.date)}{detail.farm_id && <> · {farmName.get(detail.farm_id)}</>} · {detail.is_final === false ? "Parcial" : "Vaciado final"} · costo repartido por {detail.basis === "libras" ? "libras" : "juveniles"}
             {detail.status === "anulada" && <> · <b>Anulada</b>{detail.void_reason && <> ({detail.void_reason})</>}</>}</p>

@@ -1,10 +1,13 @@
 import Link from "next/link";
+import { ConnectionBadge } from "@/components/ConnectionBadge";
 import { Drawer } from "@/components/Drawer";
 import { FarmPondSelects, FilterForm } from "@/components/FilterForm";
 import { Flash } from "@/components/Flash";
 import { GrowthChart } from "@/components/GrowthChart";
+import { ScopeToggle } from "@/components/ScopeToggle";
 import { Sparkline } from "@/components/Sparkline";
-import { IconFeed, IconField, IconSample, IconWater } from "@/components/icons";
+import { IconField, IconFeed, IconSample, IconWater } from "@/components/icons";
+import type { ReportScope } from "@/lib/doc-ref";
 import { accionHref, type Accion } from "@/lib/acciones";
 import { todayProgress, vsReference, type GrowthPoint, type Reference, type TodayFlags } from "@/lib/crecimiento";
 import { countPerLb, type Projection } from "@/lib/proyeccion";
@@ -62,6 +65,13 @@ type Props = {
   /** Filtros: camaronera (id) y piscina (id del ciclo). */
   camaronera?: string;
   piscina?: string;
+  scope?: ReportScope;
+  scopeLabel?: string;
+  activeCode?: string;
+  activeName?: string;
+  activeConnectionId?: string | null;
+  connections?: { id: string; code?: string | null; is_default?: boolean | null }[];
+  allCodes?: string[];
 };
 
 const FILTERS: { id: "todas" | Light; label: string }[] = [
@@ -81,7 +91,10 @@ const TODAY_ITEMS: { accion: Accion; label: string; when: string; icon: React.Re
 
 const refLabel = (r: Reference) => r.table ? "Referencia: curva de la empresa (Ajustes)" : `Referencia: ${r.samePond ? "mejor corrida anterior de esta piscina" : `mejor corrida de la finca (${r.pond})`}, sembrada el ${fmtDate(r.stocking)}`;
 
-export function DashboardView({ company, day, rows: allRows, farms, ranges, isAdmin, ok, estado, ver, camaronera, piscina }: Props) {
+export function DashboardView({
+  company, day, rows: allRows, farms, ranges, isAdmin, ok, estado, ver, camaronera, piscina,
+  scope = "active", scopeLabel, activeCode = "ERP", activeName, activeConnectionId, connections = [], allCodes = [],
+}: Props) {
   // Filtros de camaronera y piscina: todo el tablero se calcula con las piscinas que quedan.
   const farmId = farms.some((f) => f.id === camaronera) ? camaronera : undefined;
   const inFarm = farmId ? allRows.filter((r) => r.farmId === farmId) : allRows;
@@ -106,9 +119,10 @@ export function DashboardView({ company, day, rows: allRows, farms, ranges, isAd
     ? groupIds.map((id) => ({ id, label: id ? farmLabel.get(id) ?? "Camaronera" : "Sin camaronera", rows: visible.filter((r) => r.farmId === id) }))
     : [{ id: "todas", label: "", rows: visible }];
   const attention = count("rojo") + count("amarillo");
+  const ambitoParam = scope === "all" ? "todos" : undefined;
   const qs = (p: Record<string, string | undefined>) => {
     const u = new URLSearchParams();
-    Object.entries({ camaronera: farmId, piscina: pondId, ...p }).forEach(([k, v]) => v && u.set(k, v));
+    Object.entries({ camaronera: farmId, piscina: pondId, ambito: ambitoParam, ...p }).forEach(([k, v]) => v && u.set(k, v));
     const s = u.toString();
     return s ? `/?${s}` : "/";
   };
@@ -118,21 +132,44 @@ export function DashboardView({ company, day, rows: allRows, farms, ranges, isAd
     <div className="dash">
       <header className="page-head">
         <div>
-          <h1>Inicio</h1>
-          <p className="page-sub">{company} · {fmtDate(day)} · {rows.length} {rows.length === 1 ? "piscina" : "piscinas"} en cultivo{rows.length !== allRows.length ? ` de ${allRows.length}` : ""}</p>
+          <h1>
+            Inicio{" "}
+            {scope === "all"
+              ? <ConnectionBadge code={allCodes.join(" + ")} tone="all" size="md" />
+              : activeConnectionId
+                ? <ConnectionBadge code={activeCode} name={activeName} connections={connections} connectionId={activeConnectionId} size="md" />
+                : null}
+          </h1>
+          <p className="page-sub">
+            {company}{scopeLabel ? ` · ${scopeLabel}` : ""} · {fmtDate(day)} · {rows.length} {rows.length === 1 ? "piscina" : "piscinas"} en cultivo{rows.length !== allRows.length ? ` de ${allRows.length}` : ""}
+          </p>
         </div>
-        <div className="page-actions">
-          <a href="/exportar" className="btn btn-ghost btn-sm">Exportar Excel</a>
+        <div className="page-actions" style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", alignItems: "center" }}>
+          <ScopeToggle
+            basePath="/"
+            params={{ camaronera: farmId, piscina: pondId, estado: estadoParam }}
+            scope={scope}
+            activeCode={activeCode}
+            allCodes={allCodes}
+          />
+          <a href={ambitoParam ? "/exportar?ambito=todos" : "/exportar"} className="btn btn-ghost btn-sm">Exportar Excel</a>
           <Link href="/registrar" prefetch={false} className="btn btn-sm"><IconField size={18} /><span>Registrar</span></Link>
         </div>
       </header>
       <Flash ok={ok} />
 
+      {scope === "all" && (
+        <div className="scope-banner" role="status">
+          <span><b>Vista consolidada ({allCodes.join(" + ")}) · Solo lectura:</b> agrega costos, alimento y cosechas de todas las conexiones (muestreos y agua son globales).</span>
+        </div>
+      )}
+
       {allRows.length > 1 && (
-        <FilterForm key={`${farmId ?? ""}|${pondId ?? ""}|${estadoParam ?? ""}`} label="Filtrar el tablero">
+        <FilterForm key={`${farmId ?? ""}|${pondId ?? ""}|${estadoParam ?? ""}|${ambitoParam ?? ""}`} label="Filtrar el tablero">
+          {ambitoParam && <input type="hidden" name="ambito" value={ambitoParam} />}
           <FarmPondSelects farms={farms} ponds={allRows.map((r) => ({ id: r.id, name: r.pond, farmId: r.farmId }))} farmId={farmId} pondId={pondId} />
           {estadoParam && <input type="hidden" name="estado" value={estadoParam} />}
-          {(farmId || pondId) && <div className="form-end"><Link href={estadoParam ? `/?estado=${estadoParam}` : "/"} scroll={false} className="btn btn-ghost">Quitar filtros</Link></div>}
+          {(farmId || pondId) && <div className="form-end"><Link href={qs({ camaronera: undefined, piscina: undefined, estado: estadoParam })} scroll={false} className="btn btn-ghost">Quitar filtros</Link></div>}
         </FilterForm>
       )}
 

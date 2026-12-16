@@ -14,16 +14,16 @@ const chunks = <T>(xs: T[]) => Array.from({ length: Math.ceil(xs.length / CHUNK)
 /**
  * Cuadre de producción con costos: las mismas corridas y filtros de Producción, con lo cargado en el libro de costos,
  * lo llevado a las cosechas, los ajustes, el saldo en la piscina, los diarios y el ingreso 005 de cada cosecha en el ERP.
- * `missing` = falta la migración 0051 (o la 0048).
+ * `connectionId = null` devuelve el consolidado (AZ + PL).
  */
-export async function loadCuadre(db: Db, cid: string, sp: ProdSearch) {
-  const p = await loadProduccion(db, cid, sp);
+export async function loadCuadre(db: Db, cid: string, sp: ProdSearch, connectionId: string | null = null) {
+  const p = await loadProduccion(db, cid, sp, connectionId);
   const ids = p.corridas.map((c) => c.id);
 
   const rpcRows: CuadreRpc[] = [];
   let missing = false;
   for (const part of chunks(ids)) {
-    const r = await db.rpc("cuadre_corridas", { p_cycles: part });
+    const r = await db.rpc("cuadre_corridas", { p_cycles: part, p_connection: connectionId });
     if (r.error) { missing = true; break; }
     rpcRows.push(...((r.data ?? []) as CuadreRpc[]));
   }
@@ -33,28 +33,31 @@ export async function loadCuadre(db: Db, cid: string, sp: ProdSearch) {
   const erp = new Map<string, ErpIn>();
   if (!missing) {
     for (const part of chunks(ids)) {
-      const r = await db.from("harvests").select("id, cycle_id, doc_number, date, pounds, harvest_type, presentation, cost, legacy, voided_at").in("cycle_id", part).is("voided_at", null);
+      const hq = db.from("harvests").select("id, cycle_id, doc_number, doc_prefix, connection_id, date, pounds, harvest_type, presentation, cost, legacy, voided_at").in("cycle_id", part).is("voided_at", null);
+      const r = await (connectionId ? hq.eq("connection_id", connectionId) : hq);
       if (r.error) { missing = true; break; }
       harvests.push(...((r.data ?? []) as (CosechaIn & { cycle_id: string })[]));
     }
     const hids = harvests.map((h) => h.id);
     for (const part of chunks(hids)) {
+      const dq = db.from("accounting_entries").select("source_id, total_debit, status, exported_at").eq("company_id", cid).eq("source", "cosecha").in("source_id", part);
+      const eq = db.from("erp_inventory_sync").select("harvest_id, status, message, erp_tran, erp_num_sec, erp_num_comp, erp_voided_at, erp_total, erp_lines").in("harvest_id", part);
       const [d, e] = await Promise.all([
-        db.from("accounting_entries").select("source_id, total_debit, status, exported_at").eq("company_id", cid).eq("source", "cosecha").in("source_id", part),
-        db.from("erp_inventory_sync").select("harvest_id, status, message, erp_tran, erp_num_sec, erp_num_comp, erp_voided_at, erp_total, erp_lines").in("harvest_id", part),
+        connectionId ? dq.eq("connection_id", connectionId) : dq,
+        connectionId ? eq.eq("connection_id", connectionId) : eq,
       ]);
       for (const x of (d.data ?? []) as DiarioIn[]) if (x.status !== "anulado") diarios.set(x.source_id, x);
       for (const x of (e.error ? [] : e.data ?? []) as ErpIn[]) erp.set(x.harvest_id, x);
     }
   }
-  const settings = missing ? null : await invSettings(db, cid);
-  // Lo que el libro tiene fuera de las corridas de piscina (migración 0052; sin ella, nada).
+  const settings = missing ? null : await invSettings(db, cid, connectionId);
+  // Lo que el libro tiene fuera de las corridas de piscina (`p_connection = null` suma consolidado AZ + PL).
   type Fuera = { code: string; name: string; kind: string; saldo: number | string };
-  const fueraRes = missing ? null : await db.rpc("cuadre_fuera_corridas", { cid });
+  const fueraRes = missing ? null : await db.rpc("cuadre_fuera_corridas", { cid, p_connection: connectionId });
   const fuera = (fueraRes && !fueraRes.error ? (fueraRes.data ?? []) as Fuera[] : []).map((f) => ({ ...f, saldo: Number(f.saldo) || 0 }));
   const has0052 = !!fueraRes && !fueraRes.error;
-  // Libro de costos por camaronera hasta la fecha «hasta» (migración 0054; sin ella, null).
-  const libroRes = missing ? null : await db.rpc("cuadre_libro", { cid, hasta: p.hasta });
+  // Libro de costos por camaronera hasta la fecha «hasta» (`p_connection = null` suma consolidado AZ + PL).
+  const libroRes = missing ? null : await db.rpc("cuadre_libro", { cid, hasta: p.hasta, p_connection: connectionId });
   const libro = libroRes && !libroRes.error ? libroPorCamaronera((libroRes.data ?? []) as LibroRpc[], p.farmLabel) : null;
 
   const rpcBy = new Map(rpcRows.map((r) => [r.cycle_id, r]));

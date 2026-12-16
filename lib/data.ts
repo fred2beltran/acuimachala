@@ -203,31 +203,42 @@ type HarvestRow = Harvest & RowMeta & {
 type ExpenseRow = Expense & RowMeta & { date?: string };
 type WaterRow = WaterReading & RowMeta;
 
-export async function loadCycleData(supabase: Db, cycleId: string, opts: { allWater?: boolean } = {}) {
+export async function loadCycleData(supabase: Db, cycleId: string, opts: { allWater?: boolean; connectionId?: string | null } = {}) {
+  const connId = opts.connectionId ?? null;
+  const feedQ = supabase.from("feedings").select("*").eq("cycle_id", cycleId);
+  const harvQ = supabase.from("harvests").select("*").eq("cycle_id", cycleId);
+  const expQ = supabase.from("expenses").select("*").eq("cycle_id", cycleId);
   const [cycle, feedings, samplings, harvests, expenses, water, indirect, transfer, ledger] = await Promise.all([
     // Con la camaronera de la piscina, para la ruta Empresa › Camaronera › Piscina › Corrida › Etapa.
     supabase.from("cycles").select("*, ponds(name, hectares, farm_id, farms(code, name))").eq("id", cycleId).single(),
-    supabase.from("feedings").select("*").eq("cycle_id", cycleId).order("date", { ascending: false }),
+    (connId ? feedQ.eq("connection_id", connId) : feedQ).order("date", { ascending: false }),
     supabase.from("samplings").select("*").eq("cycle_id", cycleId).order("date", { ascending: false }),
-    supabase.from("harvests").select("*").eq("cycle_id", cycleId).order("date", { ascending: false }),
-    supabase.from("expenses").select("*").eq("cycle_id", cycleId).order("date", { ascending: false }),
+    (connId ? harvQ.eq("connection_id", connId) : harvQ).order("date", { ascending: false }),
+    (connId ? expQ.eq("connection_id", connId) : expQ).order("date", { ascending: false }),
     supabase.from("water_readings").select("*").eq("cycle_id", cycleId).order("taken_at", { ascending: false }).limit(opts.allWater ? 10000 : 200),
-    // Costos indirectos prorrateados a este ciclo (migración 0013; sin ella, 0).
-    supabase.rpc("cycle_indirect_cost", { p_cycle: cycleId }),
+    // Costos indirectos prorrateados a este ciclo (p_connection = null suma consolidado AZ + PL).
+    supabase.rpc("cycles_indirect_cost", { p_cycles: [cycleId], p_connection: connId }),
     // Costo de juveniles recibidos (+) o enviados (−) por transferencias (migración 0034; sin ella, 0).
     supabase.rpc("cycles_transfer_cost", { p_cycles: [cycleId] }),
-    // Costo total del libro de costos (migración 0052; sin ella, la suma de arriba).
-    supabase.rpc("cycles_ledger_cost", { p_cycles: [cycleId] }),
+    // Costo total del libro de costos (p_connection = null suma consolidado AZ + PL).
+    supabase.rpc("cycles_ledger_cost", { p_cycles: [cycleId], p_connection: connId }),
   ]);
   if (cycle.error || !cycle.data) return null;
+  const rawCycle = cycle.data as unknown as RawCycleRow;
+  // En modo segregado, si la larva pertenece a otra conexión, el costo de larva en esta conexión es 0.
+  const effectiveCycle: RawCycleRow =
+    connId && rawCycle.larvae_connection_id && rawCycle.larvae_connection_id !== connId
+      ? { ...rawCycle, larvae_cost: 0 }
+      : rawCycle;
+  const indVal = !indirect.error && Array.isArray(indirect.data) ? Number((indirect.data as { total: number | string }[])[0]?.total ?? 0) : 0;
   const ledgerRow = !ledger.error && Array.isArray(ledger.data) ? (ledger.data as { total: number | string }[])[0] : undefined;
-  return buildCycle(cycle.data as unknown as RawCycleRow, {
+  return buildCycle(effectiveCycle, {
     feedings: (feedings.data ?? []) as unknown as FeedingRow[],
     samplings: (samplings.data ?? []) as unknown as SamplingRow[],
     harvests: (harvests.data ?? []) as unknown as HarvestRow[],
     expenses: (expenses.data ?? []) as unknown as ExpenseRow[],
     water: (water.data ?? []) as unknown as WaterRow[],
-  }, indirect.error ? 0 : Number(indirect.data ?? 0),
+  }, indVal,
   !transfer.error && Array.isArray(transfer.data) ? Number((transfer.data as { total: number | string }[])[0]?.total ?? 0) : 0,
   ledgerRow ? Number(ledgerRow.total ?? 0) : null);
 }
@@ -246,7 +257,12 @@ const CHUNK = 25;
  * (en lotes de ciclos y páginas de 1000 filas) en vez de 7 consultas por ciclo.
  * `water: "recent"` trae las lecturas de agua recientes (lo que usa el Inicio); `"none"`, ninguna.
  */
-export async function loadCyclesData(supabase: Db, cycleIds: string[], opts: { water?: "recent" | "none" } = {}): Promise<Map<string, LoadedCycle>> {
+export async function loadCyclesData(
+  supabase: Db,
+  cycleIds: string[],
+  opts: { water?: "recent" | "none"; connectionId?: string | null } = {},
+): Promise<Map<string, LoadedCycle>> {
+  const connId = opts.connectionId ?? null;
   const out = new Map<string, LoadedCycle>();
   const ids = [...new Set(cycleIds)];
   if (ids.length === 0) return out;
@@ -263,10 +279,11 @@ export async function loadCyclesData(supabase: Db, cycleIds: string[], opts: { w
     return m;
   };
   // Lee una tabla para todos los ciclos, por lotes en paralelo y paginando cada lote.
-  const readAll = async <T extends RowMeta>(table: string, dateCol: string, minDate?: [string, string]) => {
+  const readAll = async <T extends RowMeta>(table: string, dateCol: string, minDate?: [string, string], filterConn?: string | null) => {
     const parts = await Promise.all(chunks.map((chunk) =>
       fetchAll<T>((a, b) => {
-        const base = supabase.from(table).select("*").in("cycle_id", chunk);
+        let base = supabase.from(table).select("*").in("cycle_id", chunk);
+        if (filterConn) base = base.eq("connection_id", filterConn);
         const filtered = minDate ? base.gte(minDate[0], minDate[1]) : base;
         return filtered.order(dateCol, { ascending: false }).order("id").range(a, b) as unknown as PromiseLike<{ data: T[] | null; error: { message: string } | null }>;
       }).catch(() => [] as T[]),
@@ -277,14 +294,15 @@ export async function loadCyclesData(supabase: Db, cycleIds: string[], opts: { w
   const since = new Date(Date.now() - WATER_DAYS * 86_400_000);
   const [cycleParts, feedings, samplings, harvests, expenses, water, indirect, transfers, ledger] = await Promise.all([
     Promise.all(chunks.map(async (chunk) => (await supabase.from("cycles").select("*, ponds(name, hectares)").in("id", chunk)).data ?? [])),
-    readAll<FeedingRow>("feedings", "date"),
+    readAll<FeedingRow>("feedings", "date", undefined, connId),
+    // Muestreos y agua son siempre globales (sin aislamiento por conexión).
     readAll<SamplingRow>("samplings", "date"),
-    readAll<HarvestRow>("harvests", "date"),
-    readAll<ExpenseRow>("expenses", "date"),
+    readAll<HarvestRow>("harvests", "date", undefined, connId),
+    readAll<ExpenseRow>("expenses", "date", undefined, connId),
     opts.water === "recent" ? readAll<WaterRow>("water_readings", "taken_at", ["taken_at", since.toISOString()]) : Promise.resolve(new Map<string, WaterRow[]>()),
-    loadIndirectCosts(supabase, chunks),
+    loadIndirectCosts(supabase, chunks, connId),
     loadTransferCosts(supabase, chunks),
-    loadLedgerCosts(supabase, chunks),
+    loadLedgerCosts(supabase, chunks, connId),
   ]);
   const cycles = cycleParts.flat() as unknown as RawCycleRow[];
 
@@ -300,7 +318,11 @@ export async function loadCyclesData(supabase: Db, cycleIds: string[], opts: { w
   }
 
   for (const c of cycles) {
-    const built = buildCycle(c, {
+    const effectiveCycle: RawCycleRow =
+      connId && c.larvae_connection_id && c.larvae_connection_id !== connId
+        ? { ...c, larvae_cost: 0 }
+        : c;
+    const built = buildCycle(effectiveCycle, {
       feedings: feedings.get(c.id) ?? [],
       samplings: samplings.get(c.id) ?? [],
       harvests: harvests.get(c.id) ?? [],
@@ -312,11 +334,11 @@ export async function loadCyclesData(supabase: Db, cycleIds: string[], opts: { w
   return out;
 }
 
-/** Costos indirectos de varios ciclos: una consulta por lote (migración 0025) o, sin ella, una por ciclo. */
-async function loadIndirectCosts(supabase: Db, chunks: string[][]) {
+/** Costos indirectos de varios ciclos: una consulta por lote; `connectionId = null` devuelve el consolidado (AZ + PL). */
+async function loadIndirectCosts(supabase: Db, chunks: string[][], connectionId: string | null = null) {
   const out = new Map<string, number>();
   await Promise.all(chunks.map(async (chunk) => {
-    const batch = await supabase.rpc("cycles_indirect_cost", { p_cycles: chunk });
+    const batch = await supabase.rpc("cycles_indirect_cost", { p_cycles: chunk, p_connection: connectionId });
     if (!batch.error) {
       for (const r of (batch.data ?? []) as { cycle_id: string; total: number | string }[]) out.set(r.cycle_id, Number(r.total ?? 0));
       return;
@@ -341,10 +363,10 @@ async function loadTransferCosts(supabase: Db, chunks: string[][]) {
   return out;
 }
 
-/** Costo total de cada ciclo según el libro de costos (migración 0052); null si falta la migración. */
-async function loadLedgerCosts(supabase: Db, chunks: string[][]) {
+/** Costo total de cada ciclo según el libro de costos; `connectionId = null` devuelve el consolidado (AZ + PL). */
+async function loadLedgerCosts(supabase: Db, chunks: string[][], connectionId: string | null = null) {
   const out = new Map<string, number>();
-  const res = await Promise.all(chunks.map((chunk) => supabase.rpc("cycles_ledger_cost", { p_cycles: chunk })));
+  const res = await Promise.all(chunks.map((chunk) => supabase.rpc("cycles_ledger_cost", { p_cycles: chunk, p_connection: connectionId })));
   if (res.some((r) => r.error || !Array.isArray(r.data))) return null;
   for (const r of res) for (const x of (r.data ?? []) as { cycle_id: string; total: number | string }[]) out.set(x.cycle_id, Number(x.total ?? 0));
   return out;

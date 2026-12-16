@@ -24,7 +24,7 @@ const ACTION_LABEL: Record<string, string> = {
 export default async function DescargoPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; error?: string; n?: string; erp?: string }> }) {
   const { id } = await params;
   const sp = await searchParams;
-  const { supabase: db, membership, user, connectionId } = await requireCompany();
+  const { supabase: db, membership, user, connectionId, connectionCode, allConnections } = await requireCompany();
   const cid = membership.company_id;
   const isAdmin = membership.role === "admin";
   const isNew = id === "nuevo";
@@ -103,18 +103,19 @@ export default async function DescargoPage({ params, searchParams }: { params: P
   const lines: IssueLine[] = ((linesRes.data ?? []) as Record<string, any>[]).map(toLine);
   const status: IssueStatus = issue?.status ?? "borrador";
 
-  // «Repetir el último descargo»: el último grabado de cada camaronera (y el último de todos).
+  // «Repetir el último descargo»: el último grabado de cada camaronera en la conexión activa.
   let lastIssues: LastIssue[] = [];
   if (status === "borrador" && lines.length === 0) {
-    const recent = await db.from("feed_issues").select("id, doc_number, date, farm_id").eq("company_id", cid)
-      .in("status", ["confirmado", "contabilizado"]).order("confirmed_at", { ascending: false }).limit(40);
-    const picked: { id: string; doc_number: number; date: string; farm_id: string | null }[] = [];
-    for (const r of (recent.data ?? []) as { id: string; doc_number: number; date: string; farm_id: string | null }[])
+    const recentQ = db.from("feed_issues").select("id, doc_number, doc_prefix, date, farm_id").eq("company_id", cid)
+      .in("status", ["confirmado", "contabilizado"]);
+    const recent = await (connectionId ? recentQ.eq("connection_id", connectionId) : recentQ).order("confirmed_at", { ascending: false }).limit(40);
+    const picked: { id: string; doc_number: number; doc_prefix?: string | null; date: string; farm_id: string | null }[] = [];
+    for (const r of (recent.data ?? []) as { id: string; doc_number: number; doc_prefix?: string | null; date: string; farm_id: string | null }[])
       if (!picked.length || !picked.some((x) => x.farm_id === r.farm_id)) picked.push(r);
     if (picked.length) {
       const ls = await db.from("feed_issue_lines").select("*").in("issue_id", picked.map((x) => x.id)).order("line_no");
       lastIssues = picked.map((x) => ({
-        farm_id: x.farm_id, doc_number: x.doc_number, date: x.date,
+        farm_id: x.farm_id, doc_number: x.doc_number, doc_prefix: x.doc_prefix, date: x.date,
         lines: ((ls.data ?? []) as Record<string, any>[]).filter((l) => l.issue_id === x.id).map(toLine),
       }));
     }
@@ -156,19 +157,29 @@ export default async function DescargoPage({ params, searchParams }: { params: P
 
   const hist = (histRes.data ?? []) as { id: number; action: string; changed_by: string | null; changed_at: string; new_data: any }[];
 
+  const issueConn = effectiveConn ? allConnections.find((c) => c.id === effectiveConn) : null;
+  const effectiveCode = issueConn?.code ?? connectionCode;
+  const crossConnection = !!(issue?.connection_id && connectionId && issue.connection_id !== connectionId);
+
   return (
     <>
       <Flash ok={sp.ok} error={sp.error} />
-      {!isNew && warehouses.length === 0 && <p className="flash flash-error">No hay bodegas: un administrador debe crearlas en Bodega › Ajustes.</p>}
+      {crossConnection && (
+        <section className="notice amarillo" role="status">
+          <p><b>Firewall ERP · Otra conexión ({effectiveCode}):</b> este descargo pertenece a <b>{effectiveCode}</b>, mientras tu sesión está en <b>{connectionCode}</b>. Cambia de conexión arriba para editarlo, anularlo o enviarlo al ERP.</p>
+        </section>
+      )}
+      {!isNew && warehouses.length === 0 && <p className="flash flash-error">No hay bodegas: un administrador debe crearlas en Configuración ERP.</p>}
       <DescargoForm
         key={`${id}-${effectiveConn ?? ""}-${sp.n ?? ""}-${sp.ok ?? ""}`}
         companyId={cid}
         connectionId={effectiveConn}
+        connectionCode={effectiveCode}
         userId={user.id}
         userLabel={user.email ?? "Tú"}
         isAdmin={isAdmin}
         today={dayIn()}
-        issue={issue ? { id: issue.id, doc_number: issue.doc_number, status, created_by: issue.created_by, requested_by_label: members.get(issue.requested_by) ?? "—" } : null}
+        issue={issue ? { id: issue.id, doc_number: issue.doc_number, doc_prefix: issue.doc_prefix ?? "", status, created_by: issue.created_by, requested_by_label: members.get(issue.requested_by) ?? "—" } : null}
         initialHeader={header}
         initialLines={lines}
         warehouses={warehouses}
@@ -181,7 +192,7 @@ export default async function DescargoPage({ params, searchParams }: { params: P
         prorrateaCodes={prorrateaCodes((prorrRes.error ? [] : prorrRes.data ?? []) as { product_code: string; movement: string; prorratea: boolean }[])}
       />
 
-      {issue && (status === "borrador" || (status === "confirmado" && isAdmin) || (status === "contabilizado" && isAdmin && inErp)) && (isAdmin || issue.created_by === user.id) && (
+      {!crossConnection && issue && (status === "borrador" || (status === "confirmado" && isAdmin) || (status === "contabilizado" && isAdmin && inErp)) && (isAdmin || issue.created_by === user.id) && (
         <section className="panel">
           <div className="panel-head"><h2>Anular</h2></div>
           <p className="panel-note">
@@ -194,7 +205,7 @@ export default async function DescargoPage({ params, searchParams }: { params: P
           <form action={voidIssueAction} className="inline panel-body">
             <input type="hidden" name="id" value={issue.id} />
             <label>Motivo<input name="reason" required maxLength={200} placeholder="Ej. piscina equivocada" /></label>
-            <SubmitButton className="danger-ghost" pending="Anulando…" confirm={`¿Anular ${issueLabel(issue.doc_number)}? No se puede deshacer.`}>Anular descargo</SubmitButton>
+            <SubmitButton className="danger-ghost" pending="Anulando…" confirm={`¿Anular ${issueLabel(issue.doc_number, issue.doc_prefix)}? No se puede deshacer.`}>Anular descargo</SubmitButton>
           </form>
         </section>
       )}
@@ -211,7 +222,7 @@ export default async function DescargoPage({ params, searchParams }: { params: P
                   {issue.confirmed_at && <><dt>Grabado</dt><dd>{fmtDateTime(issue.confirmed_at)} · {members.get(issue.confirmed_by) ?? "—"}</dd></>}
                   {issue.posted_at && <><dt>Contabilizado</dt><dd>{fmtDateTime(issue.posted_at)} · egreso ERP <b>{issue.erp_doc}</b></dd></>}
                   {issue.voided_at && <><dt>Anulado</dt><dd>{fmtDateTime(issue.voided_at)} · {members.get(issue.voided_by) ?? "—"} · {issue.void_reason}</dd></>}
-                  <dt>Qué generó</dt><dd>Registros de alimento en cada piscina ({issueLabel(issue.doc_number)}), costo de insumos en la etapa de la corrida y diario contable.</dd>
+                  <dt>Qué generó</dt><dd>Registros de alimento en cada piscina ({issueLabel(issue.doc_number, issue.doc_prefix)}), costo de insumos en la etapa de la corrida y diario contable.</dd>
                 </dl>
               )}
 

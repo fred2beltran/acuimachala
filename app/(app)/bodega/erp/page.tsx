@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { ConnectionBadge } from "@/components/ConnectionBadge";
 import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { requireCompany } from "@/lib/data";
@@ -40,15 +41,18 @@ const q = (v: number) => v.toLocaleString("es-EC", { maximumFractionDigits: 4 })
  */
 export default async function EgresosErpPage({ searchParams }: { searchParams: Promise<Search> }) {
   const sp = await searchParams;
-  const { supabase: db, membership } = await requireCompany();
+  const { supabase: db, membership, connectionId, connectionCode, activeConnection, connections } = await requireCompany();
   if (membership.role !== "admin") redirect("/bodega");
   const cid = membership.company_id;
 
-  // Costo recalculado por el ERP (0044): se relee solo cada 30 minutos al abrir esta pantalla.
-  const pre = await invSettings(db, cid);
-  const costs = pre && pre.mode !== "apagado" ? await checkErpCosts(db, cid) : null;
+  // Costo recalculado por el ERP (0044): se relee solo cada 30 minutos al abrir esta pantalla, estrictamente en la conexión activa.
+  const pre = await invSettings(db, cid, connectionId);
+  const costs = pre && pre.mode !== "apagado" ? await checkErpCosts(db, cid, { connectionId }) : null;
   const cols = "id, source, issue_id, cycle_id, reference, status, message, created_cedula, created_at, attempts, last_try_at, erp_tran, erp_num_comp, erp_num_sec, erp_total";
-  const list = (c: string) => db.from("erp_inventory_sync").select(c).eq("company_id", cid).order("created_at", { ascending: false }).range(0, 1999);
+  const list = (c: string) => {
+    const q = db.from("erp_inventory_sync").select(c).eq("company_id", cid);
+    return (connectionId ? q.eq("connection_id", connectionId) : q).order("created_at", { ascending: false }).range(0, 1999);
+  };
   let res: { data: unknown[] | null; error: { code?: string } | null } = await list(`${cols}, cost_changed_at, cost_alert, harvest_id`);
   if (res.error) res = await list(`${cols}, cost_changed_at, cost_alert`);
   const has0044 = !res.error;
@@ -56,11 +60,13 @@ export default async function EgresosErpPage({ searchParams }: { searchParams: P
   const missing = res.error && ["42P01", "PGRST205"].includes(res.error.code ?? "");
   const rows = (res.data ?? []) as unknown as Row[];
   const settings = missing ? null : pre;
+  const changesQ = db.from("erp_cost_changes").select("id, sync_id, source, issue_id, cycle_id, item_code, item_name, qty, old_unit_cost, new_unit_cost, old_amount, new_amount, status, reason, detected_at").eq("company_id", cid);
   const [changesRes, checkedRes] = has0044
     ? await Promise.all([
-        db.from("erp_cost_changes").select("id, sync_id, source, issue_id, cycle_id, item_code, item_name, qty, old_unit_cost, new_unit_cost, old_amount, new_amount, status, reason, detected_at")
-          .eq("company_id", cid).order("detected_at", { ascending: false }).limit(50),
-        db.from("inventory_settings").select("erp_cost_checked_at").eq("company_id", cid).maybeSingle(),
+        (connectionId ? changesQ.eq("connection_id", connectionId) : changesQ).order("detected_at", { ascending: false }).limit(50),
+        connectionId
+          ? db.from("erp_connection_settings").select("erp_cost_checked_at").eq("company_id", cid).eq("connection_id", connectionId).maybeSingle()
+          : db.from("inventory_settings").select("erp_cost_checked_at").eq("company_id", cid).maybeSingle(),
       ])
     : [null, null];
   const changes = (changesRes?.data ?? []) as Change[];
@@ -79,8 +85,9 @@ export default async function EgresosErpPage({ searchParams }: { searchParams: P
   const pendRows = rows.filter((r) => (r.status === "pendiente" || r.status === "error") && rowMode(r) !== "apagado");
   const pending = pendRows.length;
   const sendable = pendRows.filter((r) => rowMode(r) === "activo").length;
-  const preview = sp.vista === "1" && pending > 0 ? await syncIssues(db, cid, { preview: true }) : null;
+  const preview = sp.vista === "1" && pending > 0 ? await syncIssues(db, cid, { preview: true, connectionId }) : null;
   const base = `/bodega/erp${sp.estado ? `?estado=${sp.estado}` : ""}`;
+  const erpCfgHref = connectionId ? `/ajustes/erp?conn=${connectionId}&tab=integracion` : "/ajustes/erp?tab=integracion";
   const href = (r: Row) => (r.issue_id ? `/bodega/descargo/${r.issue_id}` : r.cycle_id ? `/ciclos/${r.cycle_id}`
     : r.harvest_id && harvestCycle.get(r.harvest_id) ? `/ciclos/${harvestCycle.get(r.harvest_id)}` : null);
 
@@ -88,8 +95,11 @@ export default async function EgresosErpPage({ searchParams }: { searchParams: P
     <>
       <div className="page-head">
         <div>
-          <h1>Bodega</h1>
-          <p className="page-sub">Descargos y siembras grabados en el ERP como egreso de bodega, y cosechas como ingreso de producción, uno por uno en el momento de grabarlos. Lo que falla queda aquí con su motivo.</p>
+          <h1>
+            Bodega · En el ERP{" "}
+            {connectionCode && <ConnectionBadge code={connectionCode} name={activeConnection?.name} connections={connections} connectionId={connectionId} size="md" />}
+          </h1>
+          <p className="page-sub">Movimientos de inventario sincronizados únicamente con el ERP de la conexión activa ({activeConnection?.database_name ?? connectionCode ?? "ERP"}).</p>
         </div>
       </div>
       <BodegaTabs active="erp" isAdmin />
@@ -101,12 +111,12 @@ export default async function EgresosErpPage({ searchParams }: { searchParams: P
         <>
           <section className="panel" aria-labelledby="envio">
             <header className="panel-head">
-              <h2 id="envio">Envío al ERP</h2>
+              <h2 id="envio">Envío al ERP ({connectionCode ?? "ERP"})</h2>
               <span className={`status ${settings.mode === "activo" ? "verde" : settings.mode === "vista_previa" ? "amarillo" : "neutral"}`}>{INV_MODE_LABEL[settings.mode]}</span>
             </header>
-            <p className="panel-body muted">Descargos y siembras: egreso {settings.tran} · tablas <code>saeminv</code> y <code>saedmov</code>. El modo y la transacción se cambian en <Link href="/ajustes#egresos-erp">Ajustes › Descargos en el ERP</Link>.</p>
+            <p className="panel-body muted">Descargos y siembras: egreso {settings.tran} · tablas <code>saeminv</code> y <code>saedmov</code>. El modo y la transacción se cambian en <Link href={erpCfgHref}>Configuración ERP › Inventario y centros</Link>.</p>
             {settings.ingMode && (
-              <p className="panel-body muted">Cosechas: ingreso {settings.ingTran} a la bodega {settings.ingBodega} · <span className={`status ${settings.ingMode === "activo" ? "verde" : settings.ingMode === "vista_previa" ? "amarillo" : "neutral"}`}>{ING_MODE_LABEL[settings.ingMode]}</span>. Se cambia en <Link href="/ajustes#cosecha-erp">Ajustes › Cosecha en el ERP</Link>.</p>
+              <p className="panel-body muted">Cosechas: ingreso {settings.ingTran} a la bodega {settings.ingBodega} · <span className={`status ${settings.ingMode === "activo" ? "verde" : settings.ingMode === "vista_previa" ? "amarillo" : "neutral"}`}>{ING_MODE_LABEL[settings.ingMode]}</span>. Se cambia en <Link href={erpCfgHref}>Configuración ERP › Inventario y centros</Link>.</p>
             )}
             <div className="panel-actions">
               {pending > 0 && <Link className="btn btn-ghost" href={`${base}${base.includes("?") ? "&" : "?"}vista=1`} scroll={false}>Ver vista previa</Link>}
