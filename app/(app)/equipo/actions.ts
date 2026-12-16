@@ -27,10 +27,64 @@ export async function cancelInvitation(id: string) {
 
 export async function changeRole(userId: string, f: FormData) {
   const { supabase, membership } = await requireCompany();
+  if (membership.role !== "admin") back("Solo un administrador puede cambiar roles");
   const role = f.get("role") === "admin" ? "admin" : "campo";
   const { error } = await supabase.from("memberships").update({ role }).eq("company_id", membership.company_id).eq("user_id", userId);
   if (error) back(error.message);
   revalidatePath(PATH);
+}
+
+/** Define la conexión ERP por defecto al ingresar y las conexiones autorizadas para un miembro. */
+export async function updateMemberConnections(userId: string, f: FormData) {
+  const { supabase, membership, allConnections } = await requireCompany();
+  if (membership.role !== "admin") back("Solo un administrador puede cambiar las conexiones del equipo");
+  const cid = membership.company_id;
+  const validIds = new Set(allConnections.map((c) => c.id));
+  if (validIds.size === 0) back("No hay conexiones ERP configuradas en la empresa");
+
+  const defaultId = String(f.get("default_connection_id") ?? "").trim();
+  if (!validIds.has(defaultId)) back("Elige una conexión por defecto válida");
+
+  const checked = f
+    .getAll("connections")
+    .map((v) => String(v).trim())
+    .filter((id) => validIds.has(id));
+  // La conexión por defecto siempre debe estar dentro de las conexiones autorizadas del usuario.
+  const allowed = [...new Set([defaultId, ...checked])];
+
+  const { error: updErr } = await supabase
+    .from("memberships")
+    .update({ default_connection_id: defaultId })
+    .eq("company_id", cid)
+    .eq("user_id", userId);
+  if (updErr) back(updErr.message);
+
+  const { error: upsErr } = await supabase.from("member_connections").upsert(
+    allowed.map((connection_id) => ({ company_id: cid, user_id: userId, connection_id })),
+    { onConflict: "company_id,user_id,connection_id" },
+  );
+  if (upsErr) back(upsErr.message);
+
+  const toRemove = [...validIds].filter((id) => !allowed.includes(id));
+  if (toRemove.length > 0) {
+    const { error: delErr } = await supabase
+      .from("member_connections")
+      .delete()
+      .eq("company_id", cid)
+      .eq("user_id", userId)
+      .in("connection_id", toRemove);
+    if (delErr) back(delErr.message);
+  }
+
+  revalidatePath(PATH);
+  revalidatePath("/", "layout");
+  const defConn = allConnections.find((c) => c.id === defaultId);
+  const allowedCodes = allowed
+    .map((id) => allConnections.find((c) => c.id === id))
+    .filter(Boolean)
+    .map((c) => c!.code || c!.name)
+    .join(", ");
+  back(`Conexiones actualizadas: entra en ${defConn?.code || defConn?.name || "ERP"} · acceso a ${allowedCodes}.`, "ok");
 }
 
 export async function removeMember(userId: string) {

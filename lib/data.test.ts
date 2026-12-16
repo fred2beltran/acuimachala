@@ -3,7 +3,7 @@ vi.mock("react", () => ({ cache: (f: any) => f }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
 vi.mock("next/navigation", () => ({ redirect: () => { throw new Error("redirect"); } }));
 vi.mock("./supabase/server", () => ({ supabaseServer: async () => null }));
-import { loadCycleData, loadCyclesData } from "./data";
+import { loadCycleData, loadCyclesData, resolveActiveConnection } from "./data";
 
 type Row = Record<string, any>;
 function fakeDb(tables: Record<string, Row[]>, rpc: (name: string, args: any) => any, log: string[] = []) {
@@ -107,5 +107,32 @@ describe("loadCyclesData", () => {
     const log: string[] = [];
     expect((await loadCyclesData(fakeDb({}, indirect, log), [])).size).toBe(0);
     expect(log).toEqual([]);
+  });
+});
+
+describe("resolveActiveConnection (sesión por usuario sin pisarse)", () => {
+  const AZ = { id: "conn-az", name: "AZ", code: "AZ", database_name: "acuimachala_08_12_2026", host: "10.100.46.32", port: 54320, last_test_ok: true, is_default: true, is_active: true };
+  const PL = { id: "conn-pl", name: "PL", code: "PL", database_name: "plomo2025", host: "10.100.46.35", port: 54320, last_test_ok: true, is_default: false, is_active: false };
+  const all = [AZ, PL];
+
+  it("al ingresar sin cookie entra en su conexión por defecto (AZ o PL)", () => {
+    const u1 = resolveActiveConnection(all, ["conn-az", "conn-pl"], "conn-az", null, "admin");
+    const u2 = resolveActiveConnection(all, ["conn-az", "conn-pl"], "conn-pl", null, "campo");
+    expect(u1.activeConnection?.id).toBe("conn-az");
+    expect(u2.activeConnection?.id).toBe("conn-pl");
+  });
+
+  it("permite cambiar en caliente vía cookie sin afectar a otro usuario", () => {
+    const u1 = resolveActiveConnection(all, ["conn-az", "conn-pl"], "conn-az", "conn-pl", "admin");
+    const u2 = resolveActiveConnection(all, ["conn-az", "conn-pl"], "conn-az", null, "admin");
+    expect(u1.activeConnection?.id).toBe("conn-pl");
+    expect(u2.activeConnection?.id).toBe("conn-az");
+    expect(u1.connections.map((c) => [c.id, c.is_active])).toEqual([["conn-az", false], ["conn-pl", true]]);
+  });
+
+  it("ignora una cookie que apunta a una conexión no autorizada para ese usuario", () => {
+    const restricted = resolveActiveConnection(all, ["conn-pl"], "conn-pl", "conn-az", "campo");
+    expect(restricted.connections.map((c) => c.id)).toEqual(["conn-pl"]);
+    expect(restricted.activeConnection?.id).toBe("conn-pl");
   });
 });

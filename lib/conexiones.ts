@@ -120,20 +120,32 @@ export function describePgError(e: unknown, host: string, opts: { viaAgent?: boo
 export type ErpConnectionSummary = {
   id: string;
   name: string;
+  code?: string | null;
   database_name: string;
   host: string;
   port: number;
   last_test_ok: boolean | null;
+  is_default?: boolean;
   is_active: boolean;
 };
 
 export type ErpTone = "primary" | "alt" | "extra" | "none";
 
-/** Tono visual determinístico según el orden de creación para distinguir de un vistazo cada ERP. */
-export function erpConnectionTone(connections: Pick<ErpConnectionSummary, "id">[], activeId: string | null): ErpTone {
+/**
+ * Tono visual determinístico para distinguir de un vistazo cada ERP:
+ * AZ = azul principal (#0366B4), PL = blanco roto (#F2F0EF). Si no tiene código AZ/PL,
+ * usa el orden de creación para retrocompatibilidad.
+ */
+export function erpConnectionTone(
+  connections: Pick<ErpConnectionSummary, "id" | "code" | "is_default">[],
+  activeId: string | null,
+): ErpTone {
   if (!activeId) return "none";
   const idx = connections.findIndex((c) => c.id === activeId);
   if (idx < 0) return "none";
+  const code = connections[idx].code?.trim().toUpperCase();
+  if (code === "AZ") return "primary";
+  if (code === "PL") return "alt";
   if (idx === 0) return "primary";
   if (idx === 1) return "alt";
   return "extra";

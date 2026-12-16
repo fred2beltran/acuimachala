@@ -80,4 +80,30 @@ describe("centros de costo al ERP", () => {
     expect((await syncCostCenters(fakeDb("apagado").db, "c1", { preview: true })).message).toMatch(/apagado/);
     expect((await syncCostCenters(fakeDb(null).db, "c1")).message).toMatch(/0041/);
   });
+
+  it("Firewall ERP bloquea el envío si un centro pendiente pertenece a otra conexión y nunca llama al agente", async () => {
+    const calls: { fn: string; args: unknown }[] = [];
+    const db = {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            eq: () => ({ maybeSingle: async () => ({ data: { erp_cc_mode: "activo" }, error: null }) }),
+            maybeSingle: async () => ({ data: { erp_cc_mode: "activo" }, error: null }),
+          }),
+        }),
+      }),
+      rpc: async (fn: string, args: unknown) => {
+        calls.push({ fn, args });
+        if (fn === "erp_cc_pending") return { data: [{ ...ROWS[0], id: "r1", connection_id: "conn-az" }], error: null };
+        if (fn === "inventory_connection") return { data: [{ ...CONN, connection_id: "conn-pl" }], error: null };
+        return { data: "audit-id", error: null };
+      },
+    };
+    const seen: any[] = [];
+    const r = await syncCostCenters(db as any, "c1", { connectionId: "conn-pl" }, agentOk(seen));
+    expect(r.ok).toBe(false);
+    expect(r.message).toMatch(/firewall erp/i);
+    expect(seen).toHaveLength(0);
+    expect(calls.some((c) => c.fn === "log_erp_firewall_violation")).toBe(true);
+  });
 });

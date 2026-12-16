@@ -23,7 +23,7 @@ export function ErpConnectionBar({ connections, isAdmin }: Props) {
 
   const active = connections.find((c) => c.is_active) ?? null;
   const tone = erpConnectionTone(connections, active?.id ?? null);
-  const canSwitch = isAdmin && connections.length > 1;
+  const canSwitch = connections.length > 1;
 
   useEffect(() => {
     if (!open) return;
@@ -48,9 +48,10 @@ export function ErpConnectionBar({ connections, isAdmin }: Props) {
       : c.last_test_ok == null
         ? "\n\nAviso: esta conexión aún no ha sido probada en Ajustes › Conexiones."
         : "";
+    const label = c.code && c.code !== c.name ? `${c.name} (${c.code})` : c.name;
     const ok = window.confirm(
-      `¿Cambiar la conexión ERP activa de la empresa a «${c.name}» (${c.database_name} · ${c.host}:${c.port})?\n\n` +
-      `El cambio aplica a todos los usuarios y módulos (Bodega, Centros de costo, Cosechas y Diarios).${warnTest}`,
+      `¿Cambiar tu sesión activa a la conexión ERP «${label}»?\n\n` +
+      `El cambio aplica solo a tu sesión (no afecta a otros usuarios conectados) y los nuevos registros de Bodega, Costos, Cosechas y Diarios quedarán asociados a «${c.code ?? c.name}».${warnTest}`,
     );
     if (!ok) return;
     setOpen(false);
@@ -74,7 +75,10 @@ export function ErpConnectionBar({ connections, isAdmin }: Props) {
         {active ? (
           <>
             <strong className="erp-bar-name">{active.name}</strong>
-            {active.last_test_ok === false && (
+            {active.code && active.code.toUpperCase() !== active.name.trim().toUpperCase() && (
+              <span className="erp-bar-tag">{active.code}</span>
+            )}
+            {active.last_test_ok === false && isAdmin && (
               <Link href="/ajustes#conexiones" className="erp-bar-warn" title="La última prueba falló: revisa Ajustes › Conexiones">
                 Sin validar
               </Link>
@@ -106,7 +110,7 @@ export function ErpConnectionBar({ connections, isAdmin }: Props) {
             </button>
             {open && (
               <div className="erp-bar-menu" role="menu" aria-label="Elegir conexión ERP">
-                <p className="erp-bar-menu-head">Conexiones ERP de la empresa</p>
+                <p className="erp-bar-menu-head">Tus conexiones ERP</p>
                 {connections.map((c) => {
                   const cTone = erpConnectionTone(connections, c.id);
                   return (
@@ -122,9 +126,12 @@ export function ErpConnectionBar({ connections, isAdmin }: Props) {
                       <span className="erp-bar-opt-main">
                         <span className="erp-bar-opt-title">
                           <strong>{c.name}</strong>
+                          {c.code && c.code.toUpperCase() !== c.name.trim().toUpperCase() && (
+                            <span className="erp-bar-tag">{c.code}</span>
+                          )}
                           {c.is_active && <span className="erp-bar-tag">Activa</span>}
                         </span>
-                        <span className="erp-bar-opt-sub">{erpConnectionEndpoint(c)}</span>
+                        {isAdmin && <span className="erp-bar-opt-sub">{erpConnectionEndpoint(c)}</span>}
                       </span>
                       <span className={`erp-bar-state ${c.last_test_ok === true ? "ok" : c.last_test_ok === false ? "fail" : "pend"}`}>
                         {c.last_test_ok === true ? "Correcta" : c.last_test_ok === false ? "Falló" : "Sin probar"}
@@ -132,9 +139,11 @@ export function ErpConnectionBar({ connections, isAdmin }: Props) {
                     </button>
                   );
                 })}
-                <div className="erp-bar-menu-foot">
-                  <Link href="/ajustes#conexiones" onClick={() => setOpen(false)}>Administrar conexiones…</Link>
-                </div>
+                {isAdmin && (
+                  <div className="erp-bar-menu-foot">
+                    <Link href="/ajustes#conexiones" onClick={() => setOpen(false)}>Administrar conexiones…</Link>
+                  </div>
+                )}
               </div>
             )}
           </>

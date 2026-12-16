@@ -24,26 +24,28 @@ const ACTION_LABEL: Record<string, string> = {
 export default async function DescargoPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; error?: string; n?: string; erp?: string }> }) {
   const { id } = await params;
   const sp = await searchParams;
-  const { supabase: db, membership, user } = await requireCompany();
+  const { supabase: db, membership, user, connectionId } = await requireCompany();
   const cid = membership.company_id;
   const isAdmin = membership.role === "admin";
   const isNew = id === "nuevo";
   if (!isNew && !/^[0-9a-f-]{36}$/i.test(id)) notFound();
 
+  const whQuery = db.from("warehouses").select("id, name, erp_code, farm_id, active").eq("company_id", cid).order("name");
+  const periodsQuery = db.from("cost_periods").select("period, status").eq("company_id", cid).neq("status", "abierto");
+  const prorrQuery = db.from("product_accounts").select("product_code, movement, prorratea").eq("company_id", cid).in("movement", ["todos", "descargo"]);
+
   const [whRes, farmsRes, cyclesRes, membersRes, periodsRes, issueRes, linesRes, histRes, centersRes, phasesRes, prorrRes] = await Promise.all([
-    db.from("warehouses").select("id, name, erp_code, farm_id, active").eq("company_id", cid).order("name"),
+    connectionId ? whQuery.eq("connection_id", connectionId) : whQuery,
     db.from("farms").select("id, code, name").eq("company_id", cid).order("code"),
     db.from("cycles").select("*, ponds(name, farm_id, hectares, kind)").eq("company_id", cid),
     db.rpc("company_members", { cid }),
-    db.from("cost_periods").select("period, status").eq("company_id", cid).neq("status", "abierto"),
+    connectionId ? periodsQuery.eq("connection_id", connectionId) : periodsQuery,
     isNew ? Promise.resolve({ data: null, error: null }) : db.from("feed_issues").select("*").eq("id", id).eq("company_id", cid).maybeSingle(),
     isNew ? Promise.resolve({ data: [], error: null }) : db.from("feed_issue_lines").select("*").eq("issue_id", id).order("line_no"),
     isNew || !isAdmin ? Promise.resolve({ data: [], error: null }) : db.from("record_history").select("id, action, changed_by, changed_at, new_data").eq("record_id", id).order("changed_at", { ascending: false }).limit(100),
-    // Corrida (cycle_id) y su etapa 30 Engorde, que es el centro de costo del alimento.
     db.from("cost_centers").select("id, parent_id, code, path, name, kind, cycle_id").eq("company_id", cid),
     db.from("cost_phases").select("code, name, sort_order").eq("company_id", cid).order("sort_order"),
-    // Productos que se prorratean (migración 0036): pueden ir sin piscina. Sin la columna, ninguno.
-    db.from("product_accounts").select("product_code, movement, prorratea").eq("company_id", cid).in("movement", ["todos", "descargo"]).range(0, 9999),
+    (connectionId ? prorrQuery.eq("connection_id", connectionId) : prorrQuery).range(0, 9999),
   ]);
 
   if (whRes.error?.code === "42P01") {
@@ -121,26 +123,29 @@ export default async function DescargoPage({ params, searchParams }: { params: P
   // Stock del ERP solo si se va a editar y ya hay bodega.
   let initialStock: { items: any[]; at: string } | { error: string } | null = null;
   let limitUsd: number | null = null;
+  const effectiveConn = (issue?.connection_id as string | null | undefined) ?? connectionId;
   if (status === "borrador" && header.warehouse_id) {
-    const r = await loadWarehouseStock(db, cid, header.warehouse_id);
+    const r = await loadWarehouseStock(db, cid, header.warehouse_id, undefined, effectiveConn);
     limitUsd = r.limitUsd;
     initialStock = r.ok ? { items: r.items, at: new Date().toISOString() } : { error: r.message };
   } else if (status === "borrador") {
-    const s = await db.from("inventory_settings").select("confirm_limit_usd").eq("company_id", cid).maybeSingle();
+    const s = effectiveConn
+      ? await db.from("erp_connection_settings").select("confirm_limit_usd").eq("company_id", cid).eq("connection_id", effectiveConn).maybeSingle()
+      : await db.from("inventory_settings").select("confirm_limit_usd").eq("company_id", cid).maybeSingle();
     limitUsd = s.data?.confirm_limit_usd == null ? null : Number(s.data.confirm_limit_usd);
   }
 
   // Egreso en el ERP (migración 0042), solo para administración y descargos ya grabados.
   let erp: { settings: NonNullable<Awaited<ReturnType<typeof invSettings>>>; sync: SyncInfo | null; preview: Parameters<typeof ErpEgreso>[0]["preview"] } | null = null;
   if (isAdmin && issue && status !== "borrador") {
-    const settings = await invSettings(db, cid);
+    const settings = await invSettings(db, cid, effectiveConn);
     if (settings && settings.mode !== "apagado") {
       const syncRes = await db.from("erp_inventory_sync")
         .select("id, status, message, attempts, last_try_at, sent_at, erp_tran, erp_num_comp, erp_num_sec, erp_total").eq("issue_id", issue.id).maybeSingle();
       const sync = (syncRes.data ?? null) as SyncInfo | null;
       let preview: Parameters<typeof ErpEgreso>[0]["preview"] = null;
       if (sp.erp === "vista" && sync && (sync.status === "pendiente" || sync.status === "error")) {
-        const r = await syncIssues(db, cid, { syncId: sync.id, preview: true });
+        const r = await syncIssues(db, cid, { syncId: sync.id, preview: true, connectionId: effectiveConn });
         preview = r.resultados[0] ?? { error: r.message };
       }
       erp = { settings, sync, preview };
@@ -156,8 +161,9 @@ export default async function DescargoPage({ params, searchParams }: { params: P
       <Flash ok={sp.ok} error={sp.error} />
       {!isNew && warehouses.length === 0 && <p className="flash flash-error">No hay bodegas: un administrador debe crearlas en Bodega › Ajustes.</p>}
       <DescargoForm
-        key={`${id}-${sp.n ?? ""}-${sp.ok ?? ""}`}
+        key={`${id}-${effectiveConn ?? ""}-${sp.n ?? ""}-${sp.ok ?? ""}`}
         companyId={cid}
+        connectionId={effectiveConn}
         userId={user.id}
         userLabel={user.email ?? "Tú"}
         isAdmin={isAdmin}

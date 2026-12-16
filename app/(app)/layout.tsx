@@ -4,20 +4,17 @@ import { AppNav } from "@/components/AppNav";
 import { ColaDescargos } from "@/components/ColaDescargos";
 import { ErpConnectionBar } from "@/components/ErpConnectionBar";
 import { loadPendingCounts } from "@/lib/acciones-data";
-import { erpConnectionTone, type ErpConnectionSummary } from "@/lib/conexiones";
+import { erpConnectionTone } from "@/lib/conexiones";
 import { signOut } from "../login/actions";
 import { switchCompany } from "./actions";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const { supabase, membership, memberships, user } = await requireCompany();
-  const [{ data: isOwner }, pendingByAction, erpRes] = await Promise.all([
+  const { supabase, membership, memberships, user, connectionId, connectionCode, activeConnection, connections } = await requireCompany();
+  const [{ data: isOwner }, pendingByAction] = await Promise.all([
     supabase.rpc("is_platform_admin"),
     loadPendingCounts(supabase, membership.company_id).catch(() => null),
-    supabase.rpc("erp_connections_summary", { p_company: membership.company_id }),
   ]);
-  const erpConnections = (!erpRes.error && Array.isArray(erpRes.data) ? erpRes.data : []) as ErpConnectionSummary[];
-  const activeErp = erpConnections.find((c) => c.is_active) ?? null;
-  const erpTone = erpConnectionTone(erpConnections, activeErp?.id ?? null);
+  const erpTone = erpConnectionTone(connections, activeConnection?.id ?? null);
   // Usuario del ERP, nombre y banderas de empresa (explain_mode, water_lab) ya vienen en requireCompany().
   const person = {
     erpUser: membership.usuario_erp?.trim() || null,
@@ -51,9 +48,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         erpTone={erpTone}
       />
       <div className="app-stage">
-        <ErpConnectionBar connections={erpConnections} isAdmin={isAdmin} />
+        <ErpConnectionBar connections={connections} isAdmin={isAdmin} />
         <main id="contenido" tabIndex={-1}>
-          <ColaDescargos companyId={membership.company_id} userId={user.id} />
+          <ColaDescargos companyId={membership.company_id} connectionId={connectionId} connectionCode={connectionCode} userId={user.id} />
           {children}
         </main>
       </div>

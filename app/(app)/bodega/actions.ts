@@ -17,9 +17,20 @@ export type StockResult = { ok: true; items: StockItem[]; at: string } | { ok: f
 const dbMessage = (e: { code?: string; message: string }) =>
   e.code === "PGRST202" || e.code === "42883" || e.code === "42P01" ? "Falta ejecutar la migración 0018_descargo_alimento.sql en Supabase" : e.message;
 
-async function save(id: string | null, header: IssueHeader, lines: IssueLine[], clientId?: string | null): Promise<SaveResult> {
-  const { supabase, membership } = await requireCompany();
-  const { data, error } = await supabase.rpc("save_feed_issue", { p: toPayload(id, membership.company_id, header, lines, clientId) });
+async function save(
+  id: string | null,
+  header: IssueHeader,
+  lines: IssueLine[],
+  clientId?: string | null,
+  expectedConnectionId?: string | null,
+): Promise<SaveResult> {
+  const { supabase, membership, connectionId } = await requireCompany();
+  if (expectedConnectionId && connectionId && expectedConnectionId !== connectionId) {
+    return { ok: false, message: "Firewall ERP: este descargo fue capturado en otra conexión. Cambia a su conexión para enviarlo." };
+  }
+  const { data, error } = await supabase.rpc("save_feed_issue", {
+    p: toPayload(id, membership.company_id, header, lines, clientId, connectionId),
+  });
   if (error) return { ok: false, message: dbMessage(error) };
   const d = data as { id: string; doc_number: number; saved_at: string };
   return { ok: true, id: d.id, doc_number: d.doc_number, saved_at: d.saved_at };
@@ -30,25 +41,24 @@ export async function saveIssueAction(id: string | null, header: IssueHeader, li
   return save(id, header, lines, clientId);
 }
 
-/** Stock de la bodega, tal como lo da el ERP. */
+/** Stock de la bodega, tal como lo da el ERP de la conexión activa. */
 export async function stockAction(warehouseId: string): Promise<StockResult> {
-  const { supabase, membership } = await requireCompany();
+  const { supabase, membership, connectionId } = await requireCompany();
   if (!warehouseId) return { ok: false, message: "Elige la bodega" };
-  const r = await loadWarehouseStock(supabase, membership.company_id, warehouseId);
+  const r = await loadWarehouseStock(supabase, membership.company_id, warehouseId, undefined, connectionId);
   return r.ok ? { ok: true, items: r.items, at: new Date().toISOString() } : { ok: false, message: r.message };
 }
 
-/**
- * Confirmar (Ctrl+Enter): lee stock y costo del ERP de esos productos, guarda las líneas con el costo
- * promedio del ERP y confirma en una transacción.
- * TODO(aprobado): sin aprobación de varios niveles; lo que pasa el tope de campo lo confirma la administración.
- * Grabado, se envía al ERP como egreso (saeminv/saedmov) después de responder, si el envío está activo
- * (migración 0042); el resultado queda en la bitácora de Bodega › Egresos en el ERP.
- */
-export async function confirmIssueAction(id: string | null, header: IssueHeader, lines: IssueLine[], clientId?: string | null): Promise<ConfirmResult> {
+export async function confirmIssueAction(
+  id: string | null,
+  header: IssueHeader,
+  lines: IssueLine[],
+  clientId?: string | null,
+  expectedConnectionId?: string | null,
+): Promise<ConfirmResult> {
   // Un error inesperado vuelve con su motivo: el teléfono no debe confundirlo con falta de señal.
   try {
-    return await confirmIssue(id, header, lines, clientId);
+    return await confirmIssue(id, header, lines, clientId, expectedConnectionId);
   } catch (e) {
     if (String((e as { digest?: string })?.digest ?? "").startsWith("NEXT_REDIRECT")) throw e;
     console.error("confirmIssueAction", e);
@@ -56,18 +66,27 @@ export async function confirmIssueAction(id: string | null, header: IssueHeader,
   }
 }
 
-async function confirmIssue(id: string | null, header: IssueHeader, lines: IssueLine[], clientId?: string | null): Promise<ConfirmResult> {
-  const { supabase, membership, user } = await requireCompany();
+async function confirmIssue(
+  id: string | null,
+  header: IssueHeader,
+  lines: IssueLine[],
+  clientId?: string | null,
+  expectedConnectionId?: string | null,
+): Promise<ConfirmResult> {
+  const { supabase, membership, user, connectionId } = await requireCompany();
+  if (expectedConnectionId && connectionId && expectedConnectionId !== connectionId) {
+    return { ok: false, message: "Firewall ERP: este descargo fue capturado en otra conexión. Cambia a esa conexión para grabarlo." };
+  }
   // Descargo hecho sin señal que ya llegó en un envío anterior (se cortó antes de la respuesta): no se graba dos veces.
   if (!id && clientId) {
     const prev = await supabase.from("feed_issues").select("id, doc_number, status").eq("id", clientId).eq("company_id", membership.company_id).maybeSingle();
     if (prev.data && prev.data.status !== "borrador") return { ok: true, id: prev.data.id, doc_number: prev.data.doc_number, lines: lines.filter((l) => l.item_code).length };
   }
   const codes = [...new Set(lines.filter((l) => l.item_code).map((l) => l.item_code))];
-  const stock = header.warehouse_id ? await loadWarehouseStock(supabase, membership.company_id, header.warehouse_id, codes) : null;
+  const stock = header.warehouse_id ? await loadWarehouseStock(supabase, membership.company_id, header.warehouse_id, codes, connectionId) : null;
   // El costo es el promedio del ERP en este momento (si el ERP no lo da, queda el escrito).
   const cost = new Map((stock?.ok ? stock.items : []).filter((i) => i.unitCost != null).map((i) => [i.code, String(i.unitCost)]));
-  const saved = await save(id, header, lines.map((l) => (cost.has(l.item_code) ? { ...l, unit_cost: cost.get(l.item_code)! } : l)), clientId);
+  const saved = await save(id, header, lines.map((l) => (cost.has(l.item_code) ? { ...l, unit_cost: cost.get(l.item_code)! } : l)), clientId, expectedConnectionId);
   if (!saved.ok) return saved;
   if (!stock) return { ok: false, message: "Elige la bodega", id: saved.id, doc_number: saved.doc_number };
   if (!stock.ok) return { ok: false, message: `Se guardó como borrador, pero no se pudo leer el stock del ERP: ${stock.message}`, id: saved.id, doc_number: saved.doc_number };
@@ -78,10 +97,11 @@ async function confirmIssue(id: string | null, header: IssueHeader, lines: Issue
   const d = data as { id: string; doc_number: number; lines: number };
   revalidatePath("/registrar");
   const cid = membership.company_id;
-  // Integración en línea (Ajustes › Diarios en el ERP): tras el egreso, su asiento. En lote (por defecto) no hace nada aquí.
+  const connId = connectionId;
+  // Integración en línea (Ajustes › ERP): tras el egreso, su asiento. En lote (por defecto) no hace nada aquí.
   after(async () => {
-    await pushAfterSave(supabase, cid, { issueId: d.id });
-    await pushEntriesAfterSave(supabase, cid, user.id, { source: "descargo", sourceId: d.id });
+    await pushAfterSave(supabase, cid, { issueId: d.id }, connId);
+    await pushEntriesAfterSave(supabase, cid, user.id, { source: "descargo", sourceId: d.id, connectionId: connId });
   });
   return { ok: true, ...d };
 }
@@ -89,13 +109,11 @@ async function confirmIssue(id: string | null, header: IssueHeader, lines: Issue
 const back = (id: string, kind: "ok" | "error", msg: string): never => redirect(`/bodega/descargo/${id}?${kind}=${encodeURIComponent(msg)}`);
 
 export async function voidIssueAction(f: FormData) {
-  const { supabase, membership, user } = await requireCompany();
+  const { supabase, membership, user, connectionId } = await requireCompany();
   const id = String(f.get("id") ?? "");
   const reason = String(f.get("reason") ?? "");
-  // Si ya está en el ERP, se anula primero allá como lo hace el ERP (copia _an, ceros, saeuminv_an con quien anula);
-  // si el ERP ya lo contabilizó o tiene asiento, no se anula.
   const { data: me } = await supabase.from("memberships").select("cedula").eq("company_id", membership.company_id).eq("user_id", user.id).maybeSingle();
-  const erp = await voidInErp(supabase, membership.company_id, id, reason, fetch, (me as { cedula?: string | null } | null)?.cedula ?? null);
+  const erp = await voidInErp(supabase, membership.company_id, id, reason, fetch, (me as { cedula?: string | null } | null)?.cedula ?? null, connectionId);
   if (erp) back(id, "error", erp);
   const { error } = await supabase.rpc("void_feed_issue", { p_id: id, p_reason: reason });
   if (error) back(id, "error", dbMessage(error));
@@ -112,15 +130,15 @@ export async function postIssueAction(f: FormData) {
   back(id, "ok", "Descargo contabilizado");
 }
 
-/** Administración: envía (o reintenta) este descargo al ERP. Solo escribe si el envío está activo. */
+/** Administración: envía (o reintenta) este descargo al ERP de la conexión activa. */
 export async function sendIssueToErpAction(f: FormData) {
-  const { supabase, membership, user } = await requireCompany();
+  const { supabase, membership, user, connectionId } = await requireCompany();
   const id = String(f.get("id") ?? "");
   if (membership.role !== "admin") back(id, "error", "Solo la administración puede enviar al ERP");
   const { data: me } = await supabase.from("memberships").select("cedula").eq("company_id", membership.company_id).eq("user_id", user.id).maybeSingle();
   const { data: sync } = await supabase.from("erp_inventory_sync").select("id").eq("issue_id", id).maybeSingle();
   if (!sync) back(id, "error", "Este descargo no está en la bitácora del ERP");
-  const r = await syncIssues(supabase, membership.company_id, { syncId: sync!.id as string, cedula: (me as { cedula?: string | null } | null)?.cedula ?? null });
+  const r = await syncIssues(supabase, membership.company_id, { syncId: sync!.id as string, cedula: (me as { cedula?: string | null } | null)?.cedula ?? null, connectionId });
   revalidatePath("/bodega");
   back(id, r.ok ? "ok" : "error", r.resultados[0]?.mensaje ?? r.message);
 }

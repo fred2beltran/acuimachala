@@ -36,6 +36,7 @@ export type Option = { id: string; label: string };
 
 type Props = {
   companyId: string;
+  connectionId?: string | null;
   userId: string;
   userLabel: string;
   isAdmin: boolean;
@@ -78,8 +79,9 @@ function store(k: string, v: unknown) {
 
 export function DescargoForm(p: Props) {
   const router = useRouter();
-  const prefKey = `acui.descargo.pref.${p.companyId}.${p.userId}`;
-  const draftKey = (id: string | null) => `acui.descargo.copia.${p.companyId}.${p.userId}.${id ?? "nuevo"}`;
+  const connSeg = p.connectionId ? `.${p.connectionId}` : "";
+  const prefKey = `acui.descargo.pref.${p.companyId}${connSeg}.${p.userId}`;
+  const draftKey = (id: string | null) => `acui.descargo.copia.${p.companyId}${connSeg}.${p.userId}.${id ?? "nuevo"}`;
 
   const [id, setId] = useState<string | null>(p.issue?.id ?? null);
   // Id propio del descargo nuevo: si se reenvía (sin señal, sin respuesta), la base no lo duplica.
@@ -162,7 +164,7 @@ export function DescargoForm(p: Props) {
     const r = await stockAction(warehouseId).catch(() => { offline = true; return { ok: false as const, message: "No hubo respuesta del servidor al leer el stock" }; });
     setStockBusy(false);
     loadedFor.current = warehouseId;
-    const cacheKey = stockCacheKey(p.companyId, warehouseId);
+    const cacheKey = stockCacheKey(p.companyId, warehouseId, p.connectionId);
     if (r.ok) {
       setItems(r.items); setStockAt(r.at); setStockMsg(null); setStockCached(false);
       store(cacheKey, { items: r.items, at: r.at });
@@ -178,7 +180,7 @@ export function DescargoForm(p: Props) {
   // El stock que trae la página también queda en el teléfono.
   useEffect(() => {
     if (canEdit && p.initialStock && "items" in p.initialStock && p.initialHeader.warehouse_id)
-      store(stockCacheKey(p.companyId, p.initialHeader.warehouse_id), p.initialStock);
+      store(stockCacheKey(p.companyId, p.initialHeader.warehouse_id, p.connectionId), p.initialStock);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -384,9 +386,16 @@ export function DescargoForm(p: Props) {
 
   /** Sin señal: el descargo queda en el teléfono y el formulario queda listo para otro. */
   function keepOnPhone() {
-    const key = issueQueueKey(p.companyId, p.userId);
+    const key = issueQueueKey(p.companyId, p.userId, p.connectionId);
     const queue = load<QueuedIssue[]>(key) ?? [];
-    const entry: QueuedIssue = { clientId: id ?? clientId.current, id, header, lines, at: new Date().toISOString() };
+    const entry: QueuedIssue = {
+      clientId: id ?? clientId.current,
+      id,
+      connectionId: p.connectionId ?? null,
+      header,
+      lines,
+      at: new Date().toISOString(),
+    };
     store(key, [...queue.filter((q) => q.clientId !== entry.clientId), entry]);
     window.dispatchEvent(new Event(ISSUE_QUEUE_EVENT));
     store(draftKey(id), null);

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fmtDate, fmtDateTime } from "@/lib/format";
-import { buildRow, KIND_LABEL, load, QUEUE_KEY, save, syncQueue, type Pending } from "@/lib/offline-queue";
+import { buildRow, isConnectionScopedKind, KIND_LABEL, load, QUEUE_KEY, save, syncQueue, type Pending } from "@/lib/offline-queue";
 import { isMissingColumn, withoutDetail } from "@/lib/registro";
 import { ACCIONES, accionHref, FEED_HREF, feedRef, harvestSummary, parseAccion, type Accion } from "@/lib/acciones";
 import { HarvestForm } from "./HarvestForm";
@@ -40,8 +40,8 @@ const QUE_SE_ANOTA: Record<Accion, string> = {
 const daysSince = (from: string, to: string) => Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000);
 
 
-export default function RegistrarClient({ companyId, companyName, cycles: serverCycles, farms: serverFarms, ranges, isAdmin }: {
-  companyId: string; companyName?: string; cycles: ActionCycle[]; farms: FarmOption[]; ranges?: WaterRanges; isAdmin: boolean;
+export default function RegistrarClient({ companyId, companyName, connectionId, connectionCode, cycles: serverCycles, farms: serverFarms, ranges, isAdmin }: {
+  companyId: string; companyName?: string; connectionId?: string | null; connectionCode?: string | null; cycles: ActionCycle[]; farms: FarmOption[]; ranges?: WaterRanges; isAdmin: boolean;
 }) {
   const params = useSearchParams();
   const router = useRouter();
@@ -123,7 +123,7 @@ export default function RegistrarClient({ companyId, companyName, cycles: server
       // Sin las migraciones 0010/0011, el registro se guarda sin las columnas nuevas.
       if (error && isMissingColumn(error)) ({ error } = await supabase.from(k).insert(withoutDetail(row, k)));
       return { error };
-    });
+    }, connectionId);
     const latest = load<Pending[]>(QUEUE_KEY, []);
     const done = new Set(items.map((p) => p.id));
     const remaining = [...result.remaining, ...latest.filter((p) => !done.has(p.id))];
@@ -143,7 +143,7 @@ export default function RegistrarClient({ companyId, companyName, cycles: server
       // Trae la cosecha guardada (número, cosecha final) para que la pantalla no ofrezca otra.
       router.refresh();
     }
-  }, [router]);
+  }, [router, connectionId]);
 
   useEffect(() => {
     const up = () => { setOnline(true); sync(); };
@@ -167,7 +167,12 @@ export default function RegistrarClient({ companyId, companyName, cycles: server
   const fedToday = (c: ActionCycle) => c.feeds.some((f) => f.date === today) || queuedToday.has(c.id);
 
   function enqueue(items: Pending[]) {
-    const next = [...load<Pending[]>(QUEUE_KEY, []), ...items];
+    const tagged = items.map((item) =>
+      isConnectionScopedKind(item.kind) && connectionId
+        ? { ...item, connection_id: item.connection_id ?? connectionId, connection_code: item.connection_code ?? connectionCode ?? null }
+        : item,
+    );
+    const next = [...load<Pending[]>(QUEUE_KEY, []), ...tagged];
     if (!save(QUEUE_KEY, next)) { setMsg({ text: "No se pudo guardar en el teléfono (memoria llena o modo privado).", error: true }); return false; }
     setQueue(next);
     if (navigator.onLine) sync();

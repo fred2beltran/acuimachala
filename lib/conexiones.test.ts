@@ -100,4 +100,10 @@ describe("identificador visual de conexión ERP", () => {
   it("formatea destino con base de datos, host y puerto", () => {
     expect(erpConnectionEndpoint(conns[1])).toBe("plomo2025 · 10.100.46.35:54320");
   });
+  it("prioriza códigos AZ y PL incluso si el usuario solo tiene autorizada la conexión PL", () => {
+    const onlyPl = [{ id: "c2", code: "PL", is_default: false }];
+    const onlyAz = [{ id: "c1", code: "AZ", is_default: true }];
+    expect(erpConnectionTone(onlyPl, "c2")).toBe("alt");
+    expect(erpConnectionTone(onlyAz, "c1")).toBe("primary");
+  });
 });
