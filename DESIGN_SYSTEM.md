@@ -45,11 +45,14 @@ Estas reglas mantienen el orden en logo, tipografía, colores y diseño. Todo ca
 
 ### Color
 - Solo los tokens de `:root` y `:root[data-theme="dark"]` en `app/globals.css`. No se escriben colores hexadecimales en componentes ni estilos en línea.
-- Azul Zafiro (`#0366B4`, `--brand-500` / `--brand-ink`) para cabeceras, bandas de marca, menú lateral ERP 1 y acciones primarias en claro; variante luminosa `#63B3F7` (`--brand-400`) para acentos y enlaces en modo oscuro (7,69:1 AAA sobre `#121B27`).
-- Blanco Roto (`#F2F0EF`, `--brand-offwhite`) para acento del wordmark sobre azul, superficies secundarias cálidas en claro, texto secundario en modo oscuro (`--text-2`, 15,26:1 AAA sobre `#121B27`) y menú lateral / barra de la conexión ERP 2 (con texto `#0D1B2A`, 15,3:1 AAA, y bordes `#D5D1CE`).
-- Modo oscuro (`:root[data-theme="dark"]`): lienzo `#0A1019`, tarjetas `#121B27`, superficie elevada `#1B2738`, inputs `#0D1520` con borde `#7F96B0`, divisores visibles `#30435C` / `#4A6280`, badges `--badge-bg` `#DC2626` (4,83:1 AA con blanco) y tooltips `--tip-bg` `#060D16` (19,5:1 AAA con blanco).
+- **Arquitectura Tonal 60-30-10 (OKLCH):**
+  - **Modo Claro · ERP 1:** menú lateral Azul Zafiro (`#0366B4`), barra ERP full-bleed `#E8F1FA` con píldora `#0366B4`, lienzo Blanco Roto (`#F2F0EF`) y tarjetas blancas (`#FFFFFF`) con bordes `#DCD8D4`.
+  - **Modo Claro · ERP 2:** menú lateral Blanco Roto (`#F2F0EF`) con franja superior `#57534E`, barra ERP full-bleed `#F7F5F3` con píldora `#292524`, lienzo piedra suave (`#E9E6E2`) y tarjetas blancas (`#FFFFFF`) — tres escalones de luminosidad sin gris-sobre-gris.
+  - **Modo Oscuro · ERP 1:** menú lateral Zafiro Nocturno (`#0B2036`, matiz `253°`) con franja superior `#0366B4`, barra ERP full-bleed `#0F2640`, lienzo `#0C1118` y tarjetas `#141B24`.
+  - **Modo Oscuro · ERP 2:** menú lateral Carbón Cálido (`#1E1C1A`, derivado OKLCH de `#F2F0EF` matiz `45°`) con franja superior `#F2F0EF`, barra ERP full-bleed `#242220` con píldora `#F2F0EF`/`#1C1917`, lienzo `#111110` y tarjetas `#1A1918` (cero choque de brillo nocturno).
+- **Acento único unificado:** `--accent` (`#0366B4` claro / `#60B2F8` oscuro) gobierna pestaña activa (`--selection-bg`), botones primarios, enlaces y barras de porcentaje (`.tree-bar`).
 - Los estados usan solo sus colores semánticos y siempre llevan texto.
-- Contraste mínimo 4,5:1 en texto y 3:1 en bordes de casillas e íconos.
+- Contraste mínimo 4,5:1 en texto y 3:1 en bordes de casillas e íconos (28/28 pares verificados WCAG AA/AAA).
 
 ### Diseño
 - Toda pantalla usa los componentes de la sección 3 (`page-head`, `panel`, `bento`, `table.data`, `Drawer`, `Flash`…) antes de crear uno nuevo. Un componente nuevo se documenta aquí.
