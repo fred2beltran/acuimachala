@@ -1,11 +1,11 @@
 -- ============================================================================
--- Script consolidado de permisos del Agente Acuimachala (v1.0 → v1.13.1)
+-- Script consolidado de permisos del Agente Acuimachala (v1.0 → v1.13.2)
 -- para habilitar una nueva base de datos del ERP Jireh (ej. plomo2025).
 --
 -- IMPORTANTE SOBRE EL ESQUEMA DE LA BD DEL ERP:
 --   Acuimachala NO crea ni modifica tablas ni columnas (0 ALTER TABLE) en el ERP.
 --   Solo lee y escribe sobre las tablas nativas de Jireh con consultas fijas.
---   Este script reúne TODOS los permisos GRANT acumulados desde v1.2 hasta v1.13.1
+--   Este script reúne TODOS los permisos GRANT acumulados desde v1.2 hasta v1.13.2
 --   + verificación de prerrequisitos al final.
 --
 -- USO:
@@ -36,7 +36,7 @@ BEGIN
     'GRANT SELECT ON
        public.saeprbo, public.saeprod, public.saelinp, public.saegrpr,
        public.saecate, public.saemarc, public.saeunid,
-       public.saeccosn, public.saeejer, public.saeprdo, public.saetcam,
+       public.saeccosn, public.saeejer, public.saeprdo, public.saemone, public.saetcam,
        public.saedefi, public.saeminv, public.saedmov, public.saecost,
        public.saeuminv_an, public.saeminv_an, public.saedmov_an,
        public.saeasto, public.saedasi, public.saetidu, public.saesecu,
@@ -113,7 +113,7 @@ WITH req(sch, tbl) AS (
     ('comercial','usuario'),
     ('public','saeprbo'), ('public','saeprod'), ('public','saelinp'), ('public','saegrpr'),
     ('public','saecate'), ('public','saemarc'), ('public','saeunid'), ('public','saeccosn'),
-    ('public','saeejer'), ('public','saeprdo'), ('public','saetcam'), ('public','saedefi'),
+    ('public','saeejer'), ('public','saeprdo'), ('public','saemone'), ('public','saetcam'), ('public','saedefi'),
     ('public','saeminv'), ('public','saedmov'), ('public','saecost'), ('public','saeminv_an'),
     ('public','saedmov_an'), ('public','saeuminv_an'), ('public','saeasto'), ('public','saedasi'),
     ('public','saetidu'), ('public','saesecu'), ('public','saecuen'), ('public','saeasto_an'),

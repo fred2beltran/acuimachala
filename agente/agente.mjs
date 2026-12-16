@@ -21,7 +21,7 @@ import { anularAsiento, anularParams as anularAsientoParams, asientoParams, cons
 import { centrosCosto, centrosParams } from "./centros-costo.mjs";
 import { anularEgreso, anularParams, costosEgresos, costosParams, movimientoInventario, movimientoParams } from "./movimientos-inventario.mjs";
 
-export const VERSION = "1.13.1";
+export const VERSION = "1.13.2";
 
 // Lee .env sin dependencias (las variables ya definidas tienen prioridad).
 const envFile = join(dirname(fileURLToPath(import.meta.url)), ".env");

@@ -64,11 +64,19 @@ SELECT prdo_est_prdo AS estado
 FROM public.saeprdo
 WHERE prdo_cod_empr = $1 AND prdo_cod_ejer = $2 AND prdo_num_prdo = $3`;
 
-/** Último tipo de cambio de la moneda 1 (como el ERP: el de la fecha más reciente). */
+/** Moneda local (USD / DÓLAR) de la empresa en el ERP (saemone). Si no hay permiso o filas, cae en 1. */
+export const MI_MONEDA_SQL = `
+SELECT mone_cod_mone AS moneda
+FROM public.saemone
+WHERE mone_cod_empr = $1
+ORDER BY (UPPER(COALESCE(mone_sgl_mone, '')) = 'USD' OR UPPER(COALESCE(mone_des_mone, '')) LIKE '%DOLAR%') DESC, mone_cod_mone ASC
+LIMIT 1`;
+
+/** Último tipo de cambio de la moneda local de la empresa (como el ERP: el de la fecha más reciente). */
 export const MI_TCAMBIO_SQL = `
 SELECT tcam_cod_tcam AS codigo
 FROM public.saetcam
-WHERE tcam_cod_mone = 1 AND mone_cod_empr = $1
+WHERE tcam_cod_mone = $2 AND mone_cod_empr = $1
 ORDER BY tcam_fec_tcam DESC, tcam_cod_tcam DESC
 LIMIT 1`;
 
@@ -145,7 +153,7 @@ INSERT INTO public.saeminv (
   minv_aprob_sri, minv_user_web, minv_secu_sn, minv_elec_sn, minv_aprob_liqu, minv_firma_doc, minv_guia_sn,
   minv_fec_entr, minv_fec_regc
 ) VALUES (
-  $16, 0, $1, $17, 1, NULL, $2, $3,
+  $16, 0, $1, $17, $19, NULL, $2, $3,
   $4, 10, $5, $18, $6, 0, $7,
   $8, $9, NULL, CURRENT_DATE, '1', $10, $6,
   $11, $12, 1, to_char(now(), 'YYYY-MM-DD HH24:MI:SS'), 0, $13, $14,
@@ -279,8 +287,26 @@ export async function movimientoInventario(client, p) {
     if (limpio(eje.estado) !== "A") return await salir(falla(`El ejercicio ${anio} está cerrado en el ERP: no se puede grabar el ${nombre}`));
     const prdo = (await client.query(MI_PERIODO_SQL, [p.empresa, Number(eje.ejercicio), mes])).rows[0];
     if (limpio(prdo?.estado) === "C") return await salir(falla(`El periodo ${String(mes).padStart(2, "0")}/${anio} está cerrado en el ERP: no se puede grabar el ${nombre}`));
-    const tcam = (await client.query(MI_TCAMBIO_SQL, [p.empresa])).rows[0];
-    const tipoCambio = tcam?.codigo != null && Number.isFinite(Number(tcam.codigo)) ? Number(tcam.codigo) : 16;
+    // Moneda local de la empresa en saemone (p. ej. 1 en empresa 1, 27 en empresa 14). Si no hay permiso aún, cae en 1.
+    let moneda = 1;
+    await client.query("SAVEPOINT moneda");
+    try {
+      const mone = (await client.query(MI_MONEDA_SQL, [p.empresa])).rows[0];
+      await client.query("RELEASE SAVEPOINT moneda");
+      if (mone?.moneda != null && Number.isFinite(Number(mone.moneda))) moneda = Number(mone.moneda);
+    } catch (e) {
+      if (!["42501", "42P01", "42703"].includes(e?.code)) throw e;
+      await client.query("ROLLBACK TO SAVEPOINT moneda");
+    }
+    const tcam = (await client.query(MI_TCAMBIO_SQL, [p.empresa, moneda])).rows[0];
+    let tipoCambio;
+    if (tcam?.codigo != null && Number.isFinite(Number(tcam.codigo))) {
+      tipoCambio = Number(tcam.codigo);
+    } else if (p.empresa === 1 && moneda === 1) {
+      tipoCambio = 16;
+    } else {
+      return await salir(falla(`El ERP no tiene tipo de cambio en saetcam para la empresa ${p.empresa} y moneda ${moneda}`));
+    }
 
     const sec = (await client.query(secSql + (activo ? " FOR UPDATE" : ""), [p.empresa, p.sucursal, p.transaccion])).rows;
     if (sec.length !== 1) return await salir(falla(`El ERP no tiene secuencial para la transacción ${p.transaccion} (saedefi${ingreso ? ", tipo 0 de ingreso" : ""})`));
@@ -351,7 +377,7 @@ export async function movimientoInventario(client, p) {
         await client.query(MI_CABECERA_SQL, [
           numSec, p.empresa, p.sucursal, p.transaccion, p.cedula, p.fecha, Number(usu.codigo_usuario),
           mes, Number(eje.ejercicio), total, p.observacion || null, p.referencia,
-          String(anio), String(mes), usu.usuario_web == null ? null : Number(usu.usuario_web), numComp, tipoCambio, forma,
+          String(anio), String(mes), usu.usuario_web == null ? null : Number(usu.usuario_web), numComp, tipoCambio, forma, moneda,
         ]);
         await client.query("RELEASE SAVEPOINT cabecera");
         break;

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   MI_ANULAR_BUSCAR_SQL, MI_ANULAR_CABECERA_SQL, MI_ANULAR_LINEAS_SQL, anularEgreso, anularParams, MI_COSTOS_CABECERA_SQL, MI_COSTOS_LINEAS_SQL, costosEgresos, costosParams,
   MI_CABECERA_SQL, MI_MAX_COMP_SQL, MI_CENTROS_SQL, MI_EJERCICIO_SQL, MI_LINEA_SQL, MI_SECUENCIAL_SQL, MI_SECUENCIAL_UPDATE_SQL, MI_STOCK_SQL,
-  MI_PERIODO_SQL, MI_TCAMBIO_SQL, MI_STOCK_UPDATE_SQL, MI_KARDEX_MAX_SQL, MI_KARDEX_SQL, MI_ANULAR_STOCK_SQL, MI_ANULAR_KARDEX_SQL, MI_ANULAR_COLUMNAS_SQL, copiaSql, MI_ANULAR_AUDITORIA_SQL, MI_ANULAR_AUDITORIA_ID_SQL, MI_ANULAR_ID_AUDITORIA_SQL, MI_USUARIO_SQL, tieneAsiento,
+  MI_PERIODO_SQL, MI_MONEDA_SQL, MI_TCAMBIO_SQL, MI_STOCK_UPDATE_SQL, MI_KARDEX_MAX_SQL, MI_KARDEX_SQL, MI_ANULAR_STOCK_SQL, MI_ANULAR_KARDEX_SQL, MI_ANULAR_COLUMNAS_SQL, copiaSql, MI_ANULAR_AUDITORIA_SQL, MI_ANULAR_AUDITORIA_ID_SQL, MI_ANULAR_ID_AUDITORIA_SQL, tieneAsiento,
   MI_ULTIMO_SEC_SQL, MI_USUARIO_SQL, MI_YA_SQL, movimientoInventario, movimientoParams, siguienteSecuencial,
   MI_SECUENCIAL_INGRESO_SQL, MI_SECUENCIAL_INGRESO_UPDATE_SQL, MI_INGRESO_STOCK_UPDATE_SQL, MI_UNIDAD_SQL, MI_KARDEX_INGRESO_SQL, MI_ANULAR_STOCK_INGRESO_SQL, MI_ANULAR_KARDEX_INGRESO_SQL,
 } from "./movimientos-inventario.mjs";
@@ -19,7 +19,7 @@ const PEDIDO = {
 };
 
 /** pg.Client simulado con el ERP de ejemplo. */
-function fakeClient({ ya = null, stock = { "BAL-35": 40, "CAL-01": 3 }, centros = ["1.12.001.2612.30", "1.12.002.2612.30"], secuencial = "000123", ultimo = "000123", usuario = true, maxComp = [], repetidos = 0, ejer = "A", prdo = "A", tcam = 34, kardex = { "BAL-35": 26 } } = {}) {
+function fakeClient({ ya = null, stock = { "BAL-35": 40, "CAL-01": 3 }, centros = ["1.12.001.2612.30", "1.12.002.2612.30"], secuencial = "000123", ultimo = "000123", usuario = true, maxComp = [], repetidos = 0, ejer = "A", prdo = "A", moneda = 1, sinPermisoMoneda = false, tcam = 34, kardex = { "BAL-35": 26 } } = {}) {
   const log = [];
   const base = (sql) => sql.replace(/ FOR UPDATE$/, "");
   return {
@@ -32,6 +32,10 @@ function fakeClient({ ya = null, stock = { "BAL-35": 40, "CAL-01": 3 }, centros 
       if (s === MI_ULTIMO_SEC_SQL) return { rows: ultimo ? [{ secuencial: ultimo }] : [] };
       if (s === MI_EJERCICIO_SQL) return { rows: [{ ejercicio: 9, estado: ejer }] };
       if (s === MI_PERIODO_SQL) return { rows: prdo == null ? [] : [{ estado: prdo }] };
+      if (s === MI_MONEDA_SQL) {
+        if (sinPermisoMoneda) throw Object.assign(new Error("permission denied for table saemone"), { code: "42501" });
+        return { rows: moneda == null ? [] : [{ moneda }] };
+      }
       if (s === MI_TCAMBIO_SQL) return { rows: tcam == null ? [] : [{ codigo: tcam }] };
       if (s === MI_KARDEX_MAX_SQL) return { rows: [{ maximo: kardex[values[0]] ?? null }] };
       if (s === MI_SECUENCIAL_SQL) return { rows: secuencial == null ? [] : [{ secuencial, formato: "16" }] };
@@ -194,6 +198,31 @@ describe("movimientoInventario", () => {
     const r = await movimientoInventario(c, p);
     expect(r).toMatchObject({ ok: false, code: "42501" });
     expect(c.log.at(-1).sql).toBe("ROLLBACK");
+  });
+
+  it("resuelve moneda (saemone) y tipo de cambio (saetcam) por empresa, ej. empresa 14 PL (moneda 27, tcam 354)", async () => {
+    const pPl = movimientoParams({ ...PEDIDO, empresa: "14", sucursal: "15", referencia: "ACUIMACHALA PL-DA-000001" });
+    const c = fakeClient({ moneda: 27, tcam: 354 });
+    const r = await movimientoInventario(c, pPl);
+    expect(r).toMatchObject({ ok: true, estado: "enviado" });
+    expect(c.log.find((x) => x.sql === MI_MONEDA_SQL).values).toEqual([14]);
+    expect(c.log.find((x) => x.sql === MI_TCAMBIO_SQL).values).toEqual([14, 27]);
+    const cab = c.log.find((x) => x.sql === MI_CABECERA_SQL).values;
+    expect(cab[16]).toBe(354);
+    expect(cab[18]).toBe(27);
+
+    // En otra empresa sin tipo de cambio en saetcam, no inventa 16: avisa con error controlado.
+    const sinTcam = await movimientoInventario(fakeClient({ moneda: 27, tcam: null }), pPl);
+    expect(sinTcam).toMatchObject({ ok: true, estado: "error", num_comp: null, mensaje: expect.stringMatching(/empresa 14 y moneda 27/) });
+  });
+
+  it("si el usuario ERP aún no tiene permiso sobre saemone, retrocede el savepoint y usa moneda 1", async () => {
+    const c = fakeClient({ sinPermisoMoneda: true, tcam: 34 });
+    const r = await movimientoInventario(c, p);
+    expect(r).toMatchObject({ ok: true, estado: "enviado" });
+    expect(c.log.map((x) => x.sql)).toContain("ROLLBACK TO SAVEPOINT moneda");
+    expect(c.log.find((x) => x.sql === MI_TCAMBIO_SQL).values).toEqual([1, 1]);
+    expect(c.log.find((x) => x.sql === MI_CABECERA_SQL).values[18]).toBe(1);
   });
 });
 
@@ -362,6 +391,7 @@ describe("ingreso de producción (cosecha)", () => {
       if (s === MI_USUARIO_SQL) return { rows: [{ codigo_usuario: 45, usuario_web: 7 }] };
       if (s === MI_EJERCICIO_SQL) return { rows: [{ ejercicio: 9, estado: "A" }] };
       if (s === MI_PERIODO_SQL) return { rows: [{ estado: "A" }] };
+      if (s === MI_MONEDA_SQL) return { rows: [{ moneda: 1 }] };
       if (s === MI_TCAMBIO_SQL) return { rows: [{ codigo: 34 }] };
       if (s === MI_SECUENCIAL_INGRESO_SQL) return { rows: [{ secuencial: "00000009", formato: "22" }] };
       if (s === MI_STOCK_SQL) return { rows: fila ? [{ producto: "001-VTA-CAM-CAM-0001", ...fila }] : [] };

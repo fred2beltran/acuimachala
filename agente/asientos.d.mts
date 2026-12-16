@@ -31,6 +31,7 @@ export const AS_YA_SQL: string;
 export const AS_USUARIO_SQL: string;
 export const AS_EJERCICIO_SQL: string;
 export const AS_PERIODO_SQL: string;
+export const AS_MONEDA_SQL: string;
 export const AS_TIDU_SQL: string;
 export const AS_MAX_SQL: string;
 export const AS_SECU_SQL: string;

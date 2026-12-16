@@ -16,6 +16,7 @@ export const MI_YA_SQL: string;
 export const MI_USUARIO_SQL: string;
 export const MI_EJERCICIO_SQL: string;
 export const MI_PERIODO_SQL: string;
+export const MI_MONEDA_SQL: string;
 export const MI_TCAMBIO_SQL: string;
 export const MI_SECUENCIAL_SQL: string;
 export const MI_ULTIMO_SEC_SQL: string;

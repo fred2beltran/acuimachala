@@ -1,7 +1,7 @@
 // Diario contable hacia el ERP (saeasto/saedasi): validación del pedido y lógica con un cliente simulado.
 import { describe, expect, it } from "vitest";
 import {
-  AS_CABECERA_SQL, AS_CENTROS_SQL, AS_CUENTAS_SQL, AS_EJERCICIO_SQL, AS_LINEAS_SQL, AS_LOCK_SQL, AS_MAX_SQL, AS_PERIODO_SQL, AS_TIDU_SQL,
+  AS_CABECERA_SQL, AS_CENTROS_SQL, AS_CUENTAS_SQL, AS_EJERCICIO_SQL, AS_LINEAS_SQL, AS_LOCK_SQL, AS_MAX_SQL, AS_MONEDA_SQL, AS_PERIODO_SQL, AS_TIDU_SQL,
   AS_USUARIO_SQL, AS_YA_SQL, AS_SECU_SQL, AS_SECU_UPDATE_SQL, AS_SECU_INSERT_SQL, AS_MAYORIZAR_MINV_SQL, AS_INFO_SQL, AS_DESMAYORIZAR_MINV_SQL, anularParams, anularAsiento, consultaParams, consultarAsientos, asientoParams, grabarAsiento, siguienteCodigo, numeroAsiento, siguienteTexto,
 } from "./asientos.mjs";
 
@@ -15,7 +15,7 @@ const PEDIDO = {
   ],
 };
 
-function fakeClient({ ya = null, usuario = true, ejer = "A", prdo = "A", tidu = true, centros = ["1.12.001.2612.30", "1.12.002.2612.30"],
+function fakeClient({ ya = null, usuario = true, ejer = "A", prdo = "A", tidu = true, moneda = 1, sinPermisoMoneda = false, centros = ["1.12.001.2612.30", "1.12.002.2612.30"],
   cuentas = ["1.2.03.01.001", "1.1.03.01.001"], sinPlan = false, ultimo = "0101200000007", repetidos = 0, secu = { asiento: "00000005", diario: "00000005" }, sinSecu = false, pendientes = [4400] } = {}) {
   const log = [];
   return {
@@ -29,6 +29,10 @@ function fakeClient({ ya = null, usuario = true, ejer = "A", prdo = "A", tidu = 
       if (sql === AS_EJERCICIO_SQL) return { rows: [{ ejercicio: 27, estado: ejer }] };
       if (sql === AS_PERIODO_SQL) return { rows: [{ estado: prdo }] };
       if (sql === AS_TIDU_SQL) return { rows: tidu ? [{ modulo: 10, tipo: "DI", nombre: "INVENTARIOS - EGRESOS" }] : [] };
+      if (sql === AS_MONEDA_SQL) {
+        if (sinPermisoMoneda) throw Object.assign(new Error("permission denied for table saemone"), { code: "42501" });
+        return { rows: moneda == null ? [] : [{ moneda }] };
+      }
       if (sql === AS_CENTROS_SQL) return { rows: centros.filter((c) => values[1].includes(c)).map((codigo) => ({ codigo })) };
       if (sql === AS_CUENTAS_SQL) {
         if (sinPlan) throw Object.assign(new Error('relation "public.saecuen" does not exist'), { code: "42P01" });
@@ -102,7 +106,7 @@ describe("grabarAsiento", () => {
     expect(cab.slice(0, 7)).toEqual(["0101200000008", 1, 1, 27, 12, 38, 10]);
     expect(cab[10]).toBe("ACUIMACHALA DIARIO DESCARGO 2026-12 | Diario Descargo de bodega 12/2026 · Acuimachala");
     expect(cab[11]).toBe("MY");
-    expect(cab.slice(12)).toEqual(["DI", "0924973191", "010", "FBELTRAN", 42, null]);
+    expect(cab.slice(12)).toEqual(["DI", "0924973191", "010", "FBELTRAN", 42, null, 1]);
     const lin = c.log.find((x) => x.sql === AS_LINEAS_SQL).values;
     expect(lin.slice(0, 6)).toEqual(["0101200000008", 1, 1, 12, 27, 42]);
     expect(lin[8]).toEqual([100.5, 50.25, 0]);
@@ -190,6 +194,20 @@ describe("grabarAsiento", () => {
     const r = await grabarAsiento(c, asientoParams(PEDIDO));
     expect(r.codigo).toBe("0101200000009");
     expect(c.log.find((x) => x.sql === AS_LINEAS_SQL).values[0]).toBe("0101200000009");
+  });
+
+  it("resuelve la moneda de la empresa desde saemone (ej. empresa 14 PL -> moneda 27) y cae en 1 sin permiso", async () => {
+    const cPl = fakeClient({ moneda: 27 });
+    const rPl = await grabarAsiento(cPl, asientoParams({ ...PEDIDO, empresa: "14", sucursal: "15" }));
+    expect(rPl.estado).toBe("enviado");
+    expect(cPl.log.find((x) => x.sql === AS_MONEDA_SQL).values).toEqual([14]);
+    expect(cPl.log.find((x) => x.sql === AS_CABECERA_SQL).values[18]).toBe(27);
+
+    const cSin = fakeClient({ sinPermisoMoneda: true });
+    const rSin = await grabarAsiento(cSin, asientoParams(PEDIDO));
+    expect(rSin.estado).toBe("enviado");
+    expect(cSin.log.map((x) => x.sql)).toContain("ROLLBACK TO SAVEPOINT moneda");
+    expect(cSin.log.find((x) => x.sql === AS_CABECERA_SQL).values[18]).toBe(1);
   });
 });
 

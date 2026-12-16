@@ -116,6 +116,14 @@ SELECT prdo_est_prdo AS estado
 FROM public.saeprdo
 WHERE prdo_cod_empr = $1 AND prdo_cod_ejer = $2 AND prdo_num_prdo = $3`;
 
+/** Moneda local (USD / DÓLAR) de la empresa en el ERP (saemone). Si no hay permiso o filas, cae en 1. */
+export const AS_MONEDA_SQL = `
+SELECT mone_cod_mone AS moneda
+FROM public.saemone
+WHERE mone_cod_empr = $1
+ORDER BY (UPPER(COALESCE(mone_sgl_mone, '')) = 'USD' OR UPPER(COALESCE(mone_des_mone, '')) LIKE '%DOLAR%') DESC, mone_cod_mone ASC
+LIMIT 1`;
+
 export const AS_TIDU_SQL = `
 SELECT tidu_cod_modu AS modulo, tidu_tip_tidu AS tipo, tidu_des_tidu AS nombre
 FROM public.saetidu
@@ -166,7 +174,7 @@ INSERT INTO public.saeasto (
   asto_tipo_mov, asto_ban_ret, asto_ban_ret_iva, asto_cot_asto, asto_for_impr, asto_cod_empl, asto_cod_tidu,
   asto_usu_asto, asto_fec_serv, asto_user_web, asto_cod_tdoc
 ) VALUES (
-  $1, $2, $3, $4, $5, 1, $6, $7,
+  $1, $2, $3, $4, $5, $19, $6, $7,
   $8, $9, $10, $11, $12, $1, $10,
   $13, 'NO', 'NO', 1, 1, $14, $15,
   $16, LOCALTIMESTAMP(0), $17, $18
@@ -303,6 +311,18 @@ export async function grabarAsiento(client, p) {
     const tidu = (await client.query(AS_TIDU_SQL, [p.empresa, p.tidu])).rows[0];
     if (!tidu) return await salir(falla(`El tipo de diario ${p.tidu} no existe en el ERP (saetidu)`));
 
+    // Moneda local de la empresa en saemone (p. ej. 1 en empresa 1, 27 en empresa 14). Si no hay permiso aún, cae en 1.
+    let moneda = 1;
+    await client.query("SAVEPOINT moneda");
+    try {
+      const mone = (await client.query(AS_MONEDA_SQL, [p.empresa])).rows[0];
+      await client.query("RELEASE SAVEPOINT moneda");
+      if (mone?.moneda != null && Number.isFinite(Number(mone.moneda))) moneda = Number(mone.moneda);
+    } catch (e) {
+      if (!["42501", "42P01", "42703"].includes(e?.code)) throw e;
+      await client.query("ROLLBACK TO SAVEPOINT moneda");
+    }
+
     // Centros de costo y cuentas: todos deben existir en el ERP.
     const errores = [];
     const centros = [...new Set(p.lineas.map((l) => l.centro).filter(Boolean))];
@@ -368,7 +388,7 @@ export async function grabarAsiento(client, p) {
         await client.query(AS_CABECERA_SQL, [
           codigo, p.empresa, p.sucursal, ejercicio, mes, Number(usu.codigo_usuario), Number(tidu.modulo),
           p.detalle || p.referencia, total, p.fecha, det, p.estado,
-          limpio(tidu.tipo).slice(0, 2) || "DI", p.cedula, p.tidu, usuario, web, p.transaccion,
+          limpio(tidu.tipo).slice(0, 2) || "DI", p.cedula, p.tidu, usuario, web, p.transaccion, moneda,
         ]);
         await client.query("RELEASE SAVEPOINT cabecera");
         break;
