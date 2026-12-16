@@ -22,16 +22,16 @@ export default function GlobalError({
           placeItems: "center",
           padding: "24px",
           fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, sans-serif",
-          background: "#0A1019",
-          color: "#F5F7FA",
+          background: "#0C1118",
+          color: "#F4F6F9",
         }}
       >
         <main
           style={{
             maxWidth: "460px",
             width: "100%",
-            background: "#121B27",
-            border: "1px solid #30435C",
+            background: "#141B24",
+            border: "1px solid #283546",
             borderRadius: "12px",
             padding: "24px",
           }}
@@ -41,7 +41,7 @@ export default function GlobalError({
             No fue posible completar la carga de la aplicación. Puedes intentar de nuevo o recargar la página.
           </p>
           {error.digest && (
-            <p style={{ margin: "0 0 16px", fontSize: "0.82rem", color: "#B6C3D1" }}>
+            <p style={{ margin: "0 0 16px", fontSize: "0.82rem", color: "#A9B8C9" }}>
               Referencia técnica: <code>{error.digest}</code>
             </p>
           )}
@@ -53,7 +53,7 @@ export default function GlobalError({
                 padding: "9px 16px",
                 borderRadius: "8px",
                 border: 0,
-                background: "#63B3F7",
+                background: "#60B2F8",
                 color: "#061524",
                 fontWeight: 600,
                 cursor: "pointer",
@@ -67,9 +67,9 @@ export default function GlobalError({
               style={{
                 padding: "9px 16px",
                 borderRadius: "8px",
-                border: "1px solid #4A6280",
+                border: "1px solid #3E526B",
                 background: "transparent",
-                color: "#F5F7FA",
+                color: "#F4F6F9",
                 fontWeight: 500,
                 cursor: "pointer",
               }}

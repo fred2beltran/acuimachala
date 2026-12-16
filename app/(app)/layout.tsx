@@ -50,11 +50,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         person={person}
         erpTone={erpTone}
       />
-      <main id="contenido" tabIndex={-1}>
+      <div className="app-stage">
         <ErpConnectionBar connections={erpConnections} isAdmin={isAdmin} />
-        <ColaDescargos companyId={membership.company_id} userId={user.id} />
-        {children}
-      </main>
+        <main id="contenido" tabIndex={-1}>
+          <ColaDescargos companyId={membership.company_id} userId={user.id} />
+          {children}
+        </main>
+      </div>
     </div>
   );
 }
