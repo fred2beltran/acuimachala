@@ -400,3 +400,50 @@ export async function switchCompany(f: FormData) {
   }
   redirect("/");
 }
+
+/**
+ * Cambia la conexión ERP activa de la empresa (inventory_settings.connection_id).
+ * Solo administración: aplica de inmediato a toda la empresa (bodega, centros, cosechas y diarios)
+ * para evitar cruzar documentos entre dos bases ERP distintas.
+ */
+export async function switchErpConnection(
+  connectionId: string,
+): Promise<{ ok: true; name: string; database_name: string } | { ok: false; error: string }> {
+  const { supabase, membership } = await requireCompany();
+  if (membership.role !== "admin") {
+    return { ok: false, error: "Solo la administración puede cambiar la conexión del ERP." };
+  }
+  const cid = membership.company_id;
+  const targetId = String(connectionId ?? "").trim();
+  if (!targetId) return { ok: false, error: "Elige una conexión válida." };
+
+  const { data: conn, error: connErr } = await supabase
+    .from("db_connections")
+    .select("id, name, database_name")
+    .eq("id", targetId)
+    .eq("company_id", cid)
+    .maybeSingle();
+  if (connErr || !conn) return { ok: false, error: "No se encontró esa conexión en la empresa." };
+
+  const now = new Date().toISOString();
+  const { data: updated, error: updErr } = await supabase
+    .from("inventory_settings")
+    .update({ connection_id: conn.id, updated_at: now })
+    .eq("company_id", cid)
+    .select("company_id");
+  if (updErr) return { ok: false, error: friendly(updErr) };
+
+  if (!updated?.length) {
+    const { error: insErr } = await supabase.from("inventory_settings").insert({
+      company_id: cid,
+      connection_id: conn.id,
+      erp_company: "1",
+      erp_branch: "1",
+      updated_at: now,
+    });
+    if (insErr) return { ok: false, error: friendly(insErr) };
+  }
+
+  revalidatePath("/", "layout");
+  return { ok: true, name: String(conn.name), database_name: String(conn.database_name) };
+}

@@ -2,16 +2,20 @@ import { APP_NAME } from "@/lib/brand";
 import { requireCompany } from "@/lib/data";
 import { AppNav } from "@/components/AppNav";
 import { ColaDescargos } from "@/components/ColaDescargos";
+import { ErpConnectionBar } from "@/components/ErpConnectionBar";
 import { loadPendingCounts } from "@/lib/acciones-data";
+import type { ErpConnectionSummary } from "@/lib/conexiones";
 import { signOut } from "../login/actions";
 import { switchCompany } from "./actions";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { supabase, membership, memberships, user } = await requireCompany();
-  const [{ data: isOwner }, pendingByAction] = await Promise.all([
+  const [{ data: isOwner }, pendingByAction, erpRes] = await Promise.all([
     supabase.rpc("is_platform_admin"),
     loadPendingCounts(supabase, membership.company_id).catch(() => null),
+    supabase.rpc("erp_connections_summary", { p_company: membership.company_id }),
   ]);
+  const erpConnections = (!erpRes.error && Array.isArray(erpRes.data) ? erpRes.data : []) as ErpConnectionSummary[];
   // Usuario del ERP, nombre y banderas de empresa (explain_mode, water_lab) ya vienen en requireCompany().
   const person = {
     erpUser: membership.usuario_erp?.trim() || null,
@@ -44,6 +48,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         person={person}
       />
       <main id="contenido" tabIndex={-1}>
+        <ErpConnectionBar connections={erpConnections} isAdmin={isAdmin} />
         <ColaDescargos companyId={membership.company_id} userId={user.id} />
         {children}
       </main>

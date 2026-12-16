@@ -108,6 +108,7 @@ export async function connectionFormAction(_prev: ConnFormState, f: FormData): P
     ? await db.from("db_connections").update(row).eq("id", id).eq("company_id", cid)
     : await db.from("db_connections").insert({ ...row, company_id: cid });
   if (error) return fail(dbError(error));
+  revalidatePath("/", "layout");
   revalidatePath(PATH);
   return back("ok", id ? "Conexión actualizada" : "Conexión guardada");
 }
@@ -136,6 +137,7 @@ export async function testSavedConnection(f: FormData) {
     return back("error", (e as Error).message);
   }
   await recordTest(db, cid, id, r);
+  revalidatePath("/", "layout");
   revalidatePath(PATH);
   back(r.ok ? "ok" : "error", r.message);
 }
@@ -144,6 +146,7 @@ export async function deleteConnection(f: FormData) {
   const { db, cid } = await admin();
   const { error } = await db.from("db_connections").delete().eq("id", String(f.get("id") ?? "")).eq("company_id", cid);
   if (error) back("error", error.message);
+  revalidatePath("/", "layout");
   revalidatePath(PATH);
   back("ok", "Conexión eliminada");
 }

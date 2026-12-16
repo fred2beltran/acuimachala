@@ -34,6 +34,7 @@ export async function saveSettings(f: FormData) {
     updated_at: new Date().toISOString(),
   });
   if (error) back("error", dbError(error), "#descargo-bodega");
+  revalidatePath("/", "layout");
   revalidatePath("/bodega");
   back("ok", "Ajustes del descargo de bodega guardados", "#descargo-bodega");
 }
