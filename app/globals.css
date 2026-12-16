@@ -1,19 +1,21 @@
 :root {
-  /* ===== Acuimachala · Industrial Precision Minimalism (ver DESIGN_SYSTEM.md) ===== */
-  /* Neutros (slate) */
-  --slate-0: #ffffff; --slate-50: #f8fafc; --slate-100: #f1f5f9; --slate-200: #e2e8f0; --slate-300: #cbd5e1;
-  --slate-500: #64748b; --slate-600: #475569; --slate-700: #334155; --slate-900: #0f172a;
-  /* Marca Pacífico: azul marino, océano y coral camarón (ver DESIGN_SYSTEM.md) */
-  --navy-900: #0B2A4A; --navy-800: #12365C; --ocean-50: #EEF4FA; --ocean-100: #DCE8F4; --ocean-700: #0F4C81; --ocean-800: #0B3C66;
-  --coral-500: #E8613C; --coral-700: #B8431F;
-  --brand-ink: var(--navy-900); --brand-accent: var(--coral-500); --brand-accent-text: var(--coral-700);
+  /* ===== Acuimachala · Industrial Precision Minimalism — Zafiro & Plata (#0366B4 / #D3D3D3) ===== */
+  /* Neutros corporativos derivados de LightGray (#D3D3D3) */
+  --slate-0: #ffffff; --slate-50: #f4f6f9; --slate-100: #ebeff4; --slate-200: #d3d3d3; --slate-300: #b5b5b5;
+  --slate-500: #64748b; --slate-600: #525b65; --slate-700: #2f3a45; --slate-900: #0d1b2a;
+  /* Marca Zafiro & Plata: Azul Zafiro (#0366B4) + Gris Plata (#D3D3D3) (ver DESIGN_SYSTEM.md) */
+  --brand-50: #ebf4fc; --brand-100: #d2e7f9; --brand-400: #5cb0f5; --brand-500: #0366B4; --brand-600: #025291; --brand-700: #024f8c;
+  --brand-silver: #D3D3D3; --brand-silver-strong: #b5b5b5;
+  /* Alias retrocompatibles con tokens históricos */
+  --navy-900: var(--brand-500); --navy-800: var(--brand-600); --ocean-50: var(--brand-50); --ocean-100: var(--brand-100); --ocean-700: var(--brand-500); --ocean-800: var(--brand-700);
+  --brand-ink: var(--brand-500); --brand-accent: var(--brand-silver); --brand-accent-text: var(--brand-700);
   --font-display: var(--font-heading, var(--font-sans, system-ui)), system-ui, sans-serif;
   /* Roles semánticos */
-  --bg: #F6F8FB; --card: var(--slate-0); --surface-2: var(--slate-100);
+  --bg: #f4f6f9; --card: var(--slate-0); --surface-2: var(--slate-100);
   --text: var(--slate-900); --text-2: var(--slate-700); --muted: var(--slate-600); --subtle: var(--slate-500);
   --line: var(--slate-200); --line-strong: var(--slate-300);
-  --field-border: var(--slate-500); /* 4,8:1 sobre blanco: visible al sol */
-  --accent: var(--ocean-700); --accent-strong: var(--ocean-800); --accent-soft: var(--ocean-50); --accent-text: #ffffff;
+  --field-border: var(--slate-500); /* 4,76:1 sobre blanco: visible al sol */
+  --accent: var(--brand-500); --accent-strong: var(--brand-700); --accent-soft: var(--brand-50); --accent-text: #ffffff;
   --ok: #047857; --ok-bg: #ecfdf5; --ok-dot: #059669;
   --warn: #92400e; --warn-bg: #fffbeb; --warn-dot: #d97706; --warn-line: #fde68a;
   --error: #b91c1c; --error-bg: #fef2f2; --error-line: #fecaca; --crit-dot: #dc2626;
@@ -266,7 +268,7 @@ figure.chart svg { touch-action: pan-y; cursor: crosshair; border-radius: var(--
 .lp-lead { font-size: 1.1rem; color: var(--text-2); margin: 0 0 24px; max-width: 56ch; }
 .lp-cta { display: flex; gap: 12px; flex-wrap: wrap; }
 .lp-note { color: var(--muted); font-size: .9rem; margin: 12px 0 0; }
-.lp-phone { justify-self: center; width: 280px; padding: 12px; border-radius: 36px; background: var(--brand-ink); box-shadow: 0 20px 50px rgba(11,42,74,.25); }
+.lp-phone { justify-self: center; width: 280px; padding: 12px; border-radius: 36px; background: var(--brand-ink); box-shadow: 0 20px 50px rgba(3,102,180,.28); }
 .lp-screen { background: var(--bg); border-radius: 26px; padding: 18px 12px; display: grid; gap: 8px; }
 .lp-screen-title { font-weight: 700; margin: 0 4px 4px; }
 .lp-mini { background: var(--card); border: 1px solid var(--line); border-left: 5px solid var(--line); border-radius: 10px; padding: 8px 10px; display: grid; gap: 2px; font-size: .8rem; }
@@ -568,10 +570,10 @@ header.top .logo-mark rect, .auth-brand .logo-mark rect, .lp-final .logo-mark re
 .brand-lockup .brand-slogan { display: block; font-family: var(--font-sans); font-weight: 600; font-size: var(--lockup-slogan); line-height: 1.3; letter-spacing: .08em; text-transform: uppercase; }
 .brand-lockup .brand-slogan > span { display: block; }
 .brand-lockup-dark .brand-name { color: #fff; }
-/* Coral un poco más claro sobre azul marino: contraste 4,6:1 (AA) en vez de 4,3:1. */
-.brand-lockup-dark .brand-name-accent { color: #EB6A46; }
-.brand-lockup-dark .brand-slogan { color: rgba(255, 255, 255, .72); }
-.brand-lockup-light .brand-name { color: var(--brand-ink); }
+/* Plata corporativa (#D3D3D3) en el wordmark grande/bold sobre Azul Zafiro (#0366B4). */
+.brand-lockup-dark .brand-name-accent { color: var(--brand-silver); }
+.brand-lockup-dark .brand-slogan { color: rgba(255, 255, 255, .82); }
+.brand-lockup-light .brand-name { color: #0d1b2a; }
 .brand-lockup-light .brand-name-accent { color: var(--brand-accent-text); }
 .brand-lockup-light .brand-slogan { color: var(--muted); }
 .brand-lockup-sm { --lockup-mark: 32px; --lockup-gap: 8px; --lockup-name: 1.125rem; --lockup-slogan: .625rem; --lockup-words-gap: 3px; }
@@ -594,32 +596,32 @@ header.top .brand, .lp-brand, .auth-logo-link { flex: 0 0 auto; display: inline-
 .lp-top :focus-visible { outline-color: #fff; }
 .auth-brand .auth-logo-link { margin-bottom: 8px; }
 
-/* ---------- Tema oscuro ---------- */
+/* ---------- Tema oscuro (Zafiro & Plata Industrial · contraste WCAG AA/AAA) ---------- */
 :root[data-theme="dark"] {
-  --slate-0: #102033;
-  --slate-50: #13253a;
-  --slate-100: #183047;
-  --slate-200: #294159;
-  --slate-300: #3d5870;
-  --slate-500: #9fb1c1;
-  --slate-600: #b8c7d4;
-  --slate-700: #d2dde7;
-  --slate-900: #f4f7fa;
-  --bg: #0b1624;
-  --card: #102033;
-  --surface-2: #183047;
-  --text: #f4f7fa;
-  --text-2: #d2dde7;
-  --muted: #b8c7d4;
-  --subtle: #9fb1c1;
-  --line: #294159;
-  --line-strong: #3d5870;
-  --field-border: #9fb1c1;
-  --accent: #77b7df;
-  --accent-strong: #9bcbea;
-  --accent-soft: #173650;
-  --accent-text: #071827;
-  --brand-accent-text: #f59a80;
+  --slate-0: #121d2b;
+  --slate-50: #162334;
+  --slate-100: #1a293b;
+  --slate-200: #28384c;
+  --slate-300: #3b516b;
+  --slate-500: #8e9ca9;
+  --slate-600: #a6b2be;
+  --slate-700: #d3d3d3;
+  --slate-900: #f2f5f8;
+  --bg: #0b131e;
+  --card: #121d2b;
+  --surface-2: #1a293b;
+  --text: #f2f5f8;
+  --text-2: #d3d3d3;
+  --muted: #a6b2be;
+  --subtle: #8e9ca9;
+  --line: #28384c;
+  --line-strong: #3b516b;
+  --field-border: #8e9ca9;
+  --accent: #5cb0f5;
+  --accent-strong: #84c6fa;
+  --accent-soft: #132e47;
+  --accent-text: #061829;
+  --brand-accent-text: #5cb0f5;
   --ok: #86efac;
   --ok-bg: #123329;
   --ok-dot: #34d399;
@@ -1621,6 +1623,10 @@ body.col-resizing { cursor: col-resize; user-select: none; }
 }
 .app-shell[data-erp-tone="alt"] .sidebar :focus-visible,
 .app-shell[data-erp-tone="alt"] header.top :focus-visible { outline-color: #111827; }
+/* En ERP 2 (#D3D3D3), el logotipo mantiene alto contraste oscuro incluso con tema oscuro activo. */
+.app-shell[data-erp-tone="alt"] .brand-lockup-light .brand-name { color: #0d1b2a; }
+.app-shell[data-erp-tone="alt"] .brand-lockup-light .brand-name-accent { color: #024f8c; }
+.app-shell[data-erp-tone="alt"] .brand-lockup-light .brand-slogan { color: #2f3a45; }
 
 .erp-bar-label {
   font-size: var(--text-xs);

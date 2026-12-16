@@ -18,7 +18,7 @@ export const metadata: Metadata = {
   manifest: "/manifest.webmanifest",
   icons: { icon: [{ url: "/icon.svg", type: "image/svg+xml" }, { url: "/icon-192.png", sizes: "192x192" }], apple: "/apple-icon.png" },
 };
-export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#0B2A4A" };
+export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#0366B4" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
