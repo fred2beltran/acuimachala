@@ -22,26 +22,26 @@ export default function GlobalError({
           placeItems: "center",
           padding: "24px",
           fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, sans-serif",
-          background: "#0B1622",
-          color: "#E8F0F8",
+          background: "#0B131E",
+          color: "#F2F5F8",
         }}
       >
         <main
           style={{
             maxWidth: "460px",
             width: "100%",
-            background: "#122234",
-            border: "1px solid rgba(255,255,255,0.12)",
+            background: "#121D2B",
+            border: "1px solid #28384C",
             borderRadius: "12px",
             padding: "24px",
           }}
         >
           <h1 style={{ margin: "0 0 8px", fontSize: "1.25rem" }}>Ocurrió un error inesperado</h1>
-          <p style={{ margin: "0 0 16px", color: "#A9BDD2", lineHeight: 1.5 }}>
+          <p style={{ margin: "0 0 16px", color: "#D3D3D3", lineHeight: 1.5 }}>
             No fue posible completar la carga de la aplicación. Puedes intentar de nuevo o recargar la página.
           </p>
           {error.digest && (
-            <p style={{ margin: "0 0 16px", fontSize: "0.82rem", color: "#8EA5BC" }}>
+            <p style={{ margin: "0 0 16px", fontSize: "0.82rem", color: "#A6B2BE" }}>
               Referencia técnica: <code>{error.digest}</code>
             </p>
           )}
@@ -53,8 +53,8 @@ export default function GlobalError({
                 padding: "9px 16px",
                 borderRadius: "8px",
                 border: 0,
-                background: "#7AB8E8",
-                color: "#091826",
+                background: "#5CB0F5",
+                color: "#061829",
                 fontWeight: 600,
                 cursor: "pointer",
               }}
@@ -67,9 +67,9 @@ export default function GlobalError({
               style={{
                 padding: "9px 16px",
                 borderRadius: "8px",
-                border: "1px solid rgba(255,255,255,0.2)",
+                border: "1px solid #3B516B",
                 background: "transparent",
-                color: "#E8F0F8",
+                color: "#F2F5F8",
                 fontWeight: 500,
                 cursor: "pointer",
               }}
