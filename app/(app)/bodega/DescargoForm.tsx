@@ -66,6 +66,9 @@ const uuid = () =>
     ? crypto.randomUUID()
     : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (+c ^ (Math.random() * 16) >> (+c / 4)).toString(16));
 
+/** Celular: pantalla angosta (mismo corte que el CSS del descargo). */
+const isPhone = () => typeof window !== "undefined" && window.matchMedia("(max-width: 639px)").matches;
+
 function load<T>(k: string): T | null {
   try { const s = localStorage.getItem(k); return s ? (JSON.parse(s) as T) : null; } catch { return null; }
 }
@@ -104,6 +107,11 @@ export function DescargoForm(p: Props) {
   const [busy, setBusy] = useState<"" | "guardar" | "confirmar">("");
   const [tried, setTried] = useState(false);
   const scanRef = useRef<HTMLInputElement>(null);
+  const scanBoxRef = useRef<HTMLDivElement>(null);
+  // En el celular el foco automático no abre el teclado y solo escondería la barra de abajo: ahí no se fuerza.
+  const focusScan = () => { if (!isPhone()) scanRef.current?.focus(); };
+  /** Celular: la cabecera se pliega en una línea cuando ya tiene bodega, para dejar sitio al buscador y las líneas. */
+  const [headOpen, setHeadOpen] = useState(false);
   const dirty = useRef(false);
   const started = useRef(false);
   const loadedFor = useRef<string | null>(p.initialStock && "items" in p.initialStock ? p.initialHeader.warehouse_id : null);
@@ -143,7 +151,7 @@ export function DescargoForm(p: Props) {
       }));
     }
     started.current = true;
-    scanRef.current?.focus();
+    focusScan();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -201,7 +209,7 @@ export function DescargoForm(p: Props) {
     if (farmId) setLines((ls) => ls.map((l) => (l.cycle_id && cycleFarm.get(l.cycle_id) !== farmId ? { ...l, cycle_id: "" } : l)));
   };
   const setLine = (key: string, patch: Partial<IssueLine>) => { touch(); setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l))); };
-  const removeLine = (key: string) => { touch(); setLines((ls) => ls.filter((l) => l.key !== key)); scanRef.current?.focus(); };
+  const removeLine = (key: string) => { touch(); setLines((ls) => ls.filter((l) => l.key !== key)); focusScan(); };
   // Foco inmediato (sin esperar un cuadro): el escáner y el teclado rápido no deben adelantarse.
   const focusField = (key: string, f: string) => {
     const el = document.querySelector<HTMLElement>(`[data-line="${key}"][data-f="${f}"]`);
@@ -224,7 +232,10 @@ export function DescargoForm(p: Props) {
       setScan("");
       setHi(0);
     });
-    focusField(line.key, "cycle");
+    // En el celular, si la piscina ya vino puesta, el teclado numérico se abre directo en la cantidad.
+    const phone = isPhone();
+    focusField(line.key, phone && line.cycle_id ? "qty" : "cycle");
+    if (phone) document.querySelector(`[data-line="${line.key}"][data-f="${line.cycle_id ? "qty" : "cycle"}"]`)?.closest("tr")?.scrollIntoView({ block: "center" });
   }
 
   /** Una línea por piscina elegida en «Varias piscinas». */
@@ -235,7 +246,7 @@ export function DescargoForm(p: Props) {
     setLines((ls) => [...ls, ...add]);
     setMultiItem(null);
     setMsg({ text: `Se agregaron ${add.length} línea${add.length === 1 ? "" : "s"} de ${multiItem.name}. Revisa cada una antes de grabar.` });
-    scanRef.current?.focus();
+    focusScan();
   }
 
   // «Repetir el último descargo» de la camaronera elegida (o el último de todos).
@@ -384,7 +395,7 @@ export function DescargoForm(p: Props) {
     clientId.current = uuid();
     setId(null); setDocNumber(null); setLines([]); setTried(false); setSaveState("limpio");
     setMsg({ text: `Sin señal: el descargo quedó guardado en este teléfono (${queue.length + 1} pendiente${queue.length ? "s" : ""}). Se graba solo cuando vuelva la señal, después de revisar el saldo en el ERP.` });
-    scanRef.current?.focus();
+    focusScan();
   }
 
   async function saveAndNew() {
@@ -434,6 +445,9 @@ export function DescargoForm(p: Props) {
   }, [lines]);
 
   const t = check.totals;
+  // Plegada solo en el celular (CSS) y solo si la cabecera está completa y sin errores.
+  const headFolded = canEdit && !headOpen && !!header.warehouse_id && !check.header.date && !(tried && check.header.warehouse_id);
+  const fmtDay = (d: string) => d.split("-").reverse().join("/");
   const saveLabel = saveState === "guardando" ? "Guardando…"
     : saveState === "guardado" && savedAt ? `Guardado a las ${new Date(savedAt).toLocaleTimeString("es-EC", { hour: "2-digit", minute: "2-digit" })}`
     : saveState === "cambios" ? "Cambios sin guardar"
@@ -462,9 +476,21 @@ export function DescargoForm(p: Props) {
       )}
 
       <section className="panel">
-        <fieldset className="bulk-common issue-head" disabled={!canEdit}>
+        {headFolded && (
+          <div className="issue-head-sum">
+            <p>
+              <b>{fmtDay(header.date)}</b>
+              {" · "}{p.warehouses.find((w) => w.id === header.warehouse_id)?.label ?? "Bodega"}
+              {" · "}{header.farm_id ? farmName.get(header.farm_id) : "Todas las camaroneras"}
+              {header.consumption_type !== "alimentacion" && <>{" · "}{CONSUMPTION_TYPES.find(([v]) => v === header.consumption_type)?.[1]}</>}
+              {header.notes && <>{" · "}{header.notes}</>}
+            </p>
+            <button type="button" className="secondary small" onClick={() => setHeadOpen(true)}>Cambiar</button>
+          </div>
+        )}
+        <fieldset className={`bulk-common issue-head${headFolded ? " is-folded" : ""}`} disabled={!canEdit}>
           <legend className="sr-only">Cabecera</legend>
-          <label>N° documento<input value={issueLabel(docNumber)} readOnly tabIndex={-1} /></label>
+          <label className="issue-docno">N° documento<input value={issueLabel(docNumber)} readOnly tabIndex={-1} /></label>
           <label>Fecha
             <input type="date" value={header.date} aria-invalid={!!check.header.date || undefined} onChange={(e) => setH("date", e.target.value)} />
             {check.header.date && <span className="field-error">{check.header.date}</span>}
@@ -511,8 +537,8 @@ export function DescargoForm(p: Props) {
         )}
 
         {canEdit && (
-          <div className="scan-box">
-            <label className="scan-label" htmlFor="scan">Escanear o buscar producto <span className="help">código, código de barras o nombre · Enter {target === "varias" ? "elige las piscinas" : "agrega"}</span></label>
+          <div className="scan-box" ref={scanBoxRef}>
+            <label className="scan-label" htmlFor="scan">Escanear o buscar producto <span className="help hide-sm">código, código de barras o nombre · Enter {target === "varias" ? "elige las piscinas" : "agrega"}</span></label>
             <div className="scan-row">
               <input
                 id="scan" ref={scanRef} value={scan} autoComplete="off" spellCheck={false} enterKeyHint="enter"
@@ -520,9 +546,11 @@ export function DescargoForm(p: Props) {
                 role="combobox" aria-expanded={suggestions.length > 0} aria-controls="scan-list" aria-autocomplete="list"
                 aria-activedescendant={suggestions[hi] ? `opt-${suggestions[hi].code}` : undefined}
                 onChange={(e) => { setScan(e.target.value); setHi(0); }} onKeyDown={onScanKey}
+                // Celular: el buscador sube al tope para que la lista de productos no quede debajo del teclado.
+                onFocus={() => { if (isPhone()) window.setTimeout(() => scanBoxRef.current?.scrollIntoView({ block: "start", behavior: "smooth" }), 300); }}
               />
               <button type="button" className="secondary" disabled={!header.warehouse_id || stockBusy} onClick={() => refreshStock(header.warehouse_id)}>
-                {stockBusy ? <><span className="spinner" aria-hidden="true" />Leyendo…</> : "Actualizar stock"}
+                {stockBusy ? <><span className="spinner" aria-hidden="true" />Leyendo…</> : <><span className="hide-sm">Actualizar stock</span><span className="only-sm">Actualizar</span></>}
               </button>
             </div>
             {suggestions.length > 0 && (
@@ -551,7 +579,7 @@ export function DescargoForm(p: Props) {
 
         {canEdit && multiItem && (
           <VariasPiscinas item={multiItem} cycles={farmCycles} farms={p.farms} used={usedByItem.get(multiItem.code) ?? 0}
-            onAdd={addMulti} onCancel={() => { setMultiItem(null); scanRef.current?.focus(); }} />
+            onAdd={addMulti} onCancel={() => { setMultiItem(null); focusScan(); }} />
         )}
 
         <div className="panel-head">
@@ -667,7 +695,7 @@ export function DescargoForm(p: Props) {
         )}
 
         {/* Totales como en una factura: resumen a la derecha y el total en grande. */}
-        <dl className="issue-totals" aria-label="Totales del descargo">
+        <dl className={`issue-totals${canEdit ? " has-foot-total" : ""}`} aria-label="Totales del descargo">
           <div><dt>Líneas</dt><dd>{t.count}</dd></div>
           <div><dt>Cantidad</dt><dd>{fmtN(t.qty, 3)}</dd></div>
           <div><dt>Kilos</dt><dd>{fmtN(t.kg)} kg</dd></div>
@@ -678,12 +706,13 @@ export function DescargoForm(p: Props) {
         <div className="bulk-foot issue-foot">
           {canEdit ? (
             <div className="issue-actions">
-              <button type="button" className="secondary btn-lg" disabled={!!busy} onClick={cancel}>Cancelar</button>
+              <p className="issue-foot-total only-sm" aria-hidden="true">{t.count} línea{t.count === 1 ? "" : "s"} · {fmtN(t.kg)} kg · <b>USD {fmtUsd(t.usd)}</b></p>
+              <button type="button" className="secondary btn-lg hide-sm" disabled={!!busy} onClick={cancel}>Cancelar</button>
               <button type="button" className="secondary btn-lg" disabled={!!busy} onClick={() => save("manual")}>
-                {busy === "guardar" ? <><span className="spinner" aria-hidden="true" />Guardando…</> : <>Guardar borrador <kbd>Ctrl+S</kbd></>}
+                {busy === "guardar" ? <><span className="spinner" aria-hidden="true" />Guardando…</> : <><span className="hide-sm">Guardar borrador</span><span className="only-sm">Borrador</span> <kbd>Ctrl+S</kbd></>}
               </button>
-              <button type="button" className="secondary btn-lg" disabled={!!busy} onClick={saveAndNew}>Guardar y nuevo</button>
-              {id && <Link className="btn btn-ghost btn-lg" href={`/bodega/descargo/${id}/imprimir`} target="_blank">Imprimir o PDF</Link>}
+              <button type="button" className="secondary btn-lg hide-sm" disabled={!!busy} onClick={saveAndNew}>Guardar y nuevo</button>
+              {id && <Link className="btn btn-ghost btn-lg hide-sm" href={`/bodega/descargo/${id}/imprimir`} target="_blank">Imprimir o PDF</Link>}
               <button type="button" className="btn-lg" disabled={!!busy || !items} onClick={confirm}>
                 {busy === "confirmar" ? <><span className="spinner" aria-hidden="true" />Grabando…</> : <>Grabar <kbd>Ctrl+Enter</kbd></>}
               </button>

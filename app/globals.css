@@ -1353,3 +1353,98 @@ body.col-resizing { cursor: col-resize; user-select: none; }
 /* En el panel lateral, el texto de las tablas baja de línea en vez de pedir barra horizontal. */
 .drawer table.data td { white-space: normal; overflow-wrap: anywhere; }
 .drawer table.data td.num, .drawer table.data td .status { white-space: nowrap; overflow-wrap: normal; }
+
+/* =====================================================================
+   Registro en el celular (v0.58.0): descargo, muestreos, agua y raleos.
+   Menos cosas fijas en pantalla, el buscador arriba del teclado y la cabecera plegada.
+   ===================================================================== */
+.only-sm { display: none; }
+.issue-head-sum { display: none; }
+@media (max-width: 767px) {
+  .only-sm { display: revert; }
+  .btn.hide-sm, button.hide-sm { display: none; }
+}
+/* Mientras se escribe (teclado abierto) la barra de abajo y las barras de Guardar fijas
+   se apartan: el teclado ya ocupa media pantalla. Fechas, casillas y listas no abren teclado. */
+@media (max-width: 899px) {
+  .app-shell:has(main :is(input:not([type="checkbox"]):not([type="radio"]):not([type="date"]):not([type="datetime-local"]):not([type="month"]), textarea):focus) nav.nav-bottom { display: none; }
+  .app-shell:has(main :is(input:not([type="checkbox"]):not([type="radio"]):not([type="date"]):not([type="datetime-local"]):not([type="month"]), textarea):focus) main .panel > .bulk-foot { position: static; }
+  .app-shell:has(main :is(input:not([type="checkbox"]):not([type="radio"]):not([type="date"]):not([type="datetime-local"]):not([type="month"]), textarea):focus) main .hv-foot { position: static; }
+  /* Raleo y cosecha final: el botón Guardar siempre a la vista. */
+  .hv-foot { position: sticky; bottom: calc(var(--bottom-nav-h) + env(safe-area-inset-bottom)); z-index: 5; margin: 0 calc(-1 * var(--space-4)); padding: var(--space-3) var(--space-4); background: var(--card); }
+  .hv-form { padding-bottom: 0; }
+}
+@media (max-width: 639px) {
+  /* Descargo: cabecera en una línea con «Cambiar»; el N° ya está en el título. */
+  .issue-head-sum { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); background: var(--slate-50); font-size: var(--text-sm); }
+  .issue-head-sum p { margin: 0; flex: 1; min-width: 0; color: var(--text-2); }
+  .issue-head-sum b { color: var(--text); }
+  .issue-head-sum button { flex: none; min-height: 40px; }
+  fieldset.issue-head.is-folded { display: none; }
+  .issue-head .issue-docno { display: none; }
+  .issue .page-head { margin-bottom: var(--space-2); }
+  .issue .page-head h1 { margin: 0; font-size: var(--text-xl); }
+  .issue .page-sub { display: none; }
+  /* Buscador: sube al tope al tocarlo y la lista va debajo, en la página (no flotando bajo el teclado). */
+  .scan-box { padding: var(--space-3); scroll-margin-top: 64px; }
+  .scan-list { position: static; max-height: 34vh; margin-top: var(--space-1); box-shadow: none; border-color: var(--line-strong); }
+  .scan-list li { min-height: 52px; padding: var(--space-2); }
+  .scan-name { overflow-wrap: anywhere; }
+  .scan-box:has(#scan:focus) .scan-meta { display: none; }
+  .multi-bar .seg-switch { width: 100%; }
+  .multi-bar .seg-switch button { flex: 1; }
+  /* Línea del descargo: cantidad grande, lo calculado en letra chica. */
+  table.issue-table tbody tr { scroll-margin-top: 72px; scroll-margin-bottom: 120px; }
+  table.issue-table input[data-f="qty"], table.issue-table input[data-f="kg"] { min-height: 48px; font-size: var(--text-lg); }
+  /* Barra de abajo: total + Borrador | Grabar (Cancelar, Guardar y nuevo e Imprimir quedan en la computadora). */
+  .bulk-foot.issue-foot .issue-actions > .issue-foot-total { flex: 1 1 100%; margin: 0; min-height: 0; padding: 0; font-size: var(--text-sm); color: var(--text-2); text-align: right; font-variant-numeric: tabular-nums; }
+  .bulk-foot.issue-foot .issue-actions > :last-child { flex: 2 1 0; min-height: 48px; }
+  .bulk-foot.issue-foot .issue-actions > .secondary { min-height: 48px; }
+
+  /* Bodega: resumen en una franja corta y la tabla solo con N°, fecha, USD y estado. */
+  .descargos-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); margin-bottom: var(--space-3); }
+  .descargos-kpis .tile { padding: var(--space-2) var(--space-3); }
+  .descargos-kpis .tile:last-child { display: none; }
+  .descargos-kpis .tile-value { font-size: var(--text-lg); }
+  .descargos-kpis .tile-foot { font-size: var(--text-xs); }
+  .descargos-filtros .filtro-extra { display: none; }
+  .descargos-filtros.is-open .filtro-extra { display: grid; }
+  .descargos-filtros .filtros-mas.only-sm { display: inline-flex; align-self: end; min-height: 44px; }
+
+  /* Muestreos y agua por piscina: piscina y estado en la misma línea, casillas grandes. */
+  table.bulk-table tbody th[scope="row"] { grid-column: 1 / -2; }
+  table.bulk-table tbody td[data-l="Estado"] { grid-row: 1; grid-column: -2 / -1; justify-self: end; align-self: start; }
+  table.bulk-table tbody td[data-l="Estado"]::before { display: none; }
+  table.bulk-table input { min-height: 48px; font-size: var(--text-lg); }
+  table.bulk-table td.calc:empty { display: none; }
+
+  /* Registrar: la ruta en una línea (sin Empresa ni nombres de nivel). */
+  .record-ctx { padding: var(--space-2) var(--space-3); }
+  .record-ctx .ruta li:first-child { display: none; }
+  .record-ctx .ruta li:nth-child(2) { padding-left: 0; }
+  .record-ctx .ruta li:nth-child(2)::before { display: none; }
+  .record-ctx .ruta-nivel { display: none; }
+  .record-ctx .ruta ol { align-items: baseline; }
+  /* Raleo: libras y peso lado a lado. */
+  .hv-form { gap: var(--space-4); padding: var(--space-4) var(--space-3) 0; }
+  .hv-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+  .hv-grid > label:has(input[type="date"]), .hv-grid > label:has(input[name="population_est"]), .hv-grid > .hv-seg, .hv-grid > label:has(input[name="buyer"]), .hv-grid > label:has(input[name="remission_guide"]) { grid-column: 1 / -1; }
+  .hv-foot { margin: 0 calc(-1 * var(--space-3)); padding: var(--space-3); }
+  .hv-foot button { width: 100%; min-height: 52px; font-size: var(--text-md); }
+}
+@media (max-width: 639px) {
+  table.issue-table tbody th[scope="row"] { overflow-wrap: anywhere; min-width: 0; }
+  table.issue-table tbody td[data-l="Etapa"]:not(:has(select)) { grid-column: auto; }
+  .issue-totals.has-foot-total > div:not(.issue-limit) { display: none; }
+  .issue-totals.has-foot-total:not(:has(.issue-limit)) { display: none; }
+}
+@media (max-width: 639px) {
+  table.issue-table tbody th[scope="row"] { white-space: normal; grid-column: 1 / -2; }
+  table.issue-table tbody td.row-actions { grid-row: 1; grid-column: -2 / -1; justify-self: end; align-self: start; }
+  .descargos-kpis .tile-foot { margin-top: 0; }
+  .descargos-filtros + .table-wrap table.data th, .descargos-filtros + .table-wrap table.data td { padding-left: var(--space-2); padding-right: var(--space-2); }
+}
+@media (max-width: 639px) {
+  table.issue-table tbody td.row-actions { display: flex; justify-content: flex-end; width: auto; min-width: 44px; }
+  table.issue-table tbody td.row-actions .icon-btn { width: 44px; height: 44px; flex: none; }
+}
