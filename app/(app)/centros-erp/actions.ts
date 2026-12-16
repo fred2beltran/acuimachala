@@ -10,27 +10,32 @@ const go = (key: "ok" | "error", msg: string): never => redirect(`/centros-erp?$
 async function admin() {
   const ctx = await requireCompany();
   if (ctx.membership.role !== "admin") redirect("/");
-  return { db: ctx.supabase, cid: ctx.membership.company_id, uid: ctx.user.id };
+  return { db: ctx.supabase, cid: ctx.membership.company_id, uid: ctx.user.id, connectionId: ctx.connectionId };
 }
 
-/** Apagado, vista previa o activo (Bodega › Ajustes guarda la conexión; aquí solo el modo). */
+/** Apagado, vista previa o activo para la conexión ERP activa. */
 export async function setSyncMode(f: FormData) {
-  const { db, cid } = await admin();
+  const { db, cid, connectionId } = await admin();
   const mode = String(f.get("mode") ?? "") as SyncMode;
   if (!["apagado", "vista_previa", "activo"].includes(mode)) go("error", "Elige un modo.");
-  const { data, error } = await db.from("inventory_settings").update({ erp_cc_mode: mode }).eq("company_id", cid).select("company_id");
+  if (!connectionId) go("error", "Primero configura la conexión del ERP en Ajustes › ERP.");
+  const { data, error } = await db
+    .from("erp_connection_settings")
+    .update({ erp_cc_mode: mode, updated_at: new Date().toISOString() })
+    .eq("company_id", cid)
+    .eq("connection_id", connectionId)
+    .select("company_id");
   if (error) go("error", ["42703", "PGRST204"].includes(error.code ?? "") ? MISSING : error.message);
-  if (!data?.length) go("error", "Primero configura la conexión del ERP en Ajustes › Descargo de bodega.");
+  if (!data?.length) go("error", "Primero configura la conexión del ERP en Ajustes › ERP.");
   revalidatePath("/centros-erp");
   go("ok", mode === "activo" ? "Envío activo: los centros nuevos se crearán en el ERP" : mode === "apagado" ? "Envío apagado" : "Modo vista previa: no se escribe en el ERP");
 }
 
-/** Envía ahora lo pendiente (y reintenta lo que dio error). Solo escribe si el modo es «activo». */
+/** Envía ahora lo pendiente de la conexión activa (y reintenta lo que dio error). */
 export async function sendPending() {
-  const { db, cid, uid } = await admin();
-  // Usuario creador en el ERP: la cédula de quien creó cada centro; si no la hay, la de quien envía.
+  const { db, cid, uid, connectionId } = await admin();
   const { data: me } = await db.from("memberships").select("cedula").eq("company_id", cid).eq("user_id", uid).maybeSingle();
-  const r = await syncCostCenters(db, cid, { cedula: (me as { cedula?: string | null } | null)?.cedula ?? null });
+  const r = await syncCostCenters(db, cid, { cedula: (me as { cedula?: string | null } | null)?.cedula ?? null, connectionId });
   revalidatePath("/centros-erp");
   go(r.ok ? "ok" : "error", r.message);
 }

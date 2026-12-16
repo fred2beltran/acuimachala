@@ -19,7 +19,10 @@ export async function erpCall(req: Request, run: (rpc: Rpc, keyHash: string) => 
     auth: { persistSession: false, autoRefreshToken: false },
   });
   const { data, error } = await run((fn, args) => db.rpc(fn, args as never), hashErpKey(key));
-  if (error) return json({ error: error.message }, STATUS[error.code ?? ""] ?? 400);
+  if (error) {
+    const status = error.code === "23514" && /firewall erp/i.test(error.message) ? 403 : (STATUS[error.code ?? ""] ?? 400);
+    return json({ error: error.message }, status);
+  }
   return json(data);
 }
 

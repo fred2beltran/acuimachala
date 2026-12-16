@@ -1,6 +1,7 @@
 "use server";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { CONNECTION_COOKIE } from "@/lib/data";
 import { supabaseServer } from "@/lib/supabase/server";
 import { cedulaError, findErpUser, NO_ENCONTRADO, signupToken, type SignupConn } from "@/lib/registro-erp";
 
@@ -11,6 +12,8 @@ export async function signIn(formData: FormData) {
     password: String(formData.get("password")),
   });
   if (error) redirect("/login?error=" + encodeURIComponent("Correo o contraseña incorrectos"));
+  // Al ingresar, el usuario siempre entra en su conexión ERP por defecto (sin arrastrar cookies de sesiones previas).
+  (await cookies()).delete(CONNECTION_COOKIE);
   redirect("/");
 }
 
@@ -90,5 +93,6 @@ export async function updatePassword(formData: FormData) {
 export async function signOut() {
   const supabase = await supabaseServer();
   await supabase.auth.signOut();
+  (await cookies()).delete(CONNECTION_COOKIE);
   redirect("/login");
 }

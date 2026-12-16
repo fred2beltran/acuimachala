@@ -16,8 +16,18 @@ function write(key: string, v: QueuedIssue[]) {
   try { if (v.length) localStorage.setItem(key, JSON.stringify(v)); else localStorage.removeItem(key); } catch { /* sin espacio */ }
 }
 
-export function ColaDescargos({ companyId, userId }: { companyId: string; userId: string }) {
-  const key = issueQueueKey(companyId, userId);
+export function ColaDescargos({
+  companyId,
+  connectionId,
+  connectionCode,
+  userId,
+}: {
+  companyId: string;
+  connectionId?: string | null;
+  connectionCode?: string | null;
+  userId: string;
+}) {
+  const key = issueQueueKey(companyId, userId, connectionId);
   const [queue, setQueue] = useState<QueuedIssue[]>([]);
   const [notices, setNotices] = useState<Notice[]>([]);
   const [busy, setBusy] = useState(false);
@@ -26,12 +36,14 @@ export function ColaDescargos({ companyId, userId }: { companyId: string; userId
   const sync = useCallback(async () => {
     if (running.current || !navigator.onLine) return;
     const all = read(key);
-    const todo = all.filter((q) => !q.error);
+    const todo = all.filter((q) => !q.error && (!q.connectionId || !connectionId || q.connectionId === connectionId));
     if (!todo.length) return;
     running.current = true;
     setBusy(true);
-    const { done, remaining } = await syncIssueQueue(todo, (q) => confirmIssueAction(q.id, q.header, q.lines, q.clientId));
-    const kept = new Map<string, QueuedIssue>(all.filter((q) => q.error).map((q) => [q.clientId, q]));
+    const { done, remaining } = await syncIssueQueue(todo, (q) =>
+      confirmIssueAction(q.id, q.header, q.lines, q.clientId, q.connectionId ?? connectionId ?? null),
+    );
+    const kept = new Map<string, QueuedIssue>(all.filter((q) => !todo.some((t) => t.clientId === q.clientId)).map((q) => [q.clientId, q]));
     for (const q of remaining) kept.set(q.clientId, q);
     const news: Notice[] = [];
     for (const { q, r } of done) {
@@ -47,7 +59,7 @@ export function ColaDescargos({ companyId, userId }: { companyId: string; userId
     if (news.length) setNotices((n) => [...news, ...n].slice(0, 6));
     running.current = false;
     setBusy(false);
-  }, [key]);
+  }, [key, connectionId]);
 
   useEffect(() => {
     const refresh = () => { setQueue(read(key)); sync(); };
@@ -68,7 +80,8 @@ export function ColaDescargos({ companyId, userId }: { companyId: string; userId
   };
   /** Lleva el descargo al formulario para corregirlo (sale de la cola; queda como copia en el equipo). */
   const openInForm = (q: QueuedIssue) => {
-    try { localStorage.setItem(`acui.descargo.copia.${companyId}.${userId}.${q.id ?? "nuevo"}`, JSON.stringify({ header: q.header, lines: q.lines, at: q.at })); } catch { /* sin espacio */ }
+    const connSeg = connectionId ? `.${connectionId}` : "";
+    try { localStorage.setItem(`acui.descargo.copia.${companyId}${connSeg}.${userId}.${q.id ?? "nuevo"}`, JSON.stringify({ header: q.header, lines: q.lines, at: q.at })); } catch { /* sin espacio */ }
     const next = read(key).filter((x) => x.clientId !== q.clientId);
     write(key, next); setQueue(next);
     window.location.href = q.id ? `/bodega/descargo/${q.id}` : `/bodega/descargo/nuevo?n=${Date.now()}`;
@@ -83,7 +96,7 @@ export function ColaDescargos({ companyId, userId }: { companyId: string; userId
     <div className="cola-descargos" role="status" aria-live="polite">
       {waiting.length > 0 && (
         <p className="flash">
-          {waiting.length} descargo{waiting.length === 1 ? "" : "s"} de bodega en este teléfono, esperando señal para revisar el saldo del ERP y grabarse.{" "}
+          {waiting.length} descargo{waiting.length === 1 ? "" : "s"} de bodega{connectionCode ? ` (${connectionCode})` : ""} en este teléfono, esperando señal para revisar el saldo del ERP y grabarse.{" "}
           <button type="button" className="link-btn" disabled={busy} onClick={sync}>{busy ? "Enviando…" : "Enviar ahora"}</button>
         </p>
       )}

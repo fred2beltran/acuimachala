@@ -3,11 +3,13 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { supabaseServer } from "./supabase/server";
 import { fetchAll } from "./costos-data";
+import type { ErpConnectionSummary } from "./conexiones";
 import type { Cycle, CycleData, Expense, Feeding, Harvest, Sampling, WaterReading } from "./kpis";
 
 export type Membership = {
   company_id: string;
   role: "admin" | "campo";
+  default_connection_id?: string | null;
   usuario_erp?: string | null;
   nombres?: string | null;
   apellidos?: string | null;
@@ -28,10 +30,64 @@ export type Membership = {
 };
 
 export const COMPANY_COOKIE = "zora_empresa";
+export const CONNECTION_COOKIE = "zora_conexion";
 
 /**
- * Usuario y empresa activa. Si pertenece a varias empresas (por ejemplo la suya y la demo),
- * la activa es la elegida en el menú (cookie); si no eligió, la primera. Sin empresa, lo manda a «Sin acceso».
+ * Resuelve las conexiones autorizadas y la conexión activa de un usuario sin pisar a otros usuarios.
+ * Flujo no negociable:
+ *   1. Si el usuario tiene una cookie de sesión (`zora_conexion`) válida dentro de sus conexiones autorizadas → usar esa.
+ *   2. Si no → usar su conexión por defecto (`memberships.default_connection_id`).
+ *   3. Respaldo → conexión por defecto de la empresa (`is_default`) o la primera autorizada.
+ */
+export function resolveActiveConnection(
+  allConnections: ErpConnectionSummary[],
+  allowedIds: string[],
+  userDefaultId: string | null | undefined,
+  cookieConnId: string | null | undefined,
+  role: "admin" | "campo",
+): { connections: ErpConnectionSummary[]; activeConnection: ErpConnectionSummary | null } {
+  if (allConnections.length === 0) return { connections: [], activeConnection: null };
+
+  const companyDefault =
+    allConnections.find((c) => c.is_default) ??
+    allConnections.find((c) => c.is_active) ??
+    allConnections[0];
+
+  const allowedSet = new Set(allowedIds.filter(Boolean));
+  let authorized: ErpConnectionSummary[];
+  if (allowedSet.size > 0) {
+    authorized = allConnections.filter((c) => allowedSet.has(c.id));
+  } else if (role === "admin") {
+    authorized = allConnections;
+  } else {
+    const def = allConnections.find((c) => c.id === userDefaultId) ?? companyDefault;
+    authorized = def ? [def] : [];
+  }
+
+  // Fallback defensivo si los permisos quedaron vacíos pero hay conexiones en la empresa.
+  if (authorized.length === 0) {
+    const def = allConnections.find((c) => c.id === userDefaultId) ?? companyDefault;
+    authorized = def ? [def] : [];
+  }
+
+  const picked =
+    (cookieConnId ? authorized.find((c) => c.id === cookieConnId) : undefined) ??
+    (userDefaultId ? authorized.find((c) => c.id === userDefaultId) : undefined) ??
+    authorized.find((c) => c.is_default) ??
+    authorized[0] ??
+    null;
+
+  const activeId = picked?.id ?? null;
+  const connections = authorized.map((c) => ({ ...c, is_active: c.id === activeId }));
+  const activeConnection = connections.find((c) => c.is_active) ?? null;
+  return { connections, activeConnection };
+}
+
+/**
+ * Usuario, empresa activa y conexión ERP activa de su sesión.
+ * Si pertenece a varias empresas, la activa es la elegida en el menú (cookie `zora_empresa`).
+ * La conexión ERP activa se resuelve por usuario (cookie `zora_conexion` → conexión por defecto del usuario),
+ * garantizando que los usuarios nunca se pisen entre sí.
  */
 export const requireCompany = cache(loadCompany);
 
@@ -46,10 +102,10 @@ async function loadCompany() {
   const sub = auth?.claims?.sub;
   if (!sub) redirect("/login");
   const user = { id: sub, email: typeof auth!.claims.email === "string" ? auth!.claims.email : undefined };
-  // Se leen de una vez las preferencias de empresa (0005, 0026, 0031, 0045) y el perfil del usuario
-  // en la membresía (0040) para evitar consultas redundantes en AppLayout e Inicio. Si alguna columna
-  // opcional no existe aún en el entorno, degrada de forma segura en dos pasos.
+  // Se leen de una vez las preferencias de empresa (0005, 0026, 0031, 0045), perfil del usuario (0040)
+  // y su conexión por defecto (0071). Si alguna columna opcional no existe aún, degrada en pasos.
   const selects = [
+    "company_id, role, default_connection_id, usuario_erp, nombres, apellidos, companies(name, plan, pond_limit, plan_expires_at, oxygen_min, ph_min, ph_max, temp_min, temp_max, explain_mode, water_lab, harvest_target_g)",
     "company_id, role, usuario_erp, nombres, apellidos, companies(name, plan, pond_limit, plan_expires_at, oxygen_min, ph_min, ph_max, temp_min, temp_max, explain_mode, water_lab, harvest_target_g)",
     "company_id, role, companies(name, plan, pond_limit, plan_expires_at, oxygen_min, ph_min, ph_max, temp_min, temp_max)",
     "company_id, role, companies(name, plan, pond_limit, plan_expires_at)",
@@ -76,9 +132,44 @@ async function loadCompany() {
   if (error) throw new Error(`No se pudo leer tu empresa: ${error.message}`);
   if (!data || data.length === 0) redirect("/sin-acceso");
   const all = data as unknown as Membership[];
-  const chosen = (await cookies()).get(COMPANY_COOKIE)?.value;
+  const cookieStore = await cookies();
+  const chosen = cookieStore.get(COMPANY_COOKIE)?.value;
   const membership = all.find((m) => m.company_id === chosen) ?? all[0];
-  return { supabase, user, membership, memberships: all };
+
+  const cookieConnId = cookieStore.get(CONNECTION_COOKIE)?.value ?? null;
+  const [erpRes, allowedRes] = await Promise.all([
+    supabase.rpc("erp_connections_summary", { p_company: membership.company_id }),
+    supabase
+      .from("member_connections")
+      .select("connection_id")
+      .eq("company_id", membership.company_id)
+      .eq("user_id", user.id),
+  ]);
+  const allConnections = (!erpRes.error && Array.isArray(erpRes.data) ? erpRes.data : []) as ErpConnectionSummary[];
+  const allowedIds = !allowedRes.error && Array.isArray(allowedRes.data)
+    ? (allowedRes.data as { connection_id: string }[]).map((r) => r.connection_id)
+    : [];
+  const { connections, activeConnection } = resolveActiveConnection(
+    allConnections,
+    allowedIds,
+    membership.default_connection_id,
+    cookieConnId,
+    membership.role,
+  );
+  const connectionId = activeConnection?.id ?? null;
+  const connectionCode = activeConnection?.code?.trim().toUpperCase() || null;
+
+  return {
+    supabase,
+    user,
+    membership,
+    memberships: all,
+    connectionId,
+    connectionCode,
+    activeConnection,
+    connections,
+    allConnections,
+  };
 }
 
 type Db = Awaited<ReturnType<typeof supabaseServer>>;

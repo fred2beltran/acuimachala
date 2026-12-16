@@ -8,6 +8,7 @@ import type { FilaCentro, PedidoCentros, ResultadoCentro } from "@/agente/centro
 import { describePgError, type SslMode } from "./conexiones";
 import { describeAgentResponse } from "./conexiones-agente";
 import { decryptSecret } from "./conexiones-cifrado";
+import { assertBatchConnectionMatch, isErpFirewallError } from "./erp-firewall";
 import { inventoryConnection } from "./inventario-erp";
 import type { supabaseServer } from "./supabase/server";
 
@@ -31,7 +32,7 @@ export const STATUS_LABEL: Record<SyncStatus | "se_crearia", { text: string; cls
 };
 
 export type SyncRow = {
-  id: string; code: string; parent_code: string; name: string; level: number; movement: number; start_date: string | null;
+  id: string; connection_id?: string | null; code: string; parent_code: string; name: string; level: number; movement: number; start_date: string | null;
   status: SyncStatus; message: string | null; created_cedula: string | null; created_at: string; attempts: number;
   last_try_at: string | null; sent_at: string | null; erp_order: number | null;
 };
@@ -113,8 +114,17 @@ export type SyncSummary = {
   resultados: (ResultadoCentro & { nombre: string; padre: string; nivel: number; movimiento: number; inicio: string | null; usuario: string })[];
 };
 
-/** Modo de envío de la empresa (null si falta la migración 0041). */
-export async function syncMode(db: Db, companyId: string): Promise<SyncMode | null> {
+/** Modo de envío de la conexión ERP (null si falta la migración 0041). */
+export async function syncMode(db: Db, companyId: string, connectionId?: string | null): Promise<SyncMode | null> {
+  if (connectionId) {
+    const res = await db
+      .from("erp_connection_settings")
+      .select("erp_cc_mode")
+      .eq("company_id", companyId)
+      .eq("connection_id", connectionId)
+      .maybeSingle();
+    if (!res.error) return ((res.data?.erp_cc_mode as SyncMode | undefined) ?? "vista_previa");
+  }
   const { data, error } = await db.from("inventory_settings").select("erp_cc_mode").eq("company_id", companyId).maybeSingle();
   if (error) return null;
   return ((data?.erp_cc_mode as SyncMode | undefined) ?? "vista_previa");
@@ -139,24 +149,52 @@ function summaryText(rs: { estado: string }[], preview: boolean): string {
 }
 
 /**
- * Envía al ERP los centros pendientes de la empresa. Con `preview` (o si el modo es vista previa y se pide
- * a mano) corre en solo lectura y no cambia la bitácora. Sin `preview`, solo escribe si el modo es «activo».
+ * Envía al ERP los centros pendientes de la conexión indicada (o la default si no se especifica).
+ * Con `preview` (o si el modo es vista previa y se pide a mano) corre en solo lectura y no cambia la bitácora.
+ * Protegido por Firewall Lógico ERP: ningún centro de una conexión puede enviarse a otra BD ERP.
  */
-export async function syncCostCenters(db: Db, companyId: string, opts: { preview?: boolean; cedula?: string | null } = {}, fetchImpl: typeof fetch = fetch): Promise<SyncSummary> {
-  const mode = await syncMode(db, companyId);
+export async function syncCostCenters(
+  db: Db,
+  companyId: string,
+  opts: { preview?: boolean; cedula?: string | null; connectionId?: string | null } = {},
+  fetchImpl: typeof fetch = fetch,
+): Promise<SyncSummary> {
+  const connOpt = opts.connectionId ?? null;
+  const mode = await syncMode(db, companyId, connOpt);
   const base = { preview: !!opts.preview, total: 0, resultados: [] };
   if (mode === null) return { ...base, ok: false, mode: "apagado", message: "Falta ejecutar la migración 0041_centros_costo_erp.sql en Supabase" };
   if (mode === "apagado") return { ...base, ok: true, mode, message: "El envío de centros de costo al ERP está apagado" };
   const preview = !!opts.preview || mode !== "activo";
   if (!opts.preview && mode !== "activo") return { ...base, ok: true, mode, message: "Modo vista previa: no se escribió en el ERP" };
 
-  const { data, error } = await db.rpc("erp_cc_pending", { p_company: companyId });
+  const pendingArgs = connOpt ? { p_company: companyId, p_connection: connOpt } : { p_company: companyId };
+  const { data, error } = await db.rpc("erp_cc_pending", pendingArgs);
   if (error) return { ...base, ok: false, mode, message: error.message };
   const rows = (data ?? []) as SyncRow[];
   if (rows.length === 0) return { ...base, preview, ok: true, mode, message: "No hay centros de costo pendientes" };
 
-  const { conn, error: connError } = await inventoryConnection(db, companyId);
-  if (connError || !conn) return { ...base, preview, total: rows.length, ok: false, mode, message: connError ?? "Falta configurar la conexión del ERP en Bodega › Ajustes" };
+  const { conn, error: connError } = await inventoryConnection(db, companyId, connOpt);
+  if (connError || !conn) return { ...base, preview, total: rows.length, ok: false, mode, message: connError ?? "Falta configurar la conexión del ERP en Ajustes › ERP" };
+
+  const targetConnId = conn.connection_id ?? connOpt;
+  if (connOpt || conn.connection_id || rows.some((r) => r.connection_id)) {
+    try {
+      await assertBatchConnectionMatch(
+        {
+          db,
+          companyId,
+          module: "centros_erp",
+          action: "syncCostCenters",
+          entityType: "erp_cost_center_sync",
+          targetConnectionId: targetConnId,
+          activeConnectionId: connOpt,
+        },
+        rows,
+      );
+    } catch (e) {
+      return { ...base, preview, total: rows.length, ok: false, mode, message: isErpFirewallError(e) ? e.message : String(e) };
+    }
+  }
 
   const filas = toFilas(rows, opts.cedula);
   const pedido = centrosParams({ empresa: conn.erp_company, sucursal: conn.erp_branch, modo: preview ? "vista_previa" : "activo", filas });
@@ -164,11 +202,19 @@ export async function syncCostCenters(db: Db, companyId: string, opts: { preview
 
   const r = await sendCentros(conn, pedido, fetchImpl);
   if (!r.ok) {
-    if (!preview) await db.rpc("erp_cc_failed", { p_company: companyId, p_message: r.message });
+    if (!preview) {
+      const failArgs = connOpt
+        ? { p_company: companyId, p_message: r.message, p_connection: connOpt }
+        : { p_company: companyId, p_message: r.message };
+      await db.rpc("erp_cc_failed", failArgs);
+    }
     return { ...base, preview, total: rows.length, ok: false, mode, message: r.message };
   }
   if (!preview) {
-    const { error: saveError } = await db.rpc("erp_cc_result", { p_company: companyId, p_results: r.resultados });
+    const resArgs = connOpt
+      ? { p_company: companyId, p_results: r.resultados, p_connection: connOpt }
+      : { p_company: companyId, p_results: r.resultados };
+    const { error: saveError } = await db.rpc("erp_cc_result", resArgs);
     if (saveError) return { ...base, preview, total: rows.length, ok: false, mode, message: `El ERP respondió, pero no se pudo guardar el resultado: ${saveError.message}` };
   }
   const byCode = new Map(pedido.filas.map((f) => [f.codigo, f]));
@@ -180,10 +226,29 @@ export async function syncCostCenters(db: Db, companyId: string, opts: { preview
   return { ok: !bad, mode, preview, total: rows.length, resultados, message: summaryText(resultados, preview) };
 }
 
-/** Después de crear una camaronera, piscina o corrida: envía lo pendiente si el modo es «activo». Nunca falla. */
-export async function pushCostCentersAfterChange(db: Db, companyId: string): Promise<void> {
+/**
+ * Después de crear una camaronera, piscina o corrida: el árbol de centros es único y se replica
+ * en TODAS las conexiones de la empresa (AZ y PL). Aquí se intenta enviar los pendientes a cada
+ * conexión cuyo modo esté en «activo» (protegido por Firewall por conexión). Nunca falla.
+ */
+export async function pushCostCentersAfterChange(db: Db, companyId: string, connectionId?: string | null): Promise<void> {
   try {
-    await syncCostCenters(db, companyId);
+    if (connectionId) {
+      await syncCostCenters(db, companyId, { connectionId });
+      return;
+    }
+    const { data, error } = await db
+      .from("erp_connection_settings")
+      .select("connection_id")
+      .eq("company_id", companyId)
+      .eq("erp_cc_mode", "activo");
+    if (!error && Array.isArray(data) && data.length > 0) {
+      for (const row of data as { connection_id: string }[]) {
+        await syncCostCenters(db, companyId, { connectionId: row.connection_id });
+      }
+      return;
+    }
+    if (error) await syncCostCenters(db, companyId);
   } catch {
     // El resultado (o el error) queda en la bitácora; la acción del usuario no se detiene por el ERP.
   }

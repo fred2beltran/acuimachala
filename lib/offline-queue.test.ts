@@ -97,4 +97,24 @@ describe("syncQueue", () => {
     expect(src).not.toMatch(/^import\s+.*from\s+["']@\/lib\/supabase\/browser["']/m);
     expect(src).toContain('import("@/lib/supabase/browser")');
   });
+
+  it("segregación por conexión: envía connection_id en cosechas/alimento, omite otra conexión y deja agua/muestreos globales", async () => {
+    const seen: { k: string; row: Record<string, unknown> }[] = [];
+    const insert: Insert = async (k, row) => { seen.push({ k, row }); return { error: null }; };
+    const items: Pending[] = [
+      { ...item("h-az", "harvests"), connection_id: "conn-az" },
+      { ...item("h-pl", "harvests"), connection_id: "conn-pl" },
+      { ...item("w-global", "water_readings"), connection_id: "conn-az" },
+      { ...item("s-global", "samplings"), connection_id: "conn-pl" },
+    ];
+    const r = await syncQueue(items, insert, "conn-pl");
+    expect(r.sent).toBe(3);
+    expect(r.remaining.map((p) => p.id)).toEqual(["h-az"]);
+    const harvestSent = seen.find((x) => x.row.id === "h-pl")!;
+    expect(harvestSent.row.connection_id).toBe("conn-pl");
+    const waterSent = seen.find((x) => x.row.id === "w-global")!;
+    expect(waterSent.row).not.toHaveProperty("connection_id");
+    const samplingSent = seen.find((x) => x.row.id === "s-global")!;
+    expect(samplingSent.row).not.toHaveProperty("connection_id");
+  });
 });

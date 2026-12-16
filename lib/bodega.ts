@@ -297,9 +297,20 @@ export function lineFromItem(it: StockItem, key: string, cycle_id = ""): IssueLi
 }
 
 /** Lo que se manda a save_feed_issue. clientId: id propio de un descargo hecho sin señal (reenviarlo no lo duplica). */
-export function toPayload(id: string | null, companyId: string, h: IssueHeader, lines: IssueLine[], clientId?: string | null) {
+export function toPayload(
+  id: string | null,
+  companyId: string,
+  h: IssueHeader,
+  lines: IssueLine[],
+  clientId?: string | null,
+  connectionId?: string | null,
+) {
   return {
-    id, company_id: companyId, ...h, client_id: id ? null : clientId ?? null,
+    id,
+    company_id: companyId,
+    ...(connectionId ? { connection_id: connectionId } : {}),
+    ...h,
+    client_id: id ? null : clientId ?? null,
     lines: lines.filter((l) => l.item_code).map((l) => ({
       item_code: l.item_code, item_name: l.item_name, unit: l.unit, unit_name: l.unit_name, kg_per_unit: 1, cycle_id: l.cycle_id || null, phase_code: l.phase_code || DEFAULT_PHASE,
       qty: num(l.qty), kg: lineKg(l), unit_cost: num(l.unit_cost), kind: l.kind ?? "alimento",
@@ -308,9 +319,19 @@ export function toPayload(id: string | null, companyId: string, h: IssueHeader, 
 }
 
 /** Un descargo grabado sin señal, guardado en el teléfono hasta que vuelva la conexión. */
-export type QueuedIssue = { clientId: string; id: string | null; header: IssueHeader; lines: IssueLine[]; at: string; error?: string };
-export const issueQueueKey = (companyId: string, userId: string) => `acui.descargo.cola.${companyId}.${userId}`;
-export const stockCacheKey = (companyId: string, warehouseId: string) => `acui.descargo.stock.${companyId}.${warehouseId}`;
+export type QueuedIssue = {
+  clientId: string;
+  id: string | null;
+  connectionId?: string | null;
+  header: IssueHeader;
+  lines: IssueLine[];
+  at: string;
+  error?: string;
+};
+export const issueQueueKey = (companyId: string, userId: string, connectionId?: string | null) =>
+  connectionId ? `acui.descargo.cola.${companyId}.${connectionId}.${userId}` : `acui.descargo.cola.${companyId}.${userId}`;
+export const stockCacheKey = (companyId: string, warehouseId: string, connectionId?: string | null) =>
+  connectionId ? `acui.descargo.stock.${companyId}.${connectionId}.${warehouseId}` : `acui.descargo.stock.${companyId}.${warehouseId}`;
 /** Evento que avisa que cambió la cola de descargos del teléfono. */
 export const ISSUE_QUEUE_EVENT = "acui-cola-descargos";
 

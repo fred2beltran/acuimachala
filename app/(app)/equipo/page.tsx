@@ -4,7 +4,7 @@ import { Flash } from "@/components/Flash";
 import { SubmitButton } from "@/components/SubmitButton";
 import { requireCompany } from "@/lib/data";
 import { fmtDate } from "@/lib/format";
-import { cancelInvitation, changeRole, invite, removeMember, setSignupErp } from "./actions";
+import { cancelInvitation, changeRole, invite, removeMember, setSignupErp, updateMemberConnections } from "./actions";
 
 export const metadata: Metadata = { title: "Equipo" };
 
@@ -16,14 +16,16 @@ const fullName = (p: { nombres?: string | null; apellidos?: string | null }) => 
 
 export default async function TeamPage({ searchParams }: { searchParams: Promise<{ error?: string; ok?: string }> }) {
   const { error, ok } = await searchParams;
-  const { supabase, membership, user } = await requireCompany();
+  const { supabase, membership, user, allConnections } = await requireCompany();
   if (membership.role !== "admin") redirect("/");
 
-  const [{ data: membersData }, invitationsRes, { data: signupState }] = await Promise.all([
+  const [{ data: membersData }, invitationsRes, { data: signupState }, memDefsRes, memConnsRes] = await Promise.all([
     supabase.rpc("company_members", { cid: membership.company_id }),
     supabase.from("invitations").select("id, email, role, created_at, cedula, nombres, apellidos").is("accepted_at", null).order("created_at"),
     // Migración 0040 (crear cuenta con cédula); sin ella, null.
     supabase.rpc("registro_erp_estado", { cid: membership.company_id }),
+    supabase.from("memberships").select("user_id, default_connection_id").eq("company_id", membership.company_id),
+    supabase.from("member_connections").select("user_id, connection_id").eq("company_id", membership.company_id),
   ]);
   const members = (membersData ?? []) as Person[];
   // Sin 0040 no existen las columnas de la persona: se leen las de siempre.
@@ -32,6 +34,23 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
     : (invitationsRes.data ?? []);
   const signup = (signupState as string | null) ?? null;
   const admins = members.filter((m) => m.role === "admin").length;
+
+  const companyDefaultConn = allConnections.find((c) => c.is_default)?.id ?? allConnections[0]?.id ?? "";
+  const defaultByUser = new Map<string, string>();
+  if (!memDefsRes.error && Array.isArray(memDefsRes.data)) {
+    for (const r of memDefsRes.data as { user_id: string; default_connection_id: string | null }[]) {
+      if (r.default_connection_id) defaultByUser.set(r.user_id, r.default_connection_id);
+    }
+  }
+  const allowedByUser = new Map<string, Set<string>>();
+  if (!memConnsRes.error && Array.isArray(memConnsRes.data)) {
+    for (const r of memConnsRes.data as { user_id: string; connection_id: string }[]) {
+      const set = allowedByUser.get(r.user_id) ?? new Set<string>();
+      set.add(r.connection_id);
+      allowedByUser.set(r.user_id, set);
+    }
+  }
+  const showConnColumn = allConnections.length > 0 && !memConnsRes.error;
 
   return (
     <>
@@ -51,9 +70,22 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
           <header className="panel-head"><h2 id="miembros">Personas con acceso</h2><span className="count">{members.length}</span></header>
           <div className="table-wrap">
             <table className="data team">
-              <thead><tr><th scope="col">Persona</th><th scope="col">Rol</th><th scope="col"><span className="sr-only">Acciones</span></th></tr></thead>
+              <thead>
+                <tr>
+                  <th scope="col">Persona</th>
+                  <th scope="col">Rol</th>
+                  {showConnColumn && <th scope="col">Conexión ERP (default y acceso)</th>}
+                  <th scope="col"><span className="sr-only">Acciones</span></th>
+                </tr>
+              </thead>
               <tbody>
-                {members.map((m) => (
+                {members.map((m) => {
+                  const defId = defaultByUser.get(m.user_id) ?? companyDefaultConn;
+                  const explicit = allowedByUser.get(m.user_id);
+                  const allowed = explicit && explicit.size > 0
+                    ? explicit
+                    : new Set(m.role === "admin" ? allConnections.map((c) => c.id) : [defId]);
+                  return (
                   <tr key={m.user_id}>
                     <td>
                       <span className="cell-main">{fullName(m) || m.email}{m.user_id === user.id && " (tú)"}</span>
@@ -71,6 +103,29 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
                         <SubmitButton className="secondary btn-compact">Guardar</SubmitButton>
                       </form>
                     </td>
+                    {showConnColumn && (
+                      <td>
+                        <form action={updateMemberConnections.bind(null, m.user_id)} className="inline-row" style={{ flexWrap: "wrap", gap: "0.45rem" }}>
+                          <label className="sr-only" htmlFor={`def-conn-${m.user_id}`}>Conexión por defecto de {m.email}</label>
+                          <select id={`def-conn-${m.user_id}`} name="default_connection_id" defaultValue={defId} title="Conexión por defecto al ingresar">
+                            {allConnections.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                Entra en {c.code || c.name}
+                              </option>
+                            ))}
+                          </select>
+                          <span className="inline-row" style={{ gap: "0.5rem" }}>
+                            {allConnections.map((c) => (
+                              <label key={c.id} className="small" style={{ display: "inline-flex", alignItems: "center", gap: "0.25rem", margin: 0, cursor: "pointer" }}>
+                                <input type="checkbox" name="connections" value={c.id} defaultChecked={allowed.has(c.id)} />
+                                <span>{c.code || c.name}</span>
+                              </label>
+                            ))}
+                          </span>
+                          <SubmitButton className="secondary btn-compact">Guardar</SubmitButton>
+                        </form>
+                      </td>
+                    )}
                     <td className="row-actions">
                       {m.user_id !== user.id && (
                         <form action={removeMember.bind(null, m.user_id)}>
@@ -79,11 +134,12 @@ export default async function TeamPage({ searchParams }: { searchParams: Promise
                       )}
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
-          <p className="panel-foot"><b>Administrador:</b> todo, incluidos cosechas, gastos, equipo y plan. <b>Campo:</b> registra alimento, agua y muestreos, y ve los indicadores.</p>
+          <p className="panel-foot"><b>Administrador:</b> todo, incluidos cosechas, gastos, equipo y plan. <b>Campo:</b> registra alimento, agua y muestreos, y ve los indicadores. Cada usuario ingresa en su conexión por defecto y puede cambiar solo entre las conexiones que tenga marcadas, sin afectar a otros usuarios.</p>
         </section>
 
         <div className="stack">

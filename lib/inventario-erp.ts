@@ -5,6 +5,7 @@ import { Client } from "pg";
 import { describePgError, type SslMode } from "./conexiones";
 import { describeAgentResponse } from "./conexiones-agente";
 import { decryptSecret } from "./conexiones-cifrado";
+import { assertConnectionMatch, isErpFirewallError } from "./erp-firewall";
 import { unitFromErp, type StockItem } from "./bodega";
 import type { supabaseServer } from "./supabase/server";
 
@@ -59,14 +60,16 @@ export type InventoryResult = { ok: true; items: ErpRow[] } | { ok: false; messa
 export type InventoryQuery = { empresa: string; sucursal: string; bodega: string; codigos?: string[] };
 
 type Conn = {
+  connection_id?: string | null; connection_code?: string | null;
   erp_company: string; erp_branch: string; confirm_limit_usd: number | null; mode: string | null; host: string | null; port: number | null;
   database_name: string | null; username: string | null; password_enc: string | null; ssl_mode: SslMode | null; agent_url: string | null;
   agent_key_enc: string | null; cf_access_client_id: string | null; cf_access_secret_enc: string | null;
 };
 
-/** Ajustes de inventario de la empresa (o null si no hay). */
-export async function inventoryConnection(db: Db, companyId: string): Promise<{ conn: Conn | null; error?: string }> {
-  const { data, error } = await db.rpc("inventory_connection", { p_company: companyId });
+/** Ajustes y credenciales de la conexión ERP solicitada (o la default si no se especifica). */
+export async function inventoryConnection(db: Db, companyId: string, connectionId?: string | null): Promise<{ conn: Conn | null; error?: string }> {
+  const args = connectionId ? { p_company: companyId, p_connection: connectionId } : { p_company: companyId };
+  const { data, error } = await db.rpc("inventory_connection", args);
   if (error) return { conn: null, error: error.code === "PGRST202" || error.code === "42883" ? "Falta ejecutar la migración 0018_descargo_alimento.sql en Supabase" : error.message };
   const row = (data as Conn[] | null)?.[0] ?? null;
   return { conn: row ? { ...row, confirm_limit_usd: row.confirm_limit_usd == null ? null : Number(row.confirm_limit_usd) } : null };
@@ -149,18 +152,36 @@ export function mergeStock(rows: ErpRow[]): StockItem[] {
   }));
 }
 
-/** Stock de una bodega de la app (warehouses.id), leído del ERP. */
-export async function loadWarehouseStock(db: Db, companyId: string, warehouseId: string, codigos?: string[]):
+/** Stock de una bodega de la app (warehouses.id), leído del ERP de su conexión (con Firewall Lógico). */
+export async function loadWarehouseStock(db: Db, companyId: string, warehouseId: string, codigos?: string[], connectionId?: string | null):
   Promise<{ ok: true; items: StockItem[]; limitUsd: number | null } | { ok: false; message: string; limitUsd: number | null }> {
   const [{ conn, error }, wh] = await Promise.all([
-    inventoryConnection(db, companyId),
-    db.from("warehouses").select("erp_code").eq("id", warehouseId).eq("company_id", companyId).maybeSingle(),
+    inventoryConnection(db, companyId, connectionId),
+    db.from("warehouses").select("erp_code, connection_id").eq("id", warehouseId).eq("company_id", companyId).maybeSingle(),
   ]);
   const limitUsd = conn?.confirm_limit_usd ?? null;
   if (error) return { ok: false, message: error, limitUsd };
-  if (!conn) return { ok: false, message: "Falta configurar la conexión del ERP en Bodega › Ajustes", limitUsd };
+  if (!conn) return { ok: false, message: "Falta configurar la conexión del ERP en Ajustes › ERP", limitUsd };
   if (!wh.data) return { ok: false, message: "No se encontró la bodega", limitUsd };
-  const r = await readInventory(conn, { empresa: conn.erp_company, sucursal: conn.erp_branch, bodega: wh.data.erp_code, codigos });
+  const whRow = wh.data as { erp_code: string; connection_id?: string | null };
+  if (connectionId || conn.connection_id || whRow.connection_id) {
+    try {
+      await assertConnectionMatch({
+        db,
+        companyId,
+        module: "bodega",
+        action: "loadWarehouseStock",
+        entityType: "warehouses",
+        entityId: warehouseId,
+        recordConnectionId: whRow.connection_id,
+        targetConnectionId: conn.connection_id ?? connectionId,
+        activeConnectionId: connectionId ?? null,
+      });
+    } catch (e) {
+      return { ok: false, message: isErpFirewallError(e) ? e.message : String(e), limitUsd };
+    }
+  }
+  const r = await readInventory(conn, { empresa: conn.erp_company, sucursal: conn.erp_branch, bodega: whRow.erp_code, codigos });
   if (!r.ok) return { ...r, limitUsd };
   return { ok: true, items: mergeStock(r.items), limitUsd };
 }

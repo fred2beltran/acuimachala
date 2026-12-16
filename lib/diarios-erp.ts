@@ -5,6 +5,7 @@ import { anularAsiento, anularParams, asientoParams, consultaParams, consultarAs
 import type { InfoAsiento, PedidoAsiento, RespuestaConsulta, ResultadoAnular, ResultadoAsiento } from "@/agente/asientos.mjs";
 import { callErp, type InvMode } from "./descargos-erp";
 import { consolidateMonth, monthRange, sourceDoc, SOURCES, type ConsolidatedLine, type MonthLine, type Source } from "./diarios";
+import { assertBatchConnectionMatch, assertConnectionMatch, isErpFirewallError } from "./erp-firewall";
 import { inventoryConnection } from "./inventario-erp";
 import type { supabaseServer } from "./supabase/server";
 
@@ -53,8 +54,25 @@ export function integracionDe(v: unknown): Record<Source, Integracion> {
   return out;
 }
 
-/** Modo, tipos de diario, estado del asiento e integración por tipo (null si falta la migración 0063; sin 0067, por defecto). */
-export async function astoSettings(db: Db, companyId: string): Promise<AstoSettings | null> {
+/** Modo, tipos de diario, estado del asiento e integración por conexión (null si falta la migración 0063). */
+export async function astoSettings(db: Db, companyId: string, connectionId?: string | null): Promise<AstoSettings | null> {
+  if (connectionId) {
+    const res = await db
+      .from("erp_connection_settings")
+      .select("erp_asto_mode, erp_asto_tidu, erp_asto_estado, erp_asto_integracion")
+      .eq("company_id", companyId)
+      .eq("connection_id", connectionId)
+      .maybeSingle();
+    if (!res.error) {
+      const d = (res.data ?? {}) as { erp_asto_mode?: InvMode; erp_asto_tidu?: Record<string, string> | null; erp_asto_estado?: string; erp_asto_integracion?: unknown };
+      return {
+        mode: d.erp_asto_mode ?? "vista_previa",
+        tidu: { ...DEFAULT_TIDU, ...(d.erp_asto_tidu ?? {}) },
+        estado: d.erp_asto_estado ?? "MY",
+        integracion: integracionDe(d.erp_asto_integracion),
+      };
+    }
+  }
   const q = (cols: string) => db.from("inventory_settings").select(cols).eq("company_id", companyId).maybeSingle();
   let { data, error } = await q("erp_asto_mode, erp_asto_tidu, erp_asto_estado, erp_asto_integracion");
   if (error && ["42703", "PGRST204"].includes(error.code ?? "")) ({ data, error } = await q("erp_asto_mode, erp_asto_tidu, erp_asto_estado"));
@@ -108,15 +126,25 @@ const SYNC_COLUMN: Partial<Record<Source, "issue_id" | "cycle_id" | "harvest_id"
  * Egresos e ingresos de inventario que ya están en el ERP (bitácora erp_inventory_sync) para los movimientos del diario:
  * el asiento los deja mayorizados en el ERP, como hace el ERP al contabilizar (minv_est_minv 'M', minv_comp_cont).
  */
-export async function inventoryComprobantes(db: Db, companyId: string, source: Source, sourceIds: string[]): Promise<{ comprobantes: Comprobante[]; pendientes: number }> {
+export async function inventoryComprobantes(
+  db: Db,
+  companyId: string,
+  source: Source,
+  sourceIds: string[],
+  connectionId?: string | null,
+): Promise<{ comprobantes: Comprobante[]; pendientes: number }> {
   const col = SYNC_COLUMN[source];
   const out = { comprobantes: [] as Comprobante[], pendientes: 0 };
   if (!col || sourceIds.length === 0) return out;
   for (let i = 0; i < sourceIds.length; i += 150) {
-    const { data } = await db.from("erp_inventory_sync").select("status, erp_tran, erp_num_comp, erp_voided_at")
-      .eq("company_id", companyId).in(col, sourceIds.slice(i, i + 150));
+    let q = db
+      .from("erp_inventory_sync")
+      .select("status, erp_tran, erp_num_comp, erp_voided_at")
+      .eq("company_id", companyId)
+      .in(col, sourceIds.slice(i, i + 150));
+    if (connectionId) q = q.eq("connection_id", connectionId);
+    const { data } = await q;
     for (const r of (data ?? []) as { status: string; erp_tran: string | null; erp_num_comp: number | null; erp_voided_at: string | null }[]) {
-      // Aún no entra al ERP (o falló): el asiento espera, para no contabilizar algo que el ERP todavía no tiene.
       if (r.status === "pendiente" || r.status === "error") out.pendientes++;
       else if (["enviado", "existia"].includes(r.status) && !r.erp_voided_at && r.erp_tran && r.erp_num_comp)
         out.comprobantes.push({ transaccion: r.erp_tran, num_comp: Number(r.erp_num_comp) });
@@ -131,44 +159,89 @@ const OLD_AGENT = "El agente es de una versión anterior: actualízalo a la 1.11
 export type JournalSend = { ok: boolean; preview: boolean; estado?: ResultadoAsiento["estado"]; codigo?: string | null; message: string };
 
 /**
- * Envía al ERP el diario de un tipo de movimiento en un mes: solo los movimientos listos y aún sin exportar.
- * Con `preview` (o con el modo en vista previa) corre en solo lectura y no marca nada.
+ * Envía al ERP el diario de un tipo de movimiento en un mes: solo los movimientos listos y aún sin exportar
+ * de la conexión indicada. Protegido por Firewall Lógico ERP.
  */
 export async function sendJournal(
-  db: Db, companyId: string, j: { month: string; source: Source; preview?: boolean; cedula: string | null }, fetchImpl: typeof fetch = fetch,
+  db: Db,
+  companyId: string,
+  j: { month: string; source: Source; preview?: boolean; cedula: string | null; connectionId?: string | null },
+  fetchImpl: typeof fetch = fetch,
 ): Promise<JournalSend> {
-  const s = await astoSettings(db, companyId);
+  const connOpt = j.connectionId ?? null;
+  const s = await astoSettings(db, companyId, connOpt);
   const preview = !!j.preview || s?.mode !== "activo";
   const doc = sourceDoc(j.month, j.source);
   if (!s) return { ok: false, preview, message: "Falta ejecutar la migración 0063_diarios_erp.sql en Supabase" };
-  if (s.mode === "apagado") return { ok: false, preview, message: "El envío de diarios al ERP está apagado (Ajustes › Diarios en el ERP)" };
+  if (s.mode === "apagado") return { ok: false, preview, message: "El envío de diarios al ERP está apagado (Ajustes › ERP)" };
   if (!Object.hasOwn(SOURCES, j.source)) return { ok: false, preview, message: "Tipo de diario desconocido" };
   if (!isBatch(j.source, s)) return { ok: false, preview, message: `${doc}: este tipo se integra en línea, un asiento por movimiento («Enviar pendientes al ERP»)` };
 
   const r = monthRange(j.month);
-  const { data: rows, error } = await db.from("accounting_entries").select("id, status, source_id")
-    .eq("company_id", companyId).eq("source", j.source).gte("date", r.from).lte("date", r.to).is("exported_at", null).neq("status", "anulado").range(0, 9999);
+  let eq = db
+    .from("accounting_entries")
+    .select("id, status, source_id, connection_id")
+    .eq("company_id", companyId)
+    .eq("source", j.source)
+    .gte("date", r.from)
+    .lte("date", r.to)
+    .is("exported_at", null)
+    .neq("status", "anulado");
+  if (connOpt) eq = eq.eq("connection_id", connOpt);
+  const { data: rows, error } = await eq.range(0, 9999);
   if (error) return { ok: false, preview, message: error.message };
-  const all = (rows ?? []) as { id: string; status: string; source_id: string }[];
+  const all = (rows ?? []) as { id: string; status: string; source_id: string; connection_id?: string | null }[];
   const faltan = all.filter((e) => e.status !== "listo").length;
   if (faltan) return { ok: false, preview, message: `${doc}: ${faltan} ${faltan === 1 ? "movimiento no tiene" : "movimientos no tienen"} cuentas completas. Configúralas en Cuentas contables y actualiza los diarios del mes` };
   const ids = new Set(all.map((e) => e.id));
   if (ids.size === 0) return { ok: false, preview, message: `${doc}: no hay movimientos pendientes de enviar` };
 
-  const lr = await db.from("accounting_entry_lines")
+  let lq = db
+    .from("accounting_entry_lines")
     .select("entry_id, account_code, account_name, cost_center_code, debit, credit, accounting_entries!inner(source, status, exported_at, date)")
-    .eq("company_id", companyId).eq("accounting_entries.source", j.source).eq("accounting_entries.status", "listo")
-    .is("accounting_entries.exported_at", null).gte("accounting_entries.date", r.from).lte("accounting_entries.date", r.to).range(0, 99999);
+    .eq("company_id", companyId)
+    .eq("accounting_entries.source", j.source)
+    .eq("accounting_entries.status", "listo")
+    .is("accounting_entries.exported_at", null)
+    .gte("accounting_entries.date", r.from)
+    .lte("accounting_entries.date", r.to);
+  if (connOpt) lq = lq.eq("connection_id", connOpt);
+  const lr = await lq.range(0, 99999);
   if (lr.error) return { ok: false, preview, message: lr.error.message };
   const lines = consolidateMonth(((lr.data ?? []) as unknown as (MonthLine & { entry_id: string })[]).filter((l) => ids.has(l.entry_id)));
 
-  const { conn, error: connErr } = await inventoryConnection(db, companyId);
-  if (!conn) return { ok: false, preview, message: connErr ?? "Elige la conexión del ERP en Bodega › Ajustes" };
-  const { data: next, error: partErr } = await db.rpc("erp_journal_next_part", { p_company: companyId, p_month: j.month, p_source: j.source });
+  const { conn, error: connErr } = await inventoryConnection(db, companyId, connOpt);
+  if (!conn) return { ok: false, preview, message: connErr ?? "Elige la conexión del ERP en Ajustes › ERP" };
+
+  const targetConnId = conn.connection_id ?? connOpt;
+  if (connOpt || conn.connection_id || all.some((e) => e.connection_id)) {
+    try {
+      await assertBatchConnectionMatch(
+        {
+          db,
+          companyId,
+          module: "diarios_erp",
+          action: "sendJournal",
+          entityType: "accounting_entries",
+          targetConnectionId: targetConnId,
+          activeConnectionId: connOpt,
+          details: { month: j.month, source: j.source },
+        },
+        all,
+      );
+    } catch (e) {
+      return { ok: false, preview, message: isErpFirewallError(e) ? e.message : String(e) };
+    }
+  }
+
+  const partArgs = connOpt
+    ? { p_company: companyId, p_month: j.month, p_source: j.source, p_connection: connOpt }
+    : { p_company: companyId, p_month: j.month, p_source: j.source };
+  const { data: next, error: partErr } = await db.rpc("erp_journal_next_part", partArgs);
   if (partErr) return { ok: false, preview, message: partErr.message };
   const part = Number(next) || 1;
 
-  const inv = await inventoryComprobantes(db, companyId, j.source, all.map((e) => e.source_id));
+  const inv = await inventoryComprobantes(db, companyId, j.source, all.map((e) => e.source_id), targetConnId);
   if (inv.pendientes && !preview) return { ok: false, preview, message: `${doc}: ${PEND_INV(inv.pendientes)}` };
   const comprobantes = inv.comprobantes;
   const pedido = toPedidoAsiento(conn, s, { month: j.month, source: j.source, part, lines, cedula: j.cedula, preview, comprobantes });
@@ -182,10 +255,12 @@ export async function sendJournal(
       message: `Vista previa del ${doc}: ${out.mensaje}. ${lines.length} líneas de ${ids.size} movimientos. No se escribió en el ERP` };
   }
 
-  const { data: n, error: recErr } = await db.rpc("erp_journal_record", {
+  const recArgs = {
     p_company: companyId, p_month: j.month, p_source: j.source, p_part: part, p_referencia: pedido.referencia, p_tidu: pedido.tidu,
     p_code: out.codigo, p_status: out.estado, p_total: out.total, p_lines: lines.length, p_message: out.mensaje, p_entries: [...ids], p_info: out.info ?? null,
-  });
+    ...(targetConnId ? { p_connection: targetConnId } : {}),
+  };
+  const { data: n, error: recErr } = await db.rpc("erp_journal_record", recArgs);
   if (recErr) return { ok: false, preview, estado: out.estado, codigo: out.codigo, message: `${doc}: ${out.mensaje}, pero la app no pudo marcarlo (${recErr.message}). Vuelve a enviarlo: el ERP no lo duplica` };
   return { ok: true, preview: false, estado: out.estado, codigo: out.codigo, message: `${doc}: ${out.mensaje} (${n ?? ids.size} movimientos marcados como exportados)` };
 }
@@ -193,36 +268,46 @@ export async function sendJournal(
 export type EntriesSend = { ok: boolean; preview: boolean; enviados: number; errores: number; message: string };
 
 /**
- * Diarios de un movimiento (siembra, cosecha, prorrateo…): envía al ERP cada movimiento listo y sin exportar, uno por
- * asiento, con su fecha y su documento. Filtra por tipo y, si se da, por movimiento de origen (source_id) o por mes.
- * El descargo de bodega no entra aquí: va en lote mensual (sendJournal).
+ * Diarios de un movimiento (siembra, cosecha, prorrateo…): envía al ERP cada movimiento listo y sin exportar
+ * de la conexión indicada, uno por asiento, protegido por Firewall Lógico ERP.
  */
 export async function sendEntries(
-  db: Db, companyId: string, f: { source?: Source; sourceId?: string; month?: string; entryId?: string; preview?: boolean; cedula: string | null },
+  db: Db,
+  companyId: string,
+  f: { source?: Source; sourceId?: string; month?: string; entryId?: string; preview?: boolean; cedula: string | null; connectionId?: string | null },
   fetchImpl: typeof fetch = fetch,
 ): Promise<EntriesSend> {
-  const s = await astoSettings(db, companyId);
+  const connOpt = f.connectionId ?? null;
+  const s = await astoSettings(db, companyId, connOpt);
   const preview = !!f.preview || s?.mode !== "activo";
   const base = { preview, enviados: 0, errores: 0 };
   if (!s) return { ...base, ok: false, message: "Falta ejecutar la migración 0063_diarios_erp.sql en Supabase" };
-  if (s.mode === "apagado") return { ...base, ok: false, message: "El envío de diarios al ERP está apagado (Ajustes › Diarios en el ERP)" };
+  if (s.mode === "apagado") return { ...base, ok: false, message: "El envío de diarios al ERP está apagado (Ajustes › ERP)" };
 
   const enLinea = (Object.keys(SOURCES) as Source[]).filter((x) => !isBatch(x, s));
   if (enLinea.length === 0 || (f.source && !enLinea.includes(f.source))) return { ...base, ok: true, message: "Ese tipo se integra en lote: usa «Enviar al ERP» de su diario del mes" };
-  let q = db.from("accounting_entries").select("id, source, source_id, date, doc, description")
-    .eq("company_id", companyId).eq("status", "listo").is("exported_at", null).in("source", enLinea);
+  let q = db
+    .from("accounting_entries")
+    .select("id, source, source_id, date, doc, description, connection_id")
+    .eq("company_id", companyId)
+    .eq("status", "listo")
+    .is("exported_at", null)
+    .in("source", enLinea);
+  if (connOpt) q = q.eq("connection_id", connOpt);
   if (f.entryId) q = q.eq("id", f.entryId);
   if (f.source) q = q.eq("source", f.source);
   if (f.sourceId) q = q.eq("source_id", f.sourceId);
   if (f.month) { const r = monthRange(f.month); q = q.gte("date", r.from).lte("date", r.to); }
   const { data, error } = await q.order("date").order("doc").range(0, 499);
   if (error) return { ...base, ok: false, message: error.message };
-  const entries = ((data ?? []) as { id: string; source: Source; source_id: string; date: string; doc: string | null; description: string | null }[])
+  const entries = ((data ?? []) as { id: string; source: Source; source_id: string; date: string; doc: string | null; description: string | null; connection_id?: string | null }[])
     .filter((e) => Object.hasOwn(SOURCES, e.source));
   if (entries.length === 0) return { ...base, ok: true, message: "No hay diarios de movimientos pendientes de enviar" };
 
-  const { conn, error: connErr } = await inventoryConnection(db, companyId);
-  if (!conn) return { ...base, ok: false, message: connErr ?? "Elige la conexión del ERP en Bodega › Ajustes" };
+  const { conn, error: connErr } = await inventoryConnection(db, companyId, connOpt);
+  if (!conn) return { ...base, ok: false, message: connErr ?? "Elige la conexión del ERP en Ajustes › ERP" };
+  const targetConnId = conn.connection_id ?? connOpt;
+
   const { data: lineRows, error: lErr } = await db.from("accounting_entry_lines")
     .select("entry_id, account_code, account_name, cost_center_code, debit, credit").in("entry_id", entries.map((e) => e.id)).range(0, 49999);
   if (lErr) return { ...base, ok: false, message: lErr.message };
@@ -234,8 +319,27 @@ export async function sendEntries(
   for (const e of entries) {
     const month = e.date.slice(0, 7);
     const name = [SOURCES[e.source], e.doc].filter(Boolean).join(" ");
+    if (connOpt || conn.connection_id || e.connection_id) {
+      try {
+        await assertConnectionMatch({
+          db,
+          companyId,
+          module: "diarios_erp",
+          action: "sendEntries",
+          entityType: "accounting_entries",
+          entityId: e.id,
+          recordConnectionId: e.connection_id,
+          targetConnectionId: targetConnId,
+          activeConnectionId: connOpt,
+          details: { source: e.source, doc: e.doc },
+        });
+      } catch (fwErr) {
+        fallas.push(`${name}: ${isErpFirewallError(fwErr) ? fwErr.message : String(fwErr)}`);
+        continue;
+      }
+    }
     const lines = consolidateMonth(byEntry.get(e.id) ?? []);
-    const inv = await inventoryComprobantes(db, companyId, e.source, [e.source_id]);
+    const inv = await inventoryComprobantes(db, companyId, e.source, [e.source_id], targetConnId);
     if (inv.pendientes && !preview) { fallas.push(`${name}: ${PEND_INV(inv.pendientes)}`); continue; }
     const comprobantes = inv.comprobantes;
     const pedido = toPedidoAsiento(conn, s, { month, source: e.source, part: 1, lines, cedula: f.cedula, preview, entry: e, comprobantes });
@@ -245,11 +349,16 @@ export async function sendEntries(
     const out = res.body as ResultadoAsiento;
     if (out.estado === "error") { fallas.push(`${name}: ${out.mensaje}`); continue; }
     if (out.estado === "se_enviaria") { hechos.push(`${name} → ${out.codigo}`); continue; }
-    const { data: part } = await db.rpc("erp_journal_next_part", { p_company: companyId, p_month: month, p_source: e.source });
-    const { error: recErr } = await db.rpc("erp_journal_record", {
+    const partArgs = targetConnId
+      ? { p_company: companyId, p_month: month, p_source: e.source, p_connection: targetConnId }
+      : { p_company: companyId, p_month: month, p_source: e.source };
+    const { data: part } = await db.rpc("erp_journal_next_part", partArgs);
+    const recArgs = {
       p_company: companyId, p_month: month, p_source: e.source, p_part: Number(part) || 1, p_referencia: pedido.referencia, p_tidu: pedido.tidu,
       p_code: out.codigo, p_status: out.estado, p_total: out.total, p_lines: lines.length, p_message: out.mensaje, p_entries: [e.id], p_info: out.info ?? null,
-    });
+      ...(targetConnId ? { p_connection: targetConnId } : {}),
+    };
+    const { error: recErr } = await db.rpc("erp_journal_record", recArgs);
     if (recErr) fallas.push(`${name}: quedó en el ERP como ${out.codigo}, pero la app no pudo marcarlo (${recErr.message}); vuelve a enviarlo, no se duplica`);
     else hechos.push(`${name} → ${out.codigo}`);
   }
@@ -262,16 +371,22 @@ export async function sendEntries(
 }
 
 /** Después de grabar un movimiento (siembra, cosecha, prorrateo): su diario va al ERP si el envío está activo. Nunca lanza. */
-export async function pushEntriesAfterSave(db: Db, companyId: string, userId: string | null, f: { source: Source; sourceId?: string }): Promise<EntriesSend | null> {
+export async function pushEntriesAfterSave(
+  db: Db,
+  companyId: string,
+  userId: string | null,
+  f: { source: Source; sourceId?: string; connectionId?: string | null },
+): Promise<EntriesSend | null> {
   try {
-    const s = await astoSettings(db, companyId);
+    const connOpt = f.connectionId ?? null;
+    const s = await astoSettings(db, companyId, connOpt);
     if (s?.mode !== "activo" || isBatch(f.source, s)) return null;
     let cedula: string | null = null;
     if (userId) {
       const { data } = await db.from("memberships").select("cedula").eq("company_id", companyId).eq("user_id", userId).maybeSingle();
       cedula = (data as { cedula?: string | null } | null)?.cedula ?? null;
     }
-    return await sendEntries(db, companyId, { source: f.source, sourceId: f.sourceId, cedula });
+    return await sendEntries(db, companyId, { source: f.source, sourceId: f.sourceId, cedula, connectionId: connOpt });
   } catch {
     return null;
   }
@@ -281,15 +396,20 @@ export type { InfoAsiento };
 const OLD_AGENT_INFO = "El agente es de una versión anterior: actualízalo a la 1.12 (agente/actualizar.ps1) para consultar los asientos en el ERP";
 
 /**
- * Consulta en vivo (solo lectura) cómo están en el ERP los asientos que grabó la app y guarda lo leído en erp_journals.info.
- * Devuelve el mapa código → información (o null si el ERP ya no lo tiene).
+ * Consulta en vivo (solo lectura) cómo están en el ERP los asientos que grabó la app en la conexión indicada.
  */
-export async function checkJournalsInErp(db: Db, companyId: string, codigos: string[], fetchImpl: typeof fetch = fetch):
-  Promise<{ ok: true; asientos: Map<string, InfoAsiento | null> } | { ok: false; message: string }> {
+export async function checkJournalsInErp(
+  db: Db,
+  companyId: string,
+  codigos: string[],
+  fetchImpl: typeof fetch = fetch,
+  connectionId?: string | null,
+): Promise<{ ok: true; asientos: Map<string, InfoAsiento | null> } | { ok: false; message: string }> {
   const list = [...new Set(codigos.filter(Boolean))].slice(0, 500);
   if (list.length === 0) return { ok: true, asientos: new Map() };
-  const { conn, error } = await inventoryConnection(db, companyId);
-  if (!conn) return { ok: false, message: error ?? "Elige la conexión del ERP en Bodega › Ajustes" };
+  const { conn, error } = await inventoryConnection(db, companyId, connectionId);
+  if (!conn) return { ok: false, message: error ?? "Elige la conexión del ERP en Ajustes › ERP" };
+  const targetConnId = conn.connection_id ?? connectionId ?? null;
   const pedido = consultaParams({ empresa: conn.erp_company, sucursal: conn.erp_branch, codigos: list });
   if (typeof pedido === "string") return { ok: false, message: pedido };
   const res = await callErp(conn, "/v1/asientos-estado", pedido, (c) => consultarAsientos(c, pedido), fetchImpl, OLD_AGENT_INFO);
@@ -299,7 +419,10 @@ export async function checkJournalsInErp(db: Db, companyId: string, codigos: str
   for (const a of body.asientos) {
     const info = "encontrado" in a ? null : a;
     out.set(a.codigo, info);
-    await db.rpc("erp_journal_set_info", { p_company: companyId, p_code: a.codigo, p_info: info ?? { codigo: a.codigo, estado: "NE", estado_nombre: "No está en el ERP" } });
+    const setArgs = targetConnId
+      ? { p_company: companyId, p_code: a.codigo, p_info: info ?? { codigo: a.codigo, estado: "NE", estado_nombre: "No está en el ERP" }, p_connection: targetConnId }
+      : { p_company: companyId, p_code: a.codigo, p_info: info ?? { codigo: a.codigo, estado: "NE", estado_nombre: "No está en el ERP" } };
+    await db.rpc("erp_journal_set_info", setArgs);
   }
   return { ok: true, asientos: out };
 }
@@ -307,20 +430,48 @@ export async function checkJournalsInErp(db: Db, companyId: string, codigos: str
 const OLD_AGENT_VOID = "El agente es de una versión anterior: actualízalo a la 1.13 (agente/actualizar.ps1) para anular asientos en el ERP";
 
 /**
- * Anula en el ERP un asiento que grabó la app (Freddy, 2026-12-15) y lo registra: el asiento queda «anulado» y sus
- * movimientos vuelven a «pendiente de enviar». Con vista previa (o el envío en vista previa) solo revisa en el ERP.
+ * Anula en el ERP un asiento que grabó la app (protegido por Firewall Lógico ERP).
  */
-export async function voidJournal(db: Db, companyId: string, f: { journalId: string; preview?: boolean; cedula: string | null }, fetchImpl: typeof fetch = fetch):
-  Promise<{ ok: boolean; preview: boolean; message: string }> {
-  const s = await astoSettings(db, companyId);
+export async function voidJournal(
+  db: Db,
+  companyId: string,
+  f: { journalId: string; preview?: boolean; cedula: string | null; connectionId?: string | null },
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ ok: boolean; preview: boolean; message: string }> {
+  const connOpt = f.connectionId ?? null;
+  const s = await astoSettings(db, companyId, connOpt);
   const preview = !!f.preview || s?.mode !== "activo";
   if (!s) return { ok: false, preview, message: "Falta ejecutar la migración 0063_diarios_erp.sql en Supabase" };
-  const { data: j, error } = await db.from("erp_journals").select("id, asto_code, status").eq("company_id", companyId).eq("id", f.journalId).maybeSingle();
+  const { data: j, error } = await db
+    .from("erp_journals")
+    .select("id, asto_code, status, connection_id")
+    .eq("company_id", companyId)
+    .eq("id", f.journalId)
+    .maybeSingle();
   if (error || !j) return { ok: false, preview, message: error?.message ?? "No se encontró el asiento" };
-  const jr = j as { id: string; asto_code: string | null; status: string };
+  const jr = j as { id: string; asto_code: string | null; status: string; connection_id?: string | null };
   if (jr.status === "anulado") return { ok: true, preview, message: `El asiento ${jr.asto_code} ya estaba anulado` };
-  const { conn, error: connErr } = await inventoryConnection(db, companyId);
-  if (!conn) return { ok: false, preview, message: connErr ?? "Elige la conexión del ERP en Bodega › Ajustes" };
+  const effectiveConn = connOpt ?? jr.connection_id ?? null;
+  const { conn, error: connErr } = await inventoryConnection(db, companyId, effectiveConn);
+  if (!conn) return { ok: false, preview, message: connErr ?? "Elige la conexión del ERP en Ajustes › ERP" };
+  const targetConnId = conn.connection_id ?? effectiveConn;
+  if (effectiveConn || conn.connection_id || jr.connection_id) {
+    try {
+      await assertConnectionMatch({
+        db,
+        companyId,
+        module: "diarios_erp",
+        action: "voidJournal",
+        entityType: "erp_journals",
+        entityId: jr.id,
+        recordConnectionId: jr.connection_id,
+        targetConnectionId: targetConnId,
+        activeConnectionId: connOpt,
+      });
+    } catch (e) {
+      return { ok: false, preview, message: isErpFirewallError(e) ? e.message : String(e) };
+    }
+  }
   const pedido = anularParams({ empresa: conn.erp_company, sucursal: conn.erp_branch, codigo: jr.asto_code, modo: preview ? "vista_previa" : "activo", cedula: f.cedula ?? "" });
   if (typeof pedido === "string") return { ok: false, preview, message: pedido };
   const res = await callErp(conn, "/v1/anular-asiento", pedido, (c) => anularAsiento(c, pedido), fetchImpl, OLD_AGENT_VOID);
@@ -328,7 +479,10 @@ export async function voidJournal(db: Db, companyId: string, f: { journalId: str
   const out = res.body as ResultadoAnular;
   if (out.estado === "error") return { ok: false, preview, message: out.mensaje };
   if (out.estado === "se_anularia") return { ok: true, preview, message: `Vista previa: ${out.mensaje}. No se escribió en el ERP` };
-  const { data: n, error: vErr } = await db.rpc("erp_journal_void", { p_company: companyId, p_journal: jr.id, p_message: out.mensaje });
+  const voidArgs = targetConnId
+    ? { p_company: companyId, p_journal: jr.id, p_message: out.mensaje, p_connection: targetConnId }
+    : { p_company: companyId, p_journal: jr.id, p_message: out.mensaje };
+  const { data: n, error: vErr } = await db.rpc("erp_journal_void", voidArgs);
   if (vErr) return { ok: false, preview, message: `${out.mensaje}, pero la app no pudo registrarlo (${vErr.message}); vuelve a pulsar Anular, no se repite en el ERP` };
   const m = Number(n) || 0;
   return { ok: true, preview, message: `${out.mensaje}. ${m} ${m === 1 ? "movimiento volvió" : "movimientos volvieron"} a pendiente de enviar` };
