@@ -8,6 +8,19 @@ Formato: una sección por versión, la más nueva arriba. Números `MAYOR.MENOR.
 Cada versión indica las migraciones de Supabase que trae. Se ejecutan en orden antes de usar la versión.
 
 
+## 0.58.0 — sin publicar
+
+Sin migración.
+
+Freddy (2026-12-15): registrar en el celular, sobre todo descargos, muestreos y raleos.
+
+- Descargo nuevo en el celular: la cabecera se pliega en una línea (fecha · bodega · camaronera) con «Cambiar»; el buscador sube al tope al tocarlo y la lista de productos va debajo, ya no queda escondida bajo el teclado. Al agregar un producto con la piscina ya puesta, se abre directo el teclado de la cantidad.
+- Barra de abajo del descargo en el celular: total (líneas, kg, USD) + «Borrador» y «Grabar». Cancelar, Guardar y nuevo e Imprimir quedan en la computadora.
+- Mientras se escribe (teclado abierto) se esconde la barra de navegación de abajo y las barras de Guardar dejan de estar fijas, para dar espacio.
+- Bodega en el celular: resumen corto, solo «Buscar» a la vista (el resto en «Más filtros») y la tabla con N°, fecha, USD y estado.
+- Muestreos y agua por piscina: piscina y estado en la misma línea, casillas más grandes.
+- Raleo y cosecha final: ruta en una línea, libras y peso lado a lado y el botón Guardar siempre a la vista.
+- En la computadora no cambia nada.
 ## 0.57.0 — sin publicar
 
 Migración: `0067_integracion_linea_lote.sql`.

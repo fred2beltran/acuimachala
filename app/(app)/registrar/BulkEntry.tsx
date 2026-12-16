@@ -251,7 +251,7 @@ export function BulkEntry({ accion, cycles, today, ranges, companyId, enqueue, s
       </div>
       <div className="panel-head">
         <h2>{cfg.title}</h2><span className="count">{cycles.length}</span>
-        <span className="panel-meta">Se guarda en el ciclo abierto de cada piscina. Las filas vacías no se guardan.</span>
+        <span className="panel-meta hide-sm">Se guarda en el ciclo abierto de cada piscina. Las filas vacías no se guardan.</span>
         {accion === "alimento" && <button type="button" className="secondary small" onClick={copyYesterday}>Copiar de ayer</button>}
       </div>
       <div className="bulk-scroll">

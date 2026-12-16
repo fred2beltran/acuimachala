@@ -33,6 +33,8 @@ export function DescargosReport({ rows, warehouses, initialStatus = "todos" }: P
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [query, setQuery] = useState("");
+  /** Celular: solo Buscar a la vista; los demás filtros detrás de «Más filtros». */
+  const [moreFilters, setMoreFilters] = useState(false);
   const [sortKey, setSortKey] = useState<IssueSortKey>("date");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
 
@@ -94,7 +96,7 @@ export function DescargosReport({ rows, warehouses, initialStatus = "todos" }: P
 
   return (
     <>
-      <section className="bento bento-3" aria-label="Resumen de descargos">
+      <section className="bento bento-3 descargos-kpis" aria-label="Resumen de descargos">
         <div className="tile">
           <p className="tile-label">Total descargos</p>
           <p className="tile-value"><span className="unit unit-pre">$</span>{fmtUsd(summary.usd)}</p>
@@ -128,7 +130,7 @@ export function DescargosReport({ rows, warehouses, initialStatus = "todos" }: P
           </nav>
         </div>
 
-        <div className="filter-bar panel-filters" role="search" aria-label="Filtros de descargos">
+        <div className={`filter-bar panel-filters descargos-filtros${moreFilters ? " is-open" : ""}`} role="search" aria-label="Filtros de descargos">
           <label className="filter-wide">
             Buscar
             <input
@@ -138,8 +140,11 @@ export function DescargosReport({ rows, warehouses, initialStatus = "todos" }: P
               placeholder="Comp. ERP, N° descargo, usuario o referencia"
             />
           </label>
+          <button type="button" className="secondary small only-sm filtros-mas" aria-expanded={moreFilters} onClick={() => setMoreFilters((v) => !v)}>
+            {moreFilters ? "Menos filtros" : `Más filtros${warehouseId || requester || from || to ? " (activos)" : ""}`}
+          </button>
           {warehouses.length > 1 && (
-            <label>
+            <label className="filtro-extra">
               Bodega
               <select value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)}>
                 <option value="">Todas</option>
@@ -148,7 +153,7 @@ export function DescargosReport({ rows, warehouses, initialStatus = "todos" }: P
             </label>
           )}
           {requesters.length > 0 && (
-            <label>
+            <label className="filtro-extra">
               Usuario
               <select value={requester} onChange={(e) => setRequester(e.target.value)}>
                 <option value="">Todos</option>
@@ -156,11 +161,11 @@ export function DescargosReport({ rows, warehouses, initialStatus = "todos" }: P
               </select>
             </label>
           )}
-          <label>
+          <label className="filtro-extra">
             Desde
             <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
           </label>
-          <label>
+          <label className="filtro-extra">
             Hasta
             <input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
           </label>
@@ -180,8 +185,8 @@ export function DescargosReport({ rows, warehouses, initialStatus = "todos" }: P
             <table className="data">
               <thead>
                 <tr>
-                  <th scope="col" className="col-idx" aria-label="Número de movimiento">#</th>
-                  <th scope="col" aria-sort={ariaSort("erp_num_sec")}>
+                  <th scope="col" className="col-idx hide-sm" aria-label="Número de movimiento">#</th>
+                  <th scope="col" className="hide-sm" aria-sort={ariaSort("erp_num_sec")}>
                     <button type="button" className="sort-btn" onClick={() => toggleSort("erp_num_sec")}>Comp. ERP.{sortMark("erp_num_sec")}</button>
                   </th>
                   <th scope="col" aria-sort={ariaSort("doc_number")}>
@@ -190,10 +195,10 @@ export function DescargosReport({ rows, warehouses, initialStatus = "todos" }: P
                   <th scope="col" aria-sort={ariaSort("date")}>
                     <button type="button" className="sort-btn" onClick={() => toggleSort("date")}>Fecha{sortMark("date")}</button>
                   </th>
-                  <th scope="col" aria-sort={ariaSort("requester")}>
+                  <th scope="col" className="hide-sm" aria-sort={ariaSort("requester")}>
                     <button type="button" className="sort-btn" onClick={() => toggleSort("requester")}>Usuario{sortMark("requester")}</button>
                   </th>
-                  <th scope="col" className="num" aria-sort={ariaSort("qty")}>
+                  <th scope="col" className="num hide-sm" aria-sort={ariaSort("qty")}>
                     <button type="button" className="sort-btn num" onClick={() => toggleSort("qty")}>Cant.{sortMark("qty")}</button>
                   </th>
                   <th scope="col" className="num" aria-sort={ariaSort("total")}>
@@ -207,8 +212,8 @@ export function DescargosReport({ rows, warehouses, initialStatus = "todos" }: P
               <tbody>
                 {filtered.map((r, idx) => (
                   <tr key={r.id} className={r.status === "anulado" ? "is-voided" : undefined}>
-                    <td className="col-idx">{idx + 1}</td>
-                    <td>{r.erp_num_sec ?? <span className="muted">—</span>}</td>
+                    <td className="col-idx hide-sm">{idx + 1}</td>
+                    <td className="hide-sm">{r.erp_num_sec ?? <span className="muted">—</span>}</td>
                     <td>
                       {r.kind === "siembra" ? (
                         <>
@@ -223,9 +228,9 @@ export function DescargosReport({ rows, warehouses, initialStatus = "todos" }: P
                         </Link>
                       )}
                     </td>
-                    <td>{fmtDate(r.date)}</td>
-                    <td>{r.requester}</td>
-                    <td className="num">{fmtQty(r.qty)}</td>
+                    <td><span className="hide-sm">{fmtDate(r.date)}</span><span className="only-sm">{fmtDate(r.date, { year: false })}</span></td>
+                    <td className="hide-sm">{r.requester}</td>
+                    <td className="num hide-sm">{fmtQty(r.qty)}</td>
                     <td className="num">{fmtUsd(r.total)}</td>
                     <td><span className={`status ${STATUS_TONE[r.status]}`}>{STATUS_LABEL[r.status]}</span></td>
                   </tr>
