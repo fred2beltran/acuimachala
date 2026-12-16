@@ -16,9 +16,9 @@ $found = $false
 $updated = foreach ($line in $lines) {
   if ($line -match '^\s*PERMITIR\s*=\s*(.*)$') {
     $found = $true
-    $vals = ($Matches[1] -split ',') | ForEach-Object { $_.Trim() } | Where-Object { $_ }
+    [string[]]$vals = @($Matches[1] -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
     if ($vals -notcontains $Servidor) {
-      $vals += $Servidor
+      $vals = @($vals) + $Servidor
       $changed = $true
     }
     "PERMITIR=" + ($vals -join ',')
