@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-/** Los ajustes del descargo pasaron a Ajustes generales. */
+/** Todas las configuraciones ERP están centralizadas por conexión en Ajustes › ERP. */
 export default function BodegaAjustesPage() {
-  redirect("/ajustes#descargo-bodega");
+  redirect("/ajustes/erp?tab=conexion");
 }

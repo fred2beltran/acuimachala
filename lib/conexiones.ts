@@ -17,6 +17,8 @@ export const CONN_MODES: { value: ConnMode; label: string }[] = [
 export type ConnectionInput = {
   mode: ConnMode;
   name: string;
+  /** Prefijo corto único en la empresa (ej. AZ, PL) para secuenciales y badges. */
+  code: string;
   host: string;
   port: number;
   database_name: string;
@@ -43,9 +45,11 @@ export function parseConnectionForm(f: FormData): { value: ConnectionInput; erro
   const port = Number(portText);
   const ssl = s("ssl_mode") as SslMode;
   const mode: ConnMode = s("mode") === "agente" ? "agente" : "directa";
+  const rawCode = s("code").toUpperCase();
   const value: ConnectionInput = {
     mode,
     name: s("name"),
+    code: rawCode,
     host: s("host").replace(/^\[|\]$/g, ""),
     port,
     database_name: s("database_name"),
@@ -58,6 +62,7 @@ export function parseConnectionForm(f: FormData): { value: ConnectionInput; erro
     cf_access_secret: mode === "agente" ? s("cf_access_secret") : "",
   };
   if (!value.name) errors.push("Escribe un nombre para la conexión");
+  if (value.code && !/^[A-Z0-9]{2,6}$/.test(value.code)) errors.push("El prefijo debe tener de 2 a 6 letras o números (por ejemplo AZ o PL)");
   if (!value.host) errors.push("Escribe el servidor (IP o nombre)");
   else if (!HOST_RE.test(value.host)) errors.push("El servidor solo lleva la IP o el nombre, sin http:// ni puerto");
   if (!/^\d+$/.test(portText) || port < 1 || port > 65535) errors.push("El puerto va de 1 a 65535 (PostgreSQL usa 5432)");
