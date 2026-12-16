@@ -4,7 +4,7 @@ import { AppNav } from "@/components/AppNav";
 import { ColaDescargos } from "@/components/ColaDescargos";
 import { ErpConnectionBar } from "@/components/ErpConnectionBar";
 import { loadPendingCounts } from "@/lib/acciones-data";
-import type { ErpConnectionSummary } from "@/lib/conexiones";
+import { erpConnectionTone, type ErpConnectionSummary } from "@/lib/conexiones";
 import { signOut } from "../login/actions";
 import { switchCompany } from "./actions";
 
@@ -16,6 +16,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     supabase.rpc("erp_connections_summary", { p_company: membership.company_id }),
   ]);
   const erpConnections = (!erpRes.error && Array.isArray(erpRes.data) ? erpRes.data : []) as ErpConnectionSummary[];
+  const activeErp = erpConnections.find((c) => c.is_active) ?? null;
+  const erpTone = erpConnectionTone(erpConnections, activeErp?.id ?? null);
   // Usuario del ERP, nombre y banderas de empresa (explain_mode, water_lab) ya vienen en requireCompany().
   const person = {
     erpUser: membership.usuario_erp?.trim() || null,
@@ -36,7 +38,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <span>{membership.companies.name}</span>
     );
   return (
-    <div className={`app-shell${explain ? "" : " explica-off"}${waterLab ? "" : " lab-off"}`}>
+    <div className={`app-shell${explain ? "" : " explica-off"}${waterLab ? "" : " lab-off"}`} data-erp-tone={erpTone}>
       <a href="#contenido" className="skip-link">Saltar al contenido</a>
       <AppNav
         appName={APP_NAME}
@@ -46,6 +48,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         signOut={<form action={signOut}><button className="secondary small">Salir</button></form>}
         pendingByAction={pendingByAction}
         person={person}
+        erpTone={erpTone}
       />
       <main id="contenido" tabIndex={-1}>
         <ErpConnectionBar connections={erpConnections} isAdmin={isAdmin} />
